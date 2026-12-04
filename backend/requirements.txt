@@ -1,0 +1,20 @@
+# Runtime dependencies (pinned; audited with pip-audit). Test tools live in requirements-dev.txt.
+fastapi==0.160.0
+uvicorn[standard]==0.54.0
+sqlalchemy[asyncio]==2.0.55
+asyncpg==0.31.0
+redis==5.3.1
+pydantic==2.12.5
+pydantic-settings==2.11.0
+PyJWT==2.15.1
+bcrypt==4.3.0
+python-multipart==0.0.31
+tracenest==0.1.18
+alembic==1.17.2
+email-validator==2.3.0
+tzdata==2025.2
+
+# Menu photo OCR (free, offline, CPU) and image decoding incl. iPhone HEIC
+Pillow==13.0.0
+pillow-heif==1.8.1
+rapidocr-onnxruntime==1.2.3

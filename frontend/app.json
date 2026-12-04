@@ -1,0 +1,207 @@
+﻿{
+    "expo":  {
+                 "name":  "BIZsuit POS",
+                 "slug":  "bizsuit-pos",
+                 "version":  "2.0.0",
+                 "description":  "Point of sale for restaurants, cafÃ©s, cloud kitchens and retail stores.",
+                 "orientation":  "default",
+                 "icon":  "./assets/images/icon.png",
+                 "scheme":  "bizsuit",
+                 "userInterfaceStyle":  "automatic",
+                 "ios":  {
+                             "bundleIdentifier":  "com.bizsuit.pos",
+                             "buildNumber":  "1",
+                             "supportsTablet":  true,
+                             "requireFullScreen":  false,
+                             "config":  {
+                                            "usesNonExemptEncryption":  false
+                                        },
+                             "infoPlist":  {
+                                               "NSBluetoothAlwaysUsageDescription":  "BIZsuit connects to your Bluetooth receipt printer to print bills and kitchen tickets.",
+                                               "NSCameraUsageDescription":  "BIZsuit uses the camera to scan product barcodes and to photograph menus so items can be added automatically.",
+                                               "NSPhotoLibraryUsageDescription":  "BIZsuit lets you choose a photo of a menu so its items and prices can be added to your catalog.",
+                                               "NSLocalNetworkUsageDescription":  "BIZsuit connects to your shop\u0027s BIZsuit server or printer on the local Wi-Fi network.",
+                                               "NSAppTransportSecurity":  {
+                                                                              "NSAllowsLocalNetworking":  true
+                                                                          },
+                                               "ITSAppUsesNonExemptEncryption":  false
+                                           },
+                             "privacyManifests":  {
+                                                      "NSPrivacyTracking":  false,
+                                                      "NSPrivacyTrackingDomains":  [
+
+                                                                                   ],
+                                                      "NSPrivacyCollectedDataTypes":  [
+                                                                                          {
+                                                                                              "NSPrivacyCollectedDataType":  "NSPrivacyCollectedDataTypeName",
+                                                                                              "NSPrivacyCollectedDataTypeLinked":  true,
+                                                                                              "NSPrivacyCollectedDataTypeTracking":  false,
+                                                                                              "NSPrivacyCollectedDataTypePurposes":  [
+                                                                                                                                         "NSPrivacyCollectedDataTypePurposeAppFunctionality"
+                                                                                                                                     ]
+                                                                                          },
+                                                                                          {
+                                                                                              "NSPrivacyCollectedDataType":  "NSPrivacyCollectedDataTypeEmailAddress",
+                                                                                              "NSPrivacyCollectedDataTypeLinked":  true,
+                                                                                              "NSPrivacyCollectedDataTypeTracking":  false,
+                                                                                              "NSPrivacyCollectedDataTypePurposes":  [
+                                                                                                                                         "NSPrivacyCollectedDataTypePurposeAppFunctionality"
+                                                                                                                                     ]
+                                                                                          },
+                                                                                          {
+                                                                                              "NSPrivacyCollectedDataType":  "NSPrivacyCollectedDataTypePhoneNumber",
+                                                                                              "NSPrivacyCollectedDataTypeLinked":  true,
+                                                                                              "NSPrivacyCollectedDataTypeTracking":  false,
+                                                                                              "NSPrivacyCollectedDataTypePurposes":  [
+                                                                                                                                         "NSPrivacyCollectedDataTypePurposeAppFunctionality"
+                                                                                                                                     ]
+                                                                                          },
+                                                                                          {
+                                                                                              "NSPrivacyCollectedDataType":  "NSPrivacyCollectedDataTypePhotosorVideos",
+                                                                                              "NSPrivacyCollectedDataTypeLinked":  false,
+                                                                                              "NSPrivacyCollectedDataTypeTracking":  false,
+                                                                                              "NSPrivacyCollectedDataTypePurposes":  [
+                                                                                                                                         "NSPrivacyCollectedDataTypePurposeAppFunctionality"
+                                                                                                                                     ]
+                                                                                          },
+                                                                                          {
+                                                                                              "NSPrivacyCollectedDataType":  "NSPrivacyCollectedDataTypePurchaseHistory",
+                                                                                              "NSPrivacyCollectedDataTypeLinked":  true,
+                                                                                              "NSPrivacyCollectedDataTypeTracking":  false,
+                                                                                              "NSPrivacyCollectedDataTypePurposes":  [
+                                                                                                                                         "NSPrivacyCollectedDataTypePurposeAppFunctionality"
+                                                                                                                                     ]
+                                                                                          }
+                                                                                      ],
+                                                      "NSPrivacyAccessedAPITypes":  [
+                                                                                        {
+                                                                                            "NSPrivacyAccessedAPIType":  "NSPrivacyAccessedAPICategoryUserDefaults",
+                                                                                            "NSPrivacyAccessedAPITypeReasons":  [
+                                                                                                                                    "CA92.1"
+                                                                                                                                ]
+                                                                                        },
+                                                                                        {
+                                                                                            "NSPrivacyAccessedAPIType":  "NSPrivacyAccessedAPICategoryFileTimestamp",
+                                                                                            "NSPrivacyAccessedAPITypeReasons":  [
+                                                                                                                                    "C617.1"
+                                                                                                                                ]
+                                                                                        },
+                                                                                        {
+                                                                                            "NSPrivacyAccessedAPIType":  "NSPrivacyAccessedAPICategorySystemBootTime",
+                                                                                            "NSPrivacyAccessedAPITypeReasons":  [
+                                                                                                                                    "35F9.1"
+                                                                                                                                ]
+                                                                                        },
+                                                                                        {
+                                                                                            "NSPrivacyAccessedAPIType":  "NSPrivacyAccessedAPICategoryDiskSpace",
+                                                                                            "NSPrivacyAccessedAPITypeReasons":  [
+                                                                                                                                    "E174.1"
+                                                                                                                                ]
+                                                                                        }
+                                                                                    ]
+                                                  }
+                         },
+                 "android":  {
+                                 "package":  "com.bizsuit.pos",
+                                 "versionCode":  1,
+                                 "adaptiveIcon":  {
+                                                      "backgroundColor":  "#0F766E",
+                                                      "foregroundImage":  "./assets/images/android-icon-foreground.png",
+                                                      "backgroundImage":  "./assets/images/android-icon-background.png",
+                                                      "monochromeImage":  "./assets/images/android-icon-monochrome.png"
+                                                  },
+                                 "permissions":  [
+                                                     "android.permission.CAMERA",
+                                                     "android.permission.BLUETOOTH_SCAN",
+                                                     "android.permission.BLUETOOTH_CONNECT",
+                                                     "android.permission.BLUETOOTH",
+                                                     "android.permission.BLUETOOTH_ADMIN"
+                                                 ],
+                                 "blockedPermissions":  [
+                                                            "android.permission.READ_MEDIA_IMAGES",
+                                                            "android.permission.READ_MEDIA_VIDEO",
+                                                            "android.permission.READ_MEDIA_AUDIO",
+                                                            "android.permission.READ_EXTERNAL_STORAGE",
+                                                            "android.permission.WRITE_EXTERNAL_STORAGE",
+                                                            "android.permission.RECORD_AUDIO",
+                                                            "android.permission.SYSTEM_ALERT_WINDOW",
+                                                            "android.permission.ACCESS_BACKGROUND_LOCATION",
+                                                            "android.permission.BLUETOOTH_ADVERTISE"
+                                                        ],
+                                 "predictiveBackGestureEnabled":  true
+                             },
+                 "web":  {
+                             "output":  "single",
+                             "bundler":  "metro",
+                             "favicon":  "./assets/images/favicon.png"
+                         },
+                 "plugins":  [
+                                 "expo-router",
+                                 "expo-secure-store",
+                                 [
+                                     "expo-splash-screen",
+                                     {
+                                         "backgroundColor":  "#0F766E",
+                                         "image":  "./assets/images/splash-icon.png",
+                                         "imageWidth":  96
+                                     }
+                                 ],
+                                 [
+                                     "expo-camera",
+                                     {
+                                         "cameraPermission":  "BIZsuit uses the camera to scan product barcodes and to photograph menus so items can be added automatically.",
+                                         "microphonePermission":  false,
+                                         "recordAudioAndroid":  false,
+                                         "barcodeScannerEnabled":  true
+                                     }
+                                 ],
+                                 [
+                                     "expo-image-picker",
+                                     {
+                                         "photosPermission":  "BIZsuit lets you choose a photo of a menu so its items and prices can be added to your catalog.",
+                                         "cameraPermission":  "BIZsuit uses the camera to photograph menus so items can be added automatically.",
+                                         "microphonePermission":  false
+                                     }
+                                 ],
+                                 [
+                                     "react-native-ble-plx",
+                                     {
+                                         "isBackgroundEnabled":  false,
+                                         "modes":  [
+
+                                                   ],
+                                         "neverForLocation":  true,
+                                         "bluetoothAlwaysPermission":  "BIZsuit connects to your Bluetooth receipt printer to print bills and kitchen tickets."
+                                     }
+                                 ],
+                                 [
+                                     "expo-build-properties",
+                                     {
+                                         "android":  {
+                                                         "compileSdkVersion":  37,
+                                                         "targetSdkVersion":  36,
+                                                         "usesCleartextTraffic":  true
+                                                     },
+                                         "ios":  {
+                                                     "privacyManifestAggregationEnabled":  true
+                                                 }
+                                     }
+                                 ],
+                                 "expo-sharing"
+                             ],
+                 "experiments":  {
+                                     "typedRoutes":  true,
+                                     "reactCompiler":  true
+                                 },
+                 "extra":  {
+                               "router":  {
+                                              "asyncRoutes":  {
+                                                                  "web":  true
+                                                              }
+                                          },
+                               "eas":  {
+                                           "projectId":  "5ceddfc5-b591-4dc0-91d6-c244f1a4f810"
+                                       }
+                           }
+             }
+}

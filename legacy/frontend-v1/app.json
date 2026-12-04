@@ -1,0 +1,13 @@
+{
+  "expo": {
+    "name": "BIZsuit",
+    "slug": "bizsuit-frontend",
+    "version": "1.0.0",
+    "assetBundlePatterns": [
+      "**/*"
+    ],
+    "web": {
+      "bundler": "metro"
+    }
+  }
+}
