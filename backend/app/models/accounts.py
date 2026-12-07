@@ -57,6 +57,8 @@ class GlobalUser(Base):
     email = Column(String, unique=True, index=True, nullable=False)
     phone = Column(String, unique=True, index=True, nullable=True)
     full_name = Column(String, nullable=True)
+    # Optional owner/staff profile photo stored as a compact JPEG data URL.
+    profile_photo = Column(Text, nullable=True)
     password_hash = Column(String, nullable=False)
     is_active = Column(Boolean, default=True, server_default="true", nullable=False)
     # BIZsuit platform staff only: 'super_admin' or 'support' (see app.core.catalog.PLATFORM_ROLES)

@@ -19,7 +19,7 @@ export interface AuthResponse {
   /** Business role key; built-in ones are typed, owners can also create custom roles */
   role: Role | null;
   platform_role?: PlatformRole | null;
-  user: { id: string; email: string; full_name: string | null; role: Role | null; staff_id?: string | null } | null;
+  user: { id: string; email: string; full_name: string | null; profile_photo?: string | null; role: Role | null; staff_id?: string | null } | null;
   business_name: string | null;
   /** The business's BIZsuit subscription at sign-in (null for platform logins) */
   subscription?: SubscriptionState | null;

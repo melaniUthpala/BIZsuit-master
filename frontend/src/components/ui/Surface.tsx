@@ -241,7 +241,7 @@ const styles = StyleSheet.create({
   chip: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 14, minHeight: 36, borderWidth: 1 },
   segmented: { flexDirection: 'row', padding: 3, gap: 3 },
   segment: { flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, paddingHorizontal: 10 },
-  empty: { alignItems: 'center', justifyContent: 'center', gap: 10, padding: 32, flexGrow: 1 },
+  empty: { alignItems: 'center', justifyContent: 'center', gap: 10, padding: 32, paddingBottom: 48, flexGrow: 1 },
   emptyIcon: { width: 60, height: 60, borderRadius: 30, alignItems: 'center', justifyContent: 'center', marginBottom: 4 },
   row: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 12, paddingHorizontal: 12, minHeight: 56, borderRadius: 10 },
   rowIcon: { width: 36, height: 36, borderRadius: 10, alignItems: 'center', justifyContent: 'center' },

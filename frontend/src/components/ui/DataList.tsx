@@ -9,7 +9,7 @@
  */
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  ActivityIndicator, FlatList, LayoutChangeEvent, ListRenderItemInfo, Platform, Pressable, StyleProp, StyleSheet, View, ViewStyle,
+  ActivityIndicator, FlatList, LayoutChangeEvent, ListRenderItemInfo, Platform, Pressable, ScrollView, StyleProp, StyleSheet, View, ViewStyle,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useLayout, useTheme } from '@/theme/ThemeProvider';
@@ -399,10 +399,10 @@ export function DataList<T>({
     body = <View style={{ flex: 1 }}>{ListHeaderComponent ?? null}<ErrorState message={error} onRetry={onRetry} /></View>;
   } else if (!rows.length && !loading) {
     body = (
-      <View style={{ flex: 1 }}>
+      <ScrollView style={{ flex: 1 }} contentContainerStyle={{ flexGrow: 1, paddingBottom: 36 }} showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
         {ListHeaderComponent ?? null}
         <EmptyState icon={empty?.icon} title={empty?.title ?? 'Nothing here yet'} message={empty?.message} action={empty?.action} />
-      </View>
+      </ScrollView>
     );
   } else {
     body = (
@@ -464,7 +464,7 @@ const styles = StyleSheet.create({
   cardBody: { flex: 1, minWidth: 0, justifyContent: 'center' },
   cardDefault: { flexDirection: 'row', alignItems: 'center', gap: 12 },
   cardActions: { flexDirection: 'row', alignItems: 'center', gap: 6 },
-  cardsPad: { paddingTop: CARDS_PAD },
+  cardsPad: { paddingTop: CARDS_PAD, paddingBottom: 40 },
   skeletonCard: { flexDirection: 'column', alignItems: 'flex-start', justifyContent: 'center', gap: 8 },
   footer: { height: 56, alignItems: 'center', justifyContent: 'center' },
   inlineError: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 12, minHeight: 40 },

@@ -19,6 +19,7 @@ export interface Session {
   userId: string | null;
   email: string | null;
   fullName: string | null;
+  profilePhoto?: string | null;
   businessName: string | null;
   /** The business's BIZsuit subscription as last reported by the server (login, refresh, GET /subscription) */
   subscription?: SubscriptionState | null;
@@ -36,10 +37,13 @@ interface AuthState {
   signOutReason: SignOutReason | null;
   hydrate: () => Promise<void>;
   login: (email: string, password: string, baseUrl?: string) => Promise<void>;
-  register: (body: { vendor_name: string; owner_name?: string; email: string; phone: string; password: string; business_type: BusinessType }, baseUrl?: string) => Promise<void>;
+  register: (body: { vendor_name: string; owner_name?: string; email: string; phone: string; password: string; business_type: BusinessType; profile_photo?: string | null }, baseUrl?: string) => Promise<void>;
   /** Local sign-out. Offline bills (outbox) are kept on the device; they sync after the next sign-in to the same business. */
   logout: (reason?: SignOutReason | null) => Promise<void>;
   refresh: () => Promise<boolean>;
+  switchBusiness: (tenantId: string) => Promise<void>;
+  createBusiness: (businessName: string, businessType?: BusinessType) => Promise<void>;
+  setProfilePhoto: (photo: string | null) => Promise<void>;
   clearSignOutReason: () => void;
 }
 
@@ -54,6 +58,7 @@ function toSession(r: AuthResponse): Session {
     userId: r.user?.id ?? null,
     email: r.user?.email ?? null,
     fullName: r.user?.full_name ?? null,
+    profilePhoto: r.user?.profile_photo ?? null,
     businessName: r.business_name,
     subscription: r.subscription ?? null,
   };
@@ -93,7 +98,7 @@ export const useAuth = create<AuthState>()((set, get) => ({
       try {
         const stored = JSON.parse(raw) as Session;
         // Sessions saved before platform logins existed are business sessions
-        const session: Session = { ...stored, accountType: stored.accountType ?? 'business', platformRole: stored.platformRole ?? null };
+        const session: Session = { ...stored, accountType: stored.accountType ?? 'business', platformRole: stored.platformRole ?? null, profilePhoto: stored.profilePhoto ?? null };
         set({ session, status: 'signedIn' });
         applySubscription(session);
         return;
@@ -125,6 +130,30 @@ export const useAuth = create<AuthState>()((set, get) => ({
   },
 
   clearSignOutReason: () => set({ signOutReason: null }),
+
+  switchBusiness: async (tenantId) => {
+    const next = toSession(await authApi.switchBusiness(tenantId));
+    await secureStore.set(SESSION_KEY, JSON.stringify(next));
+    set({ session: next, status: 'signedIn', signOutReason: null });
+    applySubscription(next);
+  },
+
+  createBusiness: async (businessName, businessType = 'restaurant') => {
+    const next = toSession(await authApi.createBusiness(businessName, businessType));
+    await secureStore.set(SESSION_KEY, JSON.stringify(next));
+    set({ session: next, status: 'signedIn', signOutReason: null });
+    applySubscription(next);
+  },
+
+  setProfilePhoto: async (photo) => {
+    const result = await authApi.updateProfilePhoto(photo);
+    const current = get().session;
+    if (current) {
+      const next = { ...current, profilePhoto: result.profile_photo };
+      await secureStore.set(SESSION_KEY, JSON.stringify(next));
+      set({ session: next });
+    }
+  },
 
   refresh: async () => {
     const current = get().session;

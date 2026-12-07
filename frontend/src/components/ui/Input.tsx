@@ -57,7 +57,8 @@ export const Input = forwardRef<TextInput, InputProps>(function Input(
       ? colors.focus
       : colors.border;
 
-  const fieldHeight = Math.max(touch.min + 2, 52);
+  const multiline = !!rest.multiline;
+  const fieldHeight = multiline ? 104 : Math.max(touch.min + 2, 52);
 
   return (
     <View style={[styles.wrap, containerStyle]}>
@@ -73,6 +74,7 @@ export const Input = forwardRef<TextInput, InputProps>(function Input(
       <View
         style={[
           styles.field,
+          multiline && styles.multilineField,
           {
             height: fieldHeight,
             minHeight: fieldHeight,
@@ -119,6 +121,7 @@ export const Input = forwardRef<TextInput, InputProps>(function Input(
           }}
           style={[
             styles.input,
+            multiline && styles.multilineInput,
             {
               height: fieldHeight - 2,
               color: colors.text,
@@ -171,6 +174,8 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     overflow: 'hidden',
   },
+  multilineField: { alignItems: 'stretch' },
+  multilineInput: { paddingTop: 10, paddingBottom: 10, textAlignVertical: 'top' },
   leftIcon: {
     marginLeft: 12,
   },

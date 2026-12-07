@@ -94,13 +94,13 @@ export function CustomerFormSheet({ customer, canEditPoints, onClose, onSaved }:
       }>
       {formError ? <Callout tone="danger">{formError}</Callout> : null}
       <Input label="Name" required value={name} onChangeText={(v) => { setName(v); setServerErrors((s) => ({ ...s, name: '' })); }}
-        error={show('name')} maxLength={100} placeholder="e.g. Priya Sharma" autoFocus={!editing} autoCapitalize="words" />
+        error={show('name')} maxLength={100} placeholder="e.g. Kasun Perera" autoFocus={!editing} autoCapitalize="words" />
       <FieldRow>
         <Input label="Mobile number" required value={phone} onChangeText={(v) => { setPhone(v); setServerErrors((s) => ({ ...s, phone: '' })); }}
-          error={show('phone')} keyboardType="phone-pad" maxLength={18} placeholder="98765 43210" icon="call-outline"
-          hint="10-digit Indian mobile. Use +country code for other countries." />
+          error={show('phone')} keyboardType="phone-pad" maxLength={20} placeholder="077 123 4567" icon="call-outline"
+          hint="Sri Lankan number (07XXXXXXXX) or international format (+country code)." />
         <Input label="Email (optional)" value={email} onChangeText={(v) => { setEmail(v); setServerErrors((s) => ({ ...s, email: '' })); }}
-          error={show('email')} keyboardType="email-address" autoCapitalize="none" autoCorrect={false} placeholder="priya@example.com" icon="mail-outline" />
+          error={show('email')} keyboardType="email-address" autoCapitalize="none" autoCorrect={false} placeholder="customer@example.com" icon="mail-outline" />
       </FieldRow>
       {email.trim() ? (
         <View style={{ gap: 8 }}>

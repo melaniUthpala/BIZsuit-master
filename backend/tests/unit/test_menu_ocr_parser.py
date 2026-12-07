@@ -396,3 +396,11 @@ def test_priceless_item_inside_labelled_section_keeps_the_labels():
     assert items["Chicken Tikka"]["category"] == "Tandoor"
     assert items["Malai Tikka"]["category"] == "Tandoor"
     assert [v["name"] for v in items["Malai Tikka"]["variants"]] == ["Half", "Full"]
+
+
+def test_sinhala_item_name_with_numeric_price_is_preserved():
+    # Sinhala Unicode letters must pass the same name validation as Latin-script menu items.
+    result = parse_menu([box("කිරි බත් 250", 50, 100)], 800)
+    assert len(result["items"]) == 1
+    assert result["items"][0]["name"] == "කිරි බත්"
+    assert result["items"][0]["price"] == 250.0

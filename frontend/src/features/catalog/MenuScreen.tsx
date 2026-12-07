@@ -6,7 +6,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, Platform, Pressable, StyleSheet, TextInput, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { router, type Href } from 'expo-router';
+import { router, useLocalSearchParams, type Href } from 'expo-router';
 import { catalogApi, inventoryApi } from '@/api/endpoints';
 import { errorMessage } from '@/api/client';
 import type { Category, Product, StockRow } from '@/api/types';
@@ -126,6 +126,12 @@ function MenuManager() {
     categoryId: effectiveFilter !== 'all' && effectiveFilter !== 'none' && effectiveFilter !== 'removed' ? effectiveFilter : null,
     key: Date.now(),
   }), [effectiveFilter]);
+  const { add } = useLocalSearchParams<{ add?: string }>();
+  useEffect(() => {
+    if (add !== '1') return;
+    addItem();
+    router.setParams({ add: undefined });
+  }, [add, addItem]);
   const openScan = () => router.push('/menu/scan' as Href);
   const printLabels = (ids: string[] = []) => setLabels({ preselect: ids, key: Date.now() });
 
@@ -425,7 +431,29 @@ function MenuManager() {
 
   let body: React.ReactNode;
   if (firstRun) {
-    body = <FirstRun food={food} onScan={openScan} onAdd={addItem} onCategory={() => void addCategory()} />;
+    body = (
+      <View style={{ flex: 1, gap: 16 }}>
+        <FirstRun food={food} onScan={openScan} onAdd={addItem} onCategory={() => void addCategory()} />
+        {editor ? (
+          <ProductEditor
+            key={editor.key}
+            product={editor.product}
+            initialCategoryId={editor.categoryId}
+            categories={categories}
+            products={products}
+            brands={brands}
+            settings={settings}
+            onClose={() => setEditor(null)}
+            onSaved={catalog.upsertProduct}
+            onDeleted={catalog.removeProduct}
+            onCategoryCreated={(c) => catalog.upsertCategories([c])}
+            onPrintLabel={(p) => printLabels([p.id])}
+            channels={appChannels}
+            narrow={false}
+          />
+        ) : null}
+      </View>
+    );
   } else {
     body = (
       <View style={styles.split}>

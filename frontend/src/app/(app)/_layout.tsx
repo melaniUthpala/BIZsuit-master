@@ -124,7 +124,7 @@ export default function AppLayout() {
       <Tabs.Screen name="reports" options={{ title: 'Reports' }} />
       <Tabs.Screen name="watch" options={{ title: "Owner's watch" }} />
       <Tabs.Screen name="settings" options={{ title: 'Settings' }} />
-      <Tabs.Screen name="more" options={{ title: 'More', href: null }} />
+      <Tabs.Screen name="more" options={{ title: 'More' }} />
     </Tabs>
   );
 }

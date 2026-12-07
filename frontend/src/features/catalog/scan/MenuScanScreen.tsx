@@ -128,7 +128,7 @@ function MenuScanFlow() {
       if (!res.items.length) {
         setError({
           title: 'No menu items found',
-          message: 'We could not find item names with prices in these photos. Try a sharper, well-lit photo taken straight on with the whole page in frame. Printed English menus work best — handwritten or Hindi text is not read yet.',
+          message: 'We could not find item names with prices in these photos. Try a sharper, well-lit photo taken straight on with the whole page in frame. Printed Sinhala and English menus are supported. For best results, use a clear photo; handwritten text may not be recognised accurately.',
           icon: 'search-outline',
         });
         setStep('pick');
@@ -376,7 +376,7 @@ function Tips({ wide }: { wide: boolean }) {
     { icon: 'scan-outline', title: 'Whole page in frame', text: 'All four edges visible, one page per photo.' },
     { icon: 'sunny-outline', title: 'Good, even light', text: 'No shadows or glare from laminated menus — avoid the flash.' },
     { icon: 'phone-portrait-outline', title: 'Flat and straight', text: 'Hold the phone parallel to the menu, not at an angle.' },
-    { icon: 'text-outline', title: 'Printed English works best', text: 'Handwritten or Hindi-only text is not read yet — add those by hand.' },
+    { icon: 'text-outline', title: 'Sinhala and English', text: 'Printed Sinhala and English menus are supported. Handwritten text may not be recognised accurately.' },
   ];
   return (
     <Card style={{ flex: wide ? 1 : undefined, gap: 14, alignSelf: wide ? 'flex-start' : 'stretch' }}>

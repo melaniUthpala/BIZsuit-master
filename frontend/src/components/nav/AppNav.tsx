@@ -236,7 +236,7 @@ function BottomNav({ active, items }: { active: string; items: NavItem[] }) {
     <View style={[styles.bottom, { backgroundColor: colors.surface, borderTopColor: colors.border, paddingBottom: Math.max(insets.bottom, 4) }]}
       accessibilityRole="tablist">
       {entries.map((e) => (
-        <Pressable key={e.key} onPress={() => router.navigate(e.href as never)} accessibilityRole="tab"
+        <Pressable key={e.key} onPress={() => router.push(e.href as never)} accessibilityRole="tab"
           accessibilityLabel={e.count ? `${e.a11y}, ${e.count} new` : e.a11y}
           accessibilityState={{ selected: e.active }} style={styles.bottomItem}>
           <View style={[styles.bottomIcon, e.active && { backgroundColor: colors.primarySoft }]}>

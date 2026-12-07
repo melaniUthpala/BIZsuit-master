@@ -1,5 +1,5 @@
 from typing import Literal
-from pydantic import BaseModel, EmailStr, Field
+from pydantic import BaseModel, EmailStr, Field, field_validator
 from uuid import UUID
 
 class VendorSignupRequest(BaseModel):
@@ -11,6 +11,16 @@ class VendorSignupRequest(BaseModel):
     business_type: Literal["restaurant", "retail", "cloud_kitchen", "cafe"] = "restaurant"
     plan_type: Literal["free"] = "free"
     db_mode: Literal["shared"] = "shared"  # dedicated databases are provisioned by an operator, not self-serve
+    profile_photo: str | None = Field(None, max_length=700_000)
+
+    @field_validator("profile_photo")
+    @classmethod
+    def validate_profile_photo(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        if not value.startswith("data:image/jpeg;base64,"):
+            raise ValueError("Profile photo must be a JPEG image")
+        return value
 
 class LoginRequest(BaseModel):
     email: str = Field(min_length=3, max_length=254)  # email or phone number
@@ -20,6 +30,7 @@ class UserInfo(BaseModel):
     id: str
     email: str
     full_name: str | None = None
+    profile_photo: str | None = None
     role: str | None = None
     staff_id: str | None = None
 

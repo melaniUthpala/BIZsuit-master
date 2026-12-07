@@ -824,11 +824,19 @@ function Pos() {
       action={canManage ? { label: 'Add menu items', icon: 'add-circle-outline', onPress: () => router.navigate('/menu') } : undefined} />
   );
 
-  const headerActions = (dense: boolean) => (!isRetail || draft.resume ? (
-    dense
-      ? <IconButton icon="time-outline" accessibilityLabel="Running bills" variant="secondary" onPress={() => setSheet('running')} />
-      : <Button title="Running" icon="time-outline" variant="secondary" onPress={() => setSheet('running')} />
-  ) : null);
+  const headerActions = (dense: boolean) => (
+    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+      {canManage ? (
+        <Button title={dense ? 'Add' : 'Add item'} icon="add" variant="secondary"
+          onPress={() => router.navigate({ pathname: '/menu', params: { add: '1' } })} />
+      ) : null}
+      {!isRetail || draft.resume ? (
+        dense
+          ? <IconButton icon="time-outline" accessibilityLabel="Running bills" variant="secondary" onPress={() => setSheet('running')} />
+          : <Button title="Running" icon="time-outline" variant="secondary" onPress={() => setSheet('running')} />
+      ) : null}
+    </View>
+  );
 
   const lastBillCard = lastBill && !draft.resume ? (
     <LastBillCard receipt={lastBill} settings={settings} onView={() => setReceiptOpen(true)} onDismiss={() => setLastBill(null)} />

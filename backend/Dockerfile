@@ -10,9 +10,9 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 
 WORKDIR /app
 
-# libgl1/libglib2.0-0: OpenCV runtime for RapidOCR; curl: container healthcheck
+# OpenCV runtime + Tesseract Sinhala/English traineddata for menu-photo OCR.
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends libgl1 libglib2.0-0 curl \
+    && apt-get install -y --no-install-recommends libgl1 libglib2.0-0 curl tesseract-ocr tesseract-ocr-eng tesseract-ocr-sin \
     && rm -rf /var/lib/apt/lists/*
 
 COPY requirements.txt .

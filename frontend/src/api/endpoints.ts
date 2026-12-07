@@ -8,11 +8,17 @@ import type {
 export const authApi = {
   login: (email: string, password: string, baseUrl?: string) =>
     api.post<AuthResponse>('/auth/login', { email, password }, { auth: false, baseUrl }),
-  register: (body: { vendor_name: string; owner_name?: string; email: string; phone: string; password: string; business_type: BusinessType }, baseUrl?: string) =>
+  register: (body: { vendor_name: string; owner_name?: string; email: string; phone: string; password: string; business_type: BusinessType; profile_photo?: string | null }, baseUrl?: string) =>
     api.post<AuthResponse>('/auth/register', body, { auth: false, baseUrl }),
   refresh: (refresh_token: string) => api.post<AuthResponse>('/auth/refresh', { refresh_token }, { auth: false }),
   me: () => api.get('/auth/me'),
+  updateProfilePhoto: (profile_photo: string | null) => api.put<{ success: boolean; profile_photo: string | null }>('/auth/profile-photo', { profile_photo }),
+  businesses: () => api.get<{ tenant_id: string; business_name: string; business_type: BusinessType; role: string; active: boolean }[]>('/auth/businesses'),
+  switchBusiness: (tenant_id: string) => api.post<AuthResponse>('/auth/switch-business', { tenant_id }),
+  createBusiness: (business_name: string, business_type: BusinessType = 'restaurant') => api.post<AuthResponse>('/auth/businesses', { business_name, business_type }),
   changePassword: (current_password: string, new_password: string) => api.post('/auth/change-password', { current_password, new_password }),
+  requestPasswordReset: (email: string) => api.post('/auth/forgot-password', { email }, { auth: false }),
+  confirmPasswordReset: (email: string, code: string, new_password: string) => api.post('/auth/reset-password', { email, code, new_password }, { auth: false }),
   deleteAccount: (password: string) => api.post<{ success: boolean; business_closed: boolean }>('/auth/delete-account', { password, confirm: 'DELETE' }),
 };
 

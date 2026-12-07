@@ -1,7 +1,7 @@
 /**
  * Online orders inbox (docs/20_High_Volume_UX.md): Swiggy, Zomato, QR tables and the online store in one place.
  * - New orders: chime + highlight, channel, external id and time waiting (amber / red after the business's Floor alert time, 3 / 6 min by default).
- * - Big Accept / Reject on the card; Accept sends the KOT and, with "Auto-print KOT" on, prints it — no dialogs.
+ * - Big Accept / Reject on the card; Accept sends the KOT and, with "Auto-print kitchen ticket" on, prints it — no dialogs.
  * - QR orders show the table, guest and how they said they'd pay; UPI claims are confirmed inline.
  * Refreshes every 5 s while visible.
  */
@@ -110,8 +110,8 @@ export default function OnlineScreen() {
 
   const liveToggles = (
     <>
-      <Button title="Auto-print KOT" icon={autoPrintKot ? 'checkbox' : 'square-outline'} variant={autoPrintKot ? 'tonal' : 'outline'}
-        accessibilityLabel={`Auto-print KOT when accepting: ${autoPrintKot ? 'on' : 'off'}`}
+      <Button title="Auto-print kitchen ticket" icon={autoPrintKot ? 'checkbox' : 'square-outline'} variant={autoPrintKot ? 'tonal' : 'outline'}
+        accessibilityLabel={`Auto-print kitchen ticket when accepting: ${autoPrintKot ? 'on' : 'off'}`}
         onPress={() => { usePrefs.getState().set({ autoPrintKot: !autoPrintKot }); toast.info(autoPrintKot ? 'KOTs won’t print automatically' : 'KOTs print as soon as you accept'); }} />
       {Platform.OS === 'web' ? (
         <IconButton icon={sound ? 'volume-high-outline' : 'volume-mute-outline'} variant={sound ? 'secondary' : 'tonal'}
@@ -264,7 +264,7 @@ function OnlineOrderCard({ order, mode, now, ageLimits, isNew, onChanged }: { or
   };
 
   const more: ActionMenuItem[] = [
-    { key: 'kot', label: 'Print KOT', icon: 'flame-outline', onPress: () => { setBusy('kot'); void printKot(order).finally(() => setBusy(null)); } },
+    { key: 'kot', label: 'Print kitchen ticket', icon: 'flame-outline', onPress: () => { setBusy('kot'); void printKot(order).finally(() => setBusy(null)); } },
     { key: 'bill', label: 'Print bill', icon: 'print-outline', onPress: () => void print() },
     { key: 'open', label: 'Open in Billing', icon: 'receipt-outline', hidden: !can(role, 'order'), onPress: () => router.push({ pathname: '/pos', params: { order: order.id } }) },
   ];

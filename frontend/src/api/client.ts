@@ -1,3 +1,4 @@
+import { Platform } from 'react-native';
 import { getServerUrl } from '@/store/prefs';
 
 export class ApiError extends Error {
@@ -130,9 +131,57 @@ export async function requestWithMeta<T = any>(method: string, path: string, opt
 
   const attempt = async (): Promise<Response> => {
     const headers: Record<string, string> = { Accept: 'application/json' };
+    // Never set Content-Type for FormData: the native networking layer must add its multipart boundary.
     if (!form) headers['Content-Type'] = 'application/json';
     const token = auth ? tokens.getAccessToken() : null;
     if (token) headers.Authorization = `Bearer ${token}`;
+
+    // React Native's fetch multipart uploader can fail before opening the request on some Android
+    // devices. Use XMLHttpRequest for native FormData uploads; it supports React Native file parts
+    // ({ uri, name, type }) and lets the platform generate the multipart boundary.
+    if (form && Platform.OS !== 'web') {
+      return await new Promise<Response>((resolve, reject) => {
+        const xhr = new XMLHttpRequest();
+        xhr.open(method, url, true);
+        xhr.timeout = timeoutMs;
+        Object.entries(headers).forEach(([key, value]) => xhr.setRequestHeader(key, value));
+        xhr.onload = () => {
+          if (xhr.status === 0) {
+            reject(new ApiError('Menu photo upload could not connect to BIZsuit. Check the server connection and try again.', 0, 'UPLOAD_NETWORK', undefined, true));
+            return;
+          }
+          const responseHeaders = new Headers();
+          xhr.getAllResponseHeaders().trim().split(/[\r\n]+/).forEach((line) => {
+            const separator = line.indexOf(':');
+            if (separator > 0) responseHeaders.append(line.slice(0, separator).trim(), line.slice(separator + 1).trim());
+          });
+          resolve({
+            status: xhr.status,
+            ok: xhr.status >= 200 && xhr.status < 300,
+            headers: responseHeaders,
+            text: async () => xhr.responseText ?? '',
+          } as Response);
+        };
+        xhr.onerror = () => reject(new ApiError(
+          'Menu photo upload could not connect to BIZsuit. Check the server connection and try again.',
+          0, 'UPLOAD_NETWORK', undefined, true,
+        ));
+        xhr.ontimeout = () => reject(new ApiError(
+          'Menu photo upload timed out. Try a smaller or clearer photo.',
+          0, 'UPLOAD_TIMEOUT', undefined, true,
+        ));
+        xhr.onabort = () => reject(new ApiError('Menu photo upload was cancelled.', 0, 'UPLOAD_ABORTED'));
+        try {
+          xhr.send(form);
+        } catch (e: any) {
+          reject(new ApiError(
+            `Could not upload the selected photo${e?.message ? `: ${e.message}` : '.'}`,
+            0, 'UPLOAD_FAILED', e, false,
+          ));
+        }
+      });
+    }
+
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), timeoutMs);
     try {

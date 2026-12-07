@@ -1,5 +1,7 @@
 import React, { useState } from 'react';
-import { Platform, Pressable, View } from 'react-native';
+import { Image, Platform, Pressable, View } from 'react-native';
+import * as ImagePicker from 'expo-image-picker';
+import { ImageManipulator, SaveFormat } from 'expo-image-manipulator';
 import { Ionicons } from '@expo/vector-icons';
 import { Link, router } from 'expo-router';
 import { AuthLayout } from '@/components/AuthLayout';
@@ -28,14 +30,41 @@ export default function SignupScreen() {
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [serverError, setServerError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [profilePhoto, setProfilePhoto] = useState<string | null>(null);
+  const [photoBusy, setPhotoBusy] = useState(false);
   const set = (key: keyof typeof form) => (v: string) => setForm((f) => ({ ...f, [key]: v }));
+
+  const chooseProfilePhoto = async (source: 'camera' | 'gallery') => {
+    try {
+      setPhotoBusy(true);
+      let asset: ImagePicker.ImagePickerAsset | undefined;
+      if (source === 'camera') {
+        const permission = await ImagePicker.requestCameraPermissionsAsync();
+        if (!permission.granted) { setServerError('Camera permission is needed. You can choose a photo from your gallery instead.'); return; }
+        const result = await ImagePicker.launchCameraAsync({ mediaTypes: ['images'], quality: 1 });
+        if (!result.canceled) asset = result.assets[0];
+      } else {
+        const result = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images'], quality: 1 });
+        if (!result.canceled) asset = result.assets[0];
+      }
+      if (!asset) return;
+      const rendered = await ImageManipulator.manipulate(asset.uri).resize(asset.width >= asset.height ? { width: 512 } : { height: 512 }).renderAsync();
+      const saved = await rendered.saveAsync({ compress: 0.72, format: SaveFormat.JPEG, base64: true });
+      if (!saved.base64) throw new Error('Could not prepare this photo. Please choose another image.');
+      const dataUrl = `data:image/jpeg;base64,${saved.base64}`;
+      if (dataUrl.length > 700_000) throw new Error('Please choose a smaller photo.');
+      setProfilePhoto(dataUrl);
+      setServerError(null);
+    } catch (e) { setServerError(errorMessage(e)); }
+    finally { setPhotoBusy(false); }
+  };
 
   const validate = () => {
     const e: Record<string, string> = {};
     if (form.vendor_name.trim().length < 2) e.vendor_name = 'Enter your business name';
     if (!EMAIL_RE.test(form.email.trim())) e.email = 'Enter a valid email address';
     const digits = form.phone.replace(/\D/g, '');
-    if (digits.length < 10 || digits.length > 13) e.phone = 'Enter a valid mobile number';
+    if (digits.length < 9 || digits.length > 10) e.phone = 'Enter a valid Sri Lankan mobile number';
     if (form.password.length < 8) e.password = 'Use at least 8 characters';
     if (!agreed) e.agreed = 'Please accept the privacy policy to continue';
     setErrors(e);
@@ -49,7 +78,7 @@ export default function SignupScreen() {
     try {
       await register({
         vendor_name: form.vendor_name.trim(), owner_name: form.owner_name.trim() || undefined, email: form.email.trim().toLowerCase(),
-        phone: form.phone.replace(/[^\d+]/g, ''), password: form.password, business_type: type,
+        phone: `+94${form.phone.replace(/\D/g, '').replace(/^0/, '')}`, password: form.password, business_type: type, profile_photo: profilePhoto,
       });
       router.replace('/');
     } catch (e) {
@@ -84,10 +113,31 @@ export default function SignupScreen() {
         </View>
       </View>
 
-      <Input label="Business name" required value={form.vendor_name} onChangeText={set('vendor_name')} error={errors.vendor_name} placeholder="e.g. Sharma Dhaba" icon="business-outline" />
+      <Input label="Business name" required value={form.vendor_name} onChangeText={set('vendor_name')} error={errors.vendor_name} placeholder="e.g. Green Leaf Cafe" icon="business-outline" />
       <Input label="Your name" value={form.owner_name} onChangeText={set('owner_name')} placeholder="Owner name" icon="person-outline" autoComplete="name" />
+
+      <View style={{ gap: 10 }}>
+        <Text variant="smallStrong" tone="muted">Profile photo (optional)</Text>
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
+          {profilePhoto ? (
+            <Image source={{ uri: profilePhoto }} style={{ width: 68, height: 68, borderRadius: 34, backgroundColor: colors.surfaceSunken }} />
+          ) : (
+            <View style={{ width: 68, height: 68, borderRadius: 34, backgroundColor: colors.primarySoft, alignItems: 'center', justifyContent: 'center' }}>
+              <Ionicons name="person-outline" size={28} color={colors.primarySoftText} />
+            </View>
+          )}
+          <View style={{ flex: 1, gap: 6 }}>
+            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+              <Button title="Choose photo" size="sm" variant="secondary" icon="image-outline" onPress={() => chooseProfilePhoto('gallery')} loading={photoBusy} />
+              <Button title="Take photo" size="sm" variant="secondary" icon="camera-outline" onPress={() => chooseProfilePhoto('camera')} disabled={photoBusy} />
+            </View>
+            {profilePhoto ? <Pressable onPress={() => setProfilePhoto(null)}><Text variant="caption" tone="danger">Remove photo</Text></Pressable> : null}
+            <Text variant="caption" tone="subtle">You can skip this and add a photo later.</Text>
+          </View>
+        </View>
+      </View>
       <Input label="Email" required value={form.email} onChangeText={set('email')} error={errors.email} keyboardType="email-address" autoCapitalize="none" autoComplete="email" icon="mail-outline" />
-      <Input label="Mobile number" required value={form.phone} onChangeText={set('phone')} error={errors.phone} keyboardType="phone-pad" autoComplete="tel" prefix="+91" placeholder="98765 43210" />
+      <Input label="Mobile number" required value={form.phone} onChangeText={(v) => set('phone')(v.replace(/[^0-9]/g, '').slice(0, 10))} error={errors.phone} keyboardType="phone-pad" autoComplete="tel-national" prefix="🇱🇰 +94" placeholder="0787777777" hint="Enter your number only; +94 is added automatically." />
       <Input label="Password" required value={form.password} onChangeText={set('password')} error={errors.password} secureTextEntry autoComplete="new-password" hint="At least 8 characters" icon="lock-closed-outline" />
 
       <Pressable onPress={() => setAgreed((a) => !a)} accessibilityRole="checkbox" accessibilityState={{ checked: agreed }} style={{ flexDirection: 'row', gap: 10, alignItems: 'flex-start' }}>

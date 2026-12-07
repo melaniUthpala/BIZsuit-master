@@ -230,7 +230,7 @@ export function ActionMenu({
                 accessibilityViewIsModal
                 style={[styles.sheet, shadow(3), {
                   backgroundColor: colors.surface, borderTopLeftRadius: radius.xl, borderTopRightRadius: radius.xl,
-                  paddingBottom: insets.bottom + 8, maxHeight: viewport.height * 0.8,
+                  paddingBottom: Math.max(insets.bottom, Platform.OS === 'android' ? 28 : 8) + 12, maxHeight: viewport.height * 0.82,
                 }]}
               >
                 <View style={[styles.grabber, { backgroundColor: colors.borderStrong }]} />
@@ -273,9 +273,9 @@ const styles = StyleSheet.create({
   divider: { height: 1, marginVertical: 4, marginHorizontal: 4 },
   popover: { position: 'absolute', borderWidth: 1, overflow: 'hidden' },
   sheetBackdrop: { flex: 1, justifyContent: 'flex-end' },
-  sheet: { width: '100%', overflow: 'hidden' },
+  sheet: { width: '100%', overflow: 'hidden', flexShrink: 0 },
   grabber: { width: 36, height: 4, borderRadius: 2, alignSelf: 'center', marginTop: 8, marginBottom: 4 },
   sheetTitle: { paddingHorizontal: 20, paddingTop: 6, paddingBottom: 4 },
-  sheetBody: { paddingHorizontal: 8, paddingVertical: 4 },
-  sheetFooter: { paddingHorizontal: 16, paddingTop: 8 },
+  sheetBody: { paddingHorizontal: 8, paddingVertical: 4, flexGrow: 1 },
+  sheetFooter: { paddingHorizontal: 16, paddingTop: 8, paddingBottom: 4, flexShrink: 0 },
 });

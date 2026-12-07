@@ -41,7 +41,7 @@ export function Sheet({ visible, onClose, title, subtitle, children, footer, wid
               borderTopRightRadius: radius.xl,
               borderBottomLeftRadius: isPhone ? 0 : radius.xl,
               borderBottomRightRadius: isPhone ? 0 : radius.xl,
-              paddingBottom: isPhone ? insets.bottom : 0,
+              paddingBottom: isPhone ? Math.max(insets.bottom, Platform.OS === 'android' ? 28 : 0) : 0,
             },
           ]}
         >
@@ -54,7 +54,7 @@ export function Sheet({ visible, onClose, title, subtitle, children, footer, wid
               {dismissable ? <IconButton icon="close" accessibilityLabel="Close" onPress={onClose} /> : null}
             </View>
           ) : null}
-          <Body style={scroll ? undefined : { flexShrink: 1 }} contentContainerStyle={scroll ? styles.body : undefined} keyboardShouldPersistTaps="handled">
+          <Body style={{ flexShrink: 1 }} contentContainerStyle={scroll ? styles.body : undefined} keyboardShouldPersistTaps="handled">
             {scroll ? children : <View style={[styles.body, { flexShrink: 1 }]}>{children}</View>}
           </Body>
           {footer ? <View style={[styles.footer, { borderTopColor: colors.divider }]}>{footer}</View> : null}
@@ -152,10 +152,10 @@ export function DialogHost() {
 
 const styles = StyleSheet.create({
   backdrop: { flex: 1, alignItems: 'center' },
-  sheet: { overflow: 'hidden' },
+  sheet: { overflow: 'hidden', flexShrink: 0 },
   header: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 20, paddingVertical: 14, borderBottomWidth: 1 },
   body: { padding: 20, gap: 14 },
-  footer: { paddingHorizontal: 20, paddingVertical: 14, borderTopWidth: 1 },
+  footer: { paddingHorizontal: 20, paddingVertical: 14, borderTopWidth: 1, flexShrink: 0 },
   toastWrap: { position: 'absolute', left: 16, right: 16, alignItems: 'center', gap: 8, zIndex: 1000 },
   toast: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 16, paddingVertical: 12, maxWidth: 520 },
   toastAction: { marginLeft: 6, paddingHorizontal: 10, paddingVertical: 6, minHeight: 32, justifyContent: 'center' },

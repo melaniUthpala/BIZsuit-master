@@ -8,7 +8,7 @@ Pipeline:
 ``parse_menu`` is a pure function (no I/O, no OCR) so it can be unit-tested with synthetic OCR
 results. Everything here is CPU-bound and synchronous; the API layer runs it in a threadpool.
 
-OCR engine: RapidOCR (PaddleOCR models on onnxruntime, Apache-2.0, models bundled, CPU only).
+OCR engines: RapidOCR for Latin/English menus and Tesseract Sinhala+English for Sinhala or mixed-language menus.
 """
 from __future__ import annotations
 
@@ -137,14 +137,73 @@ def _get_engine():
     return _engine
 
 
+def _run_sinhala_ocr(img: Image.Image) -> List[list]:
+    """Return Tesseract boxes for Sinhala + English text, in RapidOCR-compatible shape.
+
+    The Debian image installs both ``sin`` and ``eng`` traineddata. Tesseract is a fallback
+    because the currently pinned RapidOCR PP-OCRv4 model does not recognise Sinhala script.
+    """
+    try:
+        import pytesseract
+        from pytesseract import Output
+
+        data = pytesseract.image_to_data(
+            img,
+            lang="sin+eng",
+            config="--oem 1 --psm 6",
+            output_type=Output.DICT,
+            timeout=30,
+        )
+    except Exception as exc:
+        # Keep English menu scanning available if the optional system OCR engine is unavailable.
+        logger.warning("[AI] Sinhala OCR unavailable; falling back to RapidOCR: %s", exc)
+        return []
+
+    converted: List[list] = []
+    for i, text in enumerate(data.get("text", [])):
+        text = str(text or "").strip()
+        if not text:
+            continue
+        try:
+            confidence = float(data["conf"][i])
+            left = float(data["left"][i])
+            top = float(data["top"][i])
+            width = float(data["width"][i])
+            height = float(data["height"][i])
+        except (KeyError, TypeError, ValueError, IndexError):
+            continue
+        if confidence < 0 or width <= 0 or height <= 0:
+            continue
+        box = [
+            [left, top],
+            [left + width, top],
+            [left + width, top + height],
+            [left, top + height],
+        ]
+        converted.append([box, text, max(0.0, min(confidence / 100.0, 1.0))])
+    return converted
+
+
 def run_ocr(img: Image.Image) -> List[list]:
-    """Run OCR on an RGB image. Returns RapidOCR's ``[[box, text, score], ...]`` (empty list if no text)."""
+    """Run OCR and prefer Tesseract when Sinhala script is present in its result.
+
+    RapidOCR remains the fast/default path for English-only menus. If Tesseract recognises
+    Sinhala characters, its complete bilingual result is used so item names and numeric prices
+    stay in the same OCR pass rather than duplicating overlapping boxes from two engines.
+    """
     import numpy as np
 
     engine = _get_engine()
     with _infer_lock:
         result, _elapse = engine(np.asarray(img))
-    return list(result or [])
+    rapid_results = list(result or [])
+
+    sinhala_results = _run_sinhala_ocr(img)
+    has_sinhala = any(
+        any("\u0d80" <= char <= "\u0dff" for char in str(entry[1]))
+        for entry in sinhala_results
+    )
+    return sinhala_results if has_sinhala else rapid_results
 
 
 def extract_menu_from_image(img: Image.Image) -> Dict[str, Any]:

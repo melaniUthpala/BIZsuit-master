@@ -1,3 +1,4 @@
+
 /**
  * Sign in. Built for shift change at a busy counter: the people who signed in on this device are one tap away
  * (email filled, cursor in the password), the last email is pre-filled, Enter signs in. The demo-account picker is
@@ -26,6 +27,7 @@ function initials(r: RecentLogin) {
 export default function LoginScreen() {
   const { colors, radius } = useTheme();
   const login = useAuth((s) => s.login);
+
   /** Set when the server ended the session (signed out by BIZsuit / another device, or the session expired) */
   const signOutReason = useAuth((s) => s.signOutReason);
   const recent = useRecentLogins((s) => s.recent);
@@ -57,12 +59,18 @@ export default function LoginScreen() {
       if (email.trim()) passwordRef.current?.focus();
       return;
     }
+
     setBusy(true);
     setError(null);
+
     try {
       await login(email.trim(), password);
       const s = useAuth.getState().session;
-      useRecentLogins.getState().remember({ email: email.trim(), name: s?.fullName ?? null, business: s?.businessName ?? null });
+      useRecentLogins.getState().remember({
+        email: email.trim(),
+        name: s?.fullName ?? null,
+        business: s?.businessName ?? null,
+      });
       router.replace('/');
     } catch (e) {
       setError(errorMessage(e));
@@ -75,41 +83,140 @@ export default function LoginScreen() {
     <AuthLayout>
       <View style={{ gap: 6 }}>
         <Text variant="h1">Welcome back</Text>
-        <Text tone="muted">{recent.length ? 'Tap your name, then enter your password.' : 'Sign in to your business.'}</Text>
+        <Text tone="muted">
+          {recent.length
+            ? 'Tap your name, then enter your password.'
+            : 'Sign in to your business.'}
+        </Text>
       </View>
+
       {signOutReason ? (
-        <View accessibilityRole="alert" style={{ flexDirection: 'row', gap: 10, backgroundColor: colors.warningSoft, padding: 12, borderRadius: radius.md }}>
-          <Ionicons name="information-circle" size={18} color={colors.warningText} style={{ marginTop: 1 }} />
+        <View
+          accessibilityRole="alert"
+          style={{
+            flexDirection: 'row',
+            gap: 10,
+            backgroundColor: colors.warningSoft,
+            padding: 12,
+            borderRadius: radius.md,
+          }}
+        >
+          <Ionicons
+            name="information-circle"
+            size={18}
+            color={colors.warningText}
+            style={{ marginTop: 1 }}
+          />
           <View style={{ flex: 1, gap: 2 }}>
-            <Text variant="smallStrong" color={colors.warningText}>{signOutReason.title}</Text>
+            <Text variant="smallStrong" color={colors.warningText}>
+              {signOutReason.title}
+            </Text>
             <Text variant="small">{signOutReason.message}</Text>
           </View>
         </View>
       ) : null}
 
       {recent.length ? (
-        <View style={{ gap: 6 }} accessibilityRole="list" accessibilityLabel="Recent on this device">
-          <Text variant="smallStrong" tone="muted">Recent on this device</Text>
+        <View
+          style={{ gap: 6 }}
+          accessibilityRole="list"
+          accessibilityLabel="Recent on this device"
+        >
+          <Text variant="smallStrong" tone="muted">
+            Recent on this device
+          </Text>
+
           <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
             {recent.map((r) => {
-              const selected = r.email.toLowerCase() === email.trim().toLowerCase();
+              const selected =
+                r.email.toLowerCase() === email.trim().toLowerCase();
+
               return (
-                <View key={r.email} style={[{ flexDirection: 'row', alignItems: 'center', borderWidth: 1, borderRadius: radius.pill,
-                  borderColor: selected ? colors.primary : colors.border, backgroundColor: selected ? colors.primarySoft : colors.surface, maxWidth: '100%' }]}>
-                  <Pressable onPress={() => pick(r)} accessibilityRole="button" accessibilityLabel={`Sign in as ${r.name ?? r.email}`}
-                    style={[{ flexDirection: 'row', alignItems: 'center', gap: 8, paddingLeft: 6, paddingRight: 4, minHeight: 44, flexShrink: 1 },
-                      Platform.OS === 'web' && ({ cursor: 'pointer' } as any)]}>
-                    <View style={{ width: 30, height: 30, borderRadius: 15, alignItems: 'center', justifyContent: 'center', backgroundColor: selected ? colors.primary : colors.surfaceSunken }}>
-                      <Text variant="caption" color={selected ? colors.primaryText : colors.textMuted}>{initials(r)}</Text>
+                <View
+                  key={r.email}
+                  style={[
+                    {
+                      flexDirection: 'row',
+                      alignItems: 'center',
+                      borderWidth: 1,
+                      borderRadius: radius.pill,
+                      borderColor: selected ? colors.primary : colors.border,
+                      backgroundColor: selected
+                        ? colors.primarySoft
+                        : colors.surface,
+                      maxWidth: '100%',
+                    },
+                  ]}
+                >
+                  <Pressable
+                    onPress={() => pick(r)}
+                    accessibilityRole="button"
+                    accessibilityLabel={`Sign in as ${r.name ?? r.email}`}
+                    style={[
+                      {
+                        flexDirection: 'row',
+                        alignItems: 'center',
+                        gap: 8,
+                        paddingLeft: 6,
+                        paddingRight: 4,
+                        minHeight: 44,
+                        flexShrink: 1,
+                      },
+                      Platform.OS === 'web' && ({ cursor: 'pointer' } as any),
+                    ]}
+                  >
+                    <View
+                      style={{
+                        width: 30,
+                        height: 30,
+                        borderRadius: 15,
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        backgroundColor: selected
+                          ? colors.primary
+                          : colors.surfaceSunken,
+                      }}
+                    >
+                      <Text
+                        variant="caption"
+                        color={selected ? colors.primaryText : colors.textMuted}
+                      >
+                        {initials(r)}
+                      </Text>
                     </View>
+
                     <View style={{ flexShrink: 1, minWidth: 0 }}>
-                      <Text variant="smallStrong" numberOfLines={1}>{r.name ?? r.email}</Text>
-                      {r.name ? <Text variant="caption" tone="subtle" numberOfLines={1}>{r.email}</Text> : null}
+                      <Text variant="smallStrong" numberOfLines={1}>
+                        {r.name ?? r.email}
+                      </Text>
+                      {r.name ? (
+                        <Text variant="caption" tone="subtle" numberOfLines={1}>
+                          {r.email}
+                        </Text>
+                      ) : null}
                     </View>
                   </Pressable>
-                  <Pressable onPress={() => useRecentLogins.getState().forget(r.email)} accessibilityRole="button" accessibilityLabel={`Forget ${r.email} on this device`}
-                    hitSlop={6} style={[{ width: 34, height: 44, alignItems: 'center', justifyContent: 'center' }, Platform.OS === 'web' && ({ cursor: 'pointer' } as any)]}>
-                    <Ionicons name="close" size={14} color={colors.textSubtle} />
+
+                  <Pressable
+                    onPress={() => useRecentLogins.getState().forget(r.email)}
+                    accessibilityRole="button"
+                    accessibilityLabel={`Forget ${r.email} on this device`}
+                    hitSlop={6}
+                    style={[
+                      {
+                        width: 34,
+                        height: 44,
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                      },
+                      Platform.OS === 'web' && ({ cursor: 'pointer' } as any),
+                    ]}
+                  >
+                    <Ionicons
+                      name="close"
+                      size={14}
+                      color={colors.textSubtle}
+                    />
                   </Pressable>
                 </View>
               );
@@ -118,25 +225,115 @@ export default function LoginScreen() {
         </View>
       ) : null}
 
-      <Input label="Email or phone" value={email} onChangeText={setEmail} autoCapitalize="none" autoCorrect={false} autoComplete="username"
-        keyboardType="email-address" icon="person-outline" returnKeyType="next" onSubmitEditing={() => passwordRef.current?.focus()} textContentType="username" />
-      <Input ref={passwordRef} label="Password" value={password} onChangeText={setPassword} secureTextEntry autoComplete="current-password"
-        icon="lock-closed-outline" returnKeyType="go" onSubmitEditing={submit} textContentType="password" />
+      <Input
+        label="Email or phone"
+        value={email}
+        onChangeText={setEmail}
+        autoCapitalize="none"
+        autoCorrect={false}
+        autoComplete="username"
+        keyboardType="email-address"
+        icon="person-outline"
+        returnKeyType="next"
+        onSubmitEditing={() => passwordRef.current?.focus()}
+        textContentType="username"
+      />
+
+      <Input
+        ref={passwordRef}
+        label="Password"
+        value={password}
+        onChangeText={setPassword}
+        secureTextEntry
+        autoComplete="current-password"
+        icon="lock-closed-outline"
+        returnKeyType="go"
+        onSubmitEditing={submit}
+        textContentType="password"
+      />
+
+      {/* Forgot Password link */}
+      <View
+        style={{
+          alignSelf: 'flex-end',
+          marginTop: -8,
+          marginBottom: 4,
+        }}
+      >
+        <Link href="/forgot-password" asChild>
+          <Pressable
+            accessibilityRole="link"
+            accessibilityLabel="Forgot password?"
+            hitSlop={8}
+            style={Platform.OS === 'web' ? ({ cursor: 'pointer' } as any) : undefined}
+          >
+            <Text variant="smallStrong" color={colors.primary}>
+              Forgot password?
+            </Text>
+          </Pressable>
+        </Link>
+      </View>
+
       {error ? (
-        <View accessibilityRole="alert" style={{ backgroundColor: colors.dangerSoft, padding: 12, borderRadius: radius.md }}>
-          <Text variant="small" tone="danger">{error}</Text>
+        <View
+          accessibilityRole="alert"
+          style={{
+            backgroundColor: colors.dangerSoft,
+            padding: 12,
+            borderRadius: radius.md,
+          }}
+        >
+          <Text variant="small" tone="danger">
+            {error}
+          </Text>
         </View>
       ) : null}
-      <Button title="Sign in" size="lg" onPress={submit} loading={busy} full shortcut="Enter" />
-      <View style={{ flexDirection: 'row', justifyContent: 'center', gap: 6, flexWrap: 'wrap' }}>
+
+      <Button
+        title="Sign in"
+        size="lg"
+        onPress={submit}
+        loading={busy}
+        full
+        shortcut="Enter"
+      />
+
+      <View
+        style={{
+          flexDirection: 'row',
+          justifyContent: 'center',
+          gap: 6,
+          flexWrap: 'wrap',
+        }}
+      >
         <Text tone="muted">New to BIZsuit?</Text>
-        <Link href="/signup"><Text tone="primary" variant="bodyStrong">Create a free account</Text></Link>
+        <Link href="/signup">
+          <Text tone="primary" variant="bodyStrong">
+            Create a free account
+          </Text>
+        </Link>
       </View>
-      {demoLoginsEnabled() ? <DemoAccountPicker disabled={busy} onPick={(e, p) => { setEmail(e); setPassword(p); setError(null); }} /> : null}
+
+      {demoLoginsEnabled() ? (
+        <DemoAccountPicker
+          disabled={busy}
+          onPick={(e, p) => {
+            setEmail(e);
+            setPassword(p);
+            setError(null);
+          }}
+        />
+      ) : null}
+
       <ServerField />
+
       <Text variant="small" tone="subtle" align="center">
         Staff accounts are created by the shop owner in Settings → Staff.{'  '}
-        <Link href="/privacy"><Text variant="small" tone="primary">Privacy policy</Text></Link>
+        <Link href="/privacy">
+          <Text variant="small" tone="primary">
+            Privacy policy
+          </Text>
+        </Link>
       </Text>
     </AuthLayout>
   );

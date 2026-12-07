@@ -81,29 +81,48 @@ export function validatePassword(value: string): string | undefined {
 }
 
 /**
- * Indian mobile numbers: accepts "98765 43210", "+91 98765-43210", "09876543210".
- * Returns the 10-digit number, or an international "+<digits>" number for foreign customers.
+ * Phone normalisation: Sri Lankan local numbers (07XXXXXXXX), +94 numbers,
+ * legacy Indian numbers, and other international numbers are accepted.
+ * Sri Lankan local numbers are stored in E.164 form (+94XXXXXXXXX).
  */
 export function normaliseMobile(input: string): { value: string | null; error?: string } {
-  const raw = input.trim();
+  const raw = input.trim().replace(/[()\s-]/g, '');
   if (!raw) return { value: null, error: 'Phone number is required.' };
-  const digits = raw.replace(/[^\d]/g, '');
-  if (raw.startsWith('+') && !raw.startsWith('+91')) {
-    if (digits.length < 8 || digits.length > 15) return { value: null, error: 'Enter the full international number with country code.' };
-    return { value: `+${digits}` };
+  const digits = raw.replace(/\D/g, '');
+
+  if (raw.startsWith('+')) {
+    if (digits.startsWith('94') && digits.length === 11) return { value: `+${digits}` };
+    if (digits.startsWith('91') && digits.length === 12) return { value: `+${digits}` };
+    if (digits.length >= 8 && digits.length <= 15) return { value: `+${digits}` };
+    return { value: null, error: 'Enter a valid international phone number with country code.' };
   }
+
+  // Sri Lanka: 07XXXXXXXX or 7XXXXXXXX.
+  if (digits.length === 10 && digits.startsWith('0')) {
+    const local = digits.slice(1);
+    if (/^7\d{8}$/.test(local)) return { value: `+94${local}` };
+  }
+  if (digits.length === 9 && /^7\d{8}$/.test(digits)) return { value: `+94${digits}` };
+  if (digits.length === 11 && digits.startsWith('94')) return { value: `+${digits}` };
+
+  // Keep compatibility with existing Indian customer records and numbers.
   let local = digits;
   if (local.length === 12 && local.startsWith('91')) local = local.slice(2);
   else if (local.length === 11 && local.startsWith('0')) local = local.slice(1);
-  if (local.length !== 10) return { value: null, error: `Indian mobile numbers have 10 digits (you entered ${local.length}).` };
-  if (!/^[6-9]/.test(local)) return { value: null, error: 'Indian mobile numbers start with 6, 7, 8 or 9.' };
-  return { value: local };
+  if (local.length === 10 && /^[6-9]/.test(local)) return { value: `+91${local}` };
+
+  return { value: null, error: 'Enter a valid phone number, e.g. 077 123 4567 or +94 77 123 4567.' };
 }
 
-/** "9876543210" → "98765 43210" for display. */
+/** Format common Sri Lankan and legacy Indian numbers for display. */
 export function formatMobile(phone: string | null | undefined): string {
   if (!phone) return '';
   const p = phone.replace(/\s/g, '');
+  if (/^\+947\d{8}$/.test(p)) return `+94 ${p.slice(3, 5)} ${p.slice(5, 8)} ${p.slice(8)}`;
+  if (/^0?7\d{8}$/.test(p)) {
+    const local = p.startsWith('0') ? p.slice(1) : p;
+    return `0${local.slice(0, 2)} ${local.slice(2, 5)} ${local.slice(5)}`;
+  }
   if (/^\d{10}$/.test(p)) return `${p.slice(0, 5)} ${p.slice(5)}`;
   if (/^\+91\d{10}$/.test(p)) return `+91 ${p.slice(3, 8)} ${p.slice(8)}`;
   return phone;
@@ -112,6 +131,8 @@ export function formatMobile(phone: string | null | undefined): string {
 /** wa.me needs the number with country code and no "+". */
 export function whatsappUrl(phone: string): string | null {
   const p = phone.replace(/[^\d+]/g, '');
+  if (/^0?7\d{8}$/.test(p)) return `https://wa.me/94${p.replace(/^0/, '')}`;
+  if (/^\+947\d{8}$/.test(p)) return `https://wa.me/${p.slice(1)}`;
   if (/^\d{10}$/.test(p)) return `https://wa.me/91${p}`;
   if (/^0\d{10}$/.test(p)) return `https://wa.me/91${p.slice(1)}`;
   if (/^\+\d{8,15}$/.test(p)) return `https://wa.me/${p.slice(1)}`;
