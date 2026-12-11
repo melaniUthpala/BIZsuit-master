@@ -1,4 +1,4 @@
-> **Current build status — 2026-12-11**
+> **Current build status**
 >
 > This note overrides older feature descriptions below where they conflict with the current build:
 > - Historical tax fields, migrations, tax models and previously issued invoice snapshots are retained for compatibility and historical records. Their presence does not mean tax is active for new bills.
@@ -13,13 +13,7 @@ The feature specs in [`features/`](./features/) are numbered in the order they w
 
 ## 1. Built (v2.0.0)
 
-| Phase | Specs |
-|---|---|
-| Foundation | [001 Auth & tenant setup](./features/001_Auth_And_Tenant_Setup.md), [002 Product catalog](./features/002_Product_Catalog.md), [003 Core POS billing](./features/003_Core_POS_Billing.md), [Printing](./features/Printing.md) |
-| Restaurant | [004 Tables](./features/004_Table_Management.md), [005 Kitchen display](./features/005_Kitchen_Display_System.md), [017 Running bills on the floor](./features/017_Running_Bills_And_Floor.md) |
-| Retail and stock | [006 Barcodes](./features/006_Barcode_Scanner.md), [007 Inventory](./features/007_Inventory_Management.md) |
-| Customers and growth | [008 CRM & loyalty](./features/008_CRM_And_Loyalty.md), [011 Online store & QR ordering](./features/011_Online_Store.md), [012 Aggregators & cloud kitchens](./features/012_Aggregators_And_Cloud_Kitchens.md), [014 Offers, rewards & email](./features/014_Offers_Loyalty_Rewards_And_Email.md) |
-| Control and platform | [013 Staff, roles & access](./features/013_Staff_Roles_And_Access.md), [016 Super admin console](./features/016_Super_Admin_Console.md), [018 Subscriptions & sessions](./features/018_Subscriptions_Demo_And_Sessions.md), [019 Owner's watch, no deletes, menu history](./features/019_Owner_Watch_No_Deletes_And_Menu_History.md) |
+| Phase | Specs | |---|---| | Foundation | [001 Auth & tenant setup](./features/001_Auth_And_Tenant_Setup.md), [002 Product catalog](./features/002_Product_Catalog.md), [003 Core POS billing](./features/003_Core_POS_Billing.md), [Printing](./features/Printing.md) | | Restaurant | [004 Tables](./features/004_Table_Management.md), [005 Kitchen display](./features/005_Kitchen_Display_System.md), [017 Running bills on the floor](./features/017_Running_Bills_And_Floor.md) | | Retail and stock | [006 Barcodes](./features/006_Barcode_Scanner.md), [007 Inventory](./features/007_Inventory_Management.md) | | Customers and growth | [008 CRM & loyalty](./features/008_CRM_And_Loyalty.md), [011 Online store & QR ordering](./features/011_Online_Store.md), [012 Aggregators & cloud kitchens](./features/012_Aggregators_And_Cloud_Kitchens.md), [014 Offers, rewards & email](./features/014_Offers_Loyalty_Rewards_And_Email.md) | | Control and platform | [013 Staff, roles & access](./features/013_Staff_Roles_And_Access.md), [016 Super admin console](./features/016_Super_Admin_Console.md), [018 Subscriptions & sessions](./features/018_Subscriptions_Demo_And_Sessions.md), [019 Owner's watch, no deletes, menu history](./features/019_Owner_Watch_No_Deletes_And_Menu_History.md) |
 
 ## 2. Open (from the known gaps in `CLAUDE.md`)
 

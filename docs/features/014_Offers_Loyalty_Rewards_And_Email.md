@@ -1,4 +1,4 @@
-> **Current build status — 2026-12-11**
+> **Current build status**
 >
 > This note overrides older feature descriptions below where they conflict with the current build:
 > - Historical tax fields, migrations, tax models and previously issued invoice snapshots are retained for compatibility and historical records. Their presence does not mean tax is active for new bills.
@@ -49,12 +49,7 @@
 
 ## Permissions & plans
 
-| Action | Needs |
-|---|---|
-| See and apply offers when billing | `offers.apply` + `offers` module |
-| Create, edit or switch off offers | `offers.manage` |
-| Loyalty-type offers | `loyalty` module |
-| Edit templates, announce offers | `email.manage` + `email` module |
+| Action | Needs | |---|---| | See and apply offers when billing | `offers.apply` + `offers` module | | Create, edit or switch off offers | `offers.manage` | | Loyalty-type offers | `loyalty` module | | Edit templates, announce offers | `email.manage` + `email` module |
 
 ## How it works (developer)
 
@@ -102,19 +97,19 @@ flowchart LR
     end
 
     tpl["email_templates<br/>subject, heading, body with {placeholders},<br/>button, accent colour<br/>values HTML-escaped, unknown placeholders rejected"]
-    q["queue_email()"]
+    q["queue_email"]
     cfg{"SMTP_HOST<br/>configured?"}
     log[("email_logs<br/>status queued")]
     skip[("email_logs<br/>status skipped")]
 
     subgraph Worker["Email worker (asyncio task in the API lifespan)"]
         direction TB
-        poll["every 5 s: up to 20 queued rows<br/>SELECT ... FOR UPDATE SKIP LOCKED<br/>(safe with several uvicorn workers)"]
+        poll["every 5 s: up to 20 queued rows<br/>SELECT... FOR UPDATE SKIP LOCKED<br/>(safe with several uvicorn workers)"]
         send["render branded layout,<br/>send over SMTP"]
         poll --> send
     end
 
-    smtp["SMTP provider<br/>Gmail app password, Brevo, Zoho ...<br/>Mailpit :8025 in dev"]
+    smtp["SMTP provider<br/>Gmail app password, Brevo, Zoho...<br/>Mailpit :8025 in dev"]
     sent[("sent + sent_at")]
     retry[("error noted, retried<br/>failed after 3 attempts<br/>or recipient refused")]
 

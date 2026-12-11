@@ -1,4 +1,4 @@
-> **Current build status — 2026-12-11**
+> **Current build status**
 >
 > This note overrides older feature descriptions below where they conflict with the current build:
 > - Historical tax fields, migrations, tax models and previously issued invoice snapshots are retained for compatibility and historical records. Their presence does not mean tax is active for new bills.
@@ -15,12 +15,7 @@ How BIZsuit is built today (v2.0.0). Every diagram here is generated from a file
 
 BIZsuit is one Docker Compose stack:
 
-| Tier | What runs | Notes |
-|---|---|---|
-| Clients | **One Expo app** (SDK 57, React Native 0.86, React 19): web/PWA, Android APK/AAB, iOS app or home-screen web app | Owner, staff, kitchen display and the super admin console are roles and routes in the same app. Public `/store/{tenantId}` pages need no login. |
-| Edge | **Caddy 2** (production) | Automatic HTTPS (Let's Encrypt), serves the static web build, proxies `/api` to the backend. In development the Expo dev server (:8081) and the API (:8000) are reached directly. |
-| Application | **FastAPI** on uvicorn (`WEB_CONCURRENCY` workers, default 2) | Thin routers under `/api/v1`, business rules in `app/services`. Two **in-process background tasks** start in the API lifespan: the email worker and the daily subscription scheduler. |
-| Data | **PostgreSQL 15** with Row-Level Security, **Redis 7** | One shared database; dedicated per-tenant databases are supported in routing only. Redis holds caches, rate limits, revoked sessions and job locks. |
+| Tier | What runs | Notes | |---|---|---| | Clients | **One Expo app** (SDK 57, React Native 0.86, React 19): web/PWA, Android APK/AAB, iOS app or home-screen web app | Owner, staff, kitchen display and the super admin console are roles and routes in the same app. Public `/store/{tenantId}` pages need no login. | | Edge | **Caddy 2** (production) | Automatic HTTPS (Let's Encrypt), serves the static web build, proxies `/api` to the backend. In development the Expo dev server (:8081) and the API (:8000) are reached directly. | | Application | **FastAPI** on uvicorn (`WEB_CONCURRENCY` workers, default 2) | Thin routers under `/api/v1`, business rules in `app/services`. Two **in-process background tasks** start in the API lifespan: the email worker and the daily subscription scheduler. | | Data | **PostgreSQL 15** with Row-Level Security, **Redis 7** | One shared database; dedicated per-tenant databases are supported in routing only. Redis holds caches, rate limits, revoked sessions and job locks. |
 
 **Not built** (described in older drafts, removed here): Traefik, Cloudflare WAF, Celery/ARQ worker containers, MinIO/object storage, PgBouncer, a separate React "owner dashboard", SQLite or WatermelonDB on devices, a LAN-only kitchen display protocol, WebSockets. Kitchen and online-order screens poll every 5 s.
 
@@ -115,7 +110,7 @@ flowchart TB
     smtp["SMTP server<br/>(Mailpit :8025 in dev)"]
 
     web & android & ios --> caddy
-    local -. "replay /sync/push" .-> caddy
+    local -. "replay /sync/push".-> caddy
     caddy --> mw
     Services --> pg
     Services --> redis
@@ -137,12 +132,7 @@ See [05_API_Design.md](./05_API_Design.md) for the endpoint map.
 
 ### Services (`backend/app/services`)
 
-| Area | Services |
-|---|---|
-| Access and auth | `access` (permissions × plan modules, `require()`), `auth_service`, `sessions` (devices, revocation) |
-| Tax and menu | `tax` (`TaxResolver`, dated rates), `channel_menu` (per-channel price and availability), `menu_history` (append-only product versions) |
-| Platform | `subscription` (demo/paid/complimentary/development, lock, offers, daily check), `records_admin` (super admin archive and hard delete) |
-| Other | `email/` (templates, queue, SMTP worker), `audit`, `counters`, `settings_service`, `menu_ocr` (RapidOCR) |
+| Area | Services | |---|---| | Access and auth | `access` (permissions × plan modules, `require`), `auth_service`, `sessions` (devices, revocation) | | Tax and menu | `tax` (`TaxResolver`, dated rates), `channel_menu` (per-channel price and availability), `menu_history` (append-only product versions) | | Platform | `subscription` (demo/paid/complimentary/development, lock, offers, daily check), `records_admin` (super admin archive and hard delete) | | Other | `email/` (templates, queue, SMTP worker), `audit`, `counters`, `settings_service`, `menu_ocr` (RapidOCR) |
 
 ### Background work
 

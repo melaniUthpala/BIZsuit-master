@@ -1,4 +1,4 @@
-> **Current build status — 2026-12-11**
+> **Current build status**
 >
 > This note overrides older feature descriptions below where they conflict with the current build:
 > - Historical tax fields, migrations, tax models and previously issued invoice snapshots are retained for compatibility and historical records. Their presence does not mean tax is active for new bills.
@@ -11,13 +11,7 @@
 
 ## What works where
 
-| Device | Bluetooth Classic (most cheap 58/80 mm printers: PT-210, MTP-II, Rugtek…) | Bluetooth LE printers | USB / network printers |
-|---|---|---|---|
-| **Android app** (APK / Play) | ✅ pair in Android Bluetooth settings, then pick it in BIZsuit | ✅ | via Android print dialog |
-| **iPhone / iPad app** | ❌ iOS blocks non-MFi Classic devices | ✅ | ✅ AirPrint |
-| **Chrome / Edge** (Windows, macOS, Android) | ❌ | ✅ Web Bluetooth (HTTPS) | ✅ print dialog — install the printer's driver, choose 58/80 mm paper |
-| **Safari (iPhone)** | ❌ | ❌ | ✅ AirPrint via print dialog |
-| **Expo Go** (dev only) | ❌ native modules not included | ❌ | print dialog |
+| Device | Bluetooth Classic (most cheap 58/80 mm printers: PT-210, MTP-II, Rugtek…) | Bluetooth LE printers | USB / network printers | |---|---|---|---| | **Android app** (APK / Play) | ✅ pair in Android Bluetooth settings, then pick it in BIZsuit | ✅ | via Android print dialog | | **iPhone / iPad app** | ❌ iOS blocks non-MFi Classic devices | ✅ | ✅ AirPrint | | **Chrome / Edge** (Windows, macOS, Android) | ❌ | ✅ Web Bluetooth (HTTPS) | ✅ print dialog — install the printer's driver, choose 58/80 mm paper | | **Safari (iPhone)** | ❌ | ❌ | ✅ AirPrint via print dialog | | **Expo Go** (dev only) | ❌ native modules not included | ❌ | print dialog |
 
 Recommendation for a shop: an Android tablet/phone with the BIZsuit APK + any Bluetooth thermal printer is the cheapest reliable setup. On a laptop, a USB thermal printer with its driver + the browser print dialog works with every printer.
 

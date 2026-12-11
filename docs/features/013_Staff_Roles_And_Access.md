@@ -1,4 +1,4 @@
-> **Current build status — 2026-12-11**
+> **Current build status**
 >
 > This note overrides older feature descriptions below where they conflict with the current build:
 > - Historical tax fields, migrations, tax models and previously issued invoice snapshots are retained for compatibility and historical records. Their presence does not mean tax is active for new bills.
@@ -19,13 +19,7 @@ A person can use a screen only when both allow it. The server enforces this on e
 
 - **Built-in roles:**
 
-  | Role | Typical use |
-  |---|---|
-  | Owner | Everything; can't be restricted |
-  | Manager | Runs the shop |
-  | Cashier | Billing and payments |
-  | Waiter | Table orders, no payments |
-  | Kitchen | Kitchen display only |
+  | Role | Typical use | |---|---| | Owner | Everything; can't be restricted | | Manager | Runs the shop | | Cashier | Billing and payments | | Waiter | Table orders, no payments | | Kitchen | Kitchen display only |
 
 - The owner can adjust built-in roles, or reset them to the defaults.
 - With the **custom roles** module, the owner can create roles such as "Billing only" or "Captain" from ~30 permissions grouped by area: Billing, Tables, Kitchen, Menu, Inventory, Customers, Offers, Reports, Staff, Settings.
@@ -59,7 +53,7 @@ BIZsuit staff use separate **platform logins** (`super_admin`, `support`) that c
 flowchart LR
     subgraph Business["What the business has"]
         direction TB
-        plan["Plan (plans.features, limits)<br/>basic / standard / pro ..."]
+        plan["Plan (plans.features, limits)<br/>basic / standard / pro..."]
         ovr["Super admin overrides<br/>tenant_configs.feature_overrides,<br/>limit_overrides"]
         hide["Owner hides unused modules<br/>business_settings.disabled_modules"]
         feats(["Enabled modules"])
@@ -90,7 +84,7 @@ flowchart LR
         sa["super_admin: all console writes"]
         sup["support: read-only console"]
     end
-    Platform -. "403 on business routes" .-> req
+    Platform -. "403 on business routes".-> req
 ```
 
 *Diagram source: [`04_access_model.mmd`](../diagrams/mermaid/04_access_model.mmd) · [SVG](../diagrams/rendered/04_access_model.svg) · draw.io: [`BIZsuit_Access_And_Sessions.drawio`](../diagrams/BIZsuit_Access_And_Sessions.drawio)*
@@ -102,7 +96,7 @@ flowchart LR
 - `app/services/access.py`:
   - `require("perm", feature="x", any_of=…)` is the FastAPI dependency every router uses.
   - Entitlements and role permissions are cached in-process for 30 s.
-  - `invalidate()` is called after role, plan or module changes.
+  - `invalidate` is called after role, plan or module changes.
 - `GET /access/me` returns role, permissions, features and plan. The app caches it (`frontend/src/store/access.ts`) and filters navigation and settings with it.
 - Tests: `tests/integration/test_access_and_platform.py`.
 

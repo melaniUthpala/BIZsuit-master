@@ -1,4 +1,4 @@
-> **Current build status — 2026-12-11**
+> **Current build status**
 >
 > This note overrides older feature descriptions below where they conflict with the current build:
 > - Historical tax fields, migrations, tax models and previously issued invoice snapshots are retained for compatibility and historical records. Their presence does not mean tax is active for new bills.
@@ -13,12 +13,7 @@
 
 A business works while it has a running subscription period. Periods come in four kinds:
 
-| Kind | How it starts | Ends |
-|---|---|---|
-| **Free demo** (`trial`) | Automatically at sign-up, or "Give demo" in the console | After the demo length. The super admin sets the default (7, 14, 30 days… or 0 for none) and can give or extend any business's demo |
-| **Paid** | Super admin records a payment, or approves an owner's "I've paid" claim | After the months bought (+ any offer's extra days) |
-| **Complimentary** | Super admin (goodwill, partners) | After the chosen months |
-| **Development** | Super admin switches on "Development access" for any owner | Never, until switched off. For our own testing and pilot shops while the product is being built |
+| Kind | How it starts | Ends | |---|---|---| | **Free demo** (`trial`) | Automatically at sign-up, or "Give demo" in the console | After the demo length. The super admin sets the default (7, 14, 30 days… or 0 for none) and can give or extend any business's demo | | **Paid** | Super admin records a payment, or approves an owner's "I've paid" claim | After the months bought (+ any offer's extra days) | | **Complimentary** | Super admin (goodwill, partners) | After the chosen months | | **Development** | Super admin switches on "Development access" for any owner | Never, until switched off. For our own testing and pilot shops while the product is being built |
 
 New periods continue from the current end date, so renewing early never loses days.
 
@@ -130,13 +125,7 @@ sequenceDiagram
 
 Every sign-in is a session. Tokens carry its id and the business's session version.
 
-| Action | Effect |
-|---|---|
-| Owner or user: Account → Signed-in devices → Sign out | That device stops working on its next request |
-| Super admin: Business → Devices → Sign out / Sign out everywhere | One device, or every device of the business (reason recorded) |
-| Password change | Every other device of that login is signed out |
-| Staff deactivated, role changed or password reset | That person's devices are signed out immediately |
-| Signing out in the app | Also ends the session on the server |
+| Action | Effect | |---|---| | Owner or user: Account → Signed-in devices → Sign out | That device stops working on its next request | | Super admin: Business → Devices → Sign out / Sign out everywhere | One device, or every device of the business (reason recorded) | | Password change | Every other device of that login is signed out | | Staff deactivated, role changed or password reset | That person's devices are signed out immediately | | Signing out in the app | Also ends the session on the server |
 
 ## Selling the subscription
 

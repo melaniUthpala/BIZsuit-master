@@ -1,4 +1,4 @@
-> **Current build status — 2026-12-11**
+> **Current build status**
 >
 > This note overrides older feature descriptions below where they conflict with the current build:
 > - Historical tax fields, migrations, tax models and previously issued invoice snapshots are retained for compatibility and historical records. Their presence does not mean tax is active for new bills.
@@ -104,9 +104,4 @@ Details: [07_Offline_Sync_Strategy.md](./07_Offline_Sync_Strategy.md).
 
 ## 5. Builds
 
-| Target | How |
-|---|---|
-| Web dev | `docker compose up --watch` → http://localhost:8081 |
-| Web production | `docker compose --profile preview up -d --build` (:8080) or the `web` service in `docker-compose.prod.yml` (Caddy) |
-| Android | `docker compose --profile android run --rm android-build` → `dist/bizsuit-<version>.apk` + `.aab` (signed, 16 KB alignment checked) |
-| iOS | EAS (`eas.json`, needs an Apple account) or the home-screen web app |
+| Target | How | |---|---| | Web dev | `docker compose up --watch` → http://localhost:8081 | | Web production | `docker compose --profile preview up -d --build` (:8080) or the `web` service in `docker-compose.prod.yml` (Caddy) | | Android | `docker compose --profile android run --rm android-build` → `dist/bizsuit-<version>.apk` + `.aab` (signed, 16 KB alignment checked) | | iOS | EAS (`eas.json`, needs an Apple account) or the home-screen web app |

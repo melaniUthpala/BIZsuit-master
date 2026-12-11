@@ -1,4 +1,4 @@
-> **Current build status — 2026-12-11**
+> **Current build status**
 >
 > This note overrides older feature descriptions below where they conflict with the current build:
 > - Historical tax fields, migrations, tax models and previously issued invoice snapshots are retained for compatibility and historical records. Their presence does not mean tax is active for new bills.
@@ -13,20 +13,7 @@ Restaurants change orders all the time. This module covers what happens between 
 
 ## Situations covered
 
-| Situation | What BIZsuit does |
-|---|---|
-| "Two more rotis" | Add items to the running bill. They go to the kitchen as a **new KOT**; the earlier rotis keep their own status. |
-| 4 items, 2 ready, 2 cooking | Every line has its own kitchen status: Pending → Preparing → Ready → Served. A ticket shows the slowest line. |
-| No kitchen screen (owner alone, small café) | Cashiers, waiters and owners mark items ready or served from the bill (permission `kitchen.update`, on by default). |
-| Customer cancels 1 of 3 rotis the kitchen already has | Partial cancel. A reason is required, and `orders.void_item` is needed (managers/owners). The kitchen sees the item struck out as **CANCELLED**. Optionally book it as wastage in stock. It is never charged. |
-| Item not sent to the kitchen yet | Removed straight away; no reason or approval needed. |
-| On the house (birthday, complaint) | Complimentary line: price 0, reason and normal value kept for reports. Needs `orders.discount`. |
-| Two parties at one table | Several bills per table ("Bill 2", or a guest's name). Opening a second bill is explicit, so nobody adds to the wrong bill by accident. |
-| "Separate bills please" | Move selected items, or part of a line, to another bill or to a new bill on the same table. |
-| Tables pushed together / one person pays for all | Merge bills. The emptied bill is kept as **merged** (not a sale, not a cancellation). |
-| Party moves to a busy table | Transfer a bill; it joins as an extra bill on that table. |
-| A waiter covers a colleague's table | Staff who can see tables can open and serve **every running table bill**. Closed bills of others stay private unless `orders.view_all`. |
-| Bill made offline on a table that got another bill meanwhile | It syncs as a separate bill on that table; it is never lost. |
+| Situation | What BIZsuit does | |---|---| | "Two more rotis" | Add items to the running bill. They go to the kitchen as a **new KOT**; the earlier rotis keep their own status. | | 4 items, 2 ready, 2 cooking | Every line has its own kitchen status: Pending → Preparing → Ready → Served. A ticket shows the slowest line. | | No kitchen screen (owner alone, small café) | Cashiers, waiters and owners mark items ready or served from the bill (permission `kitchen.update`, on by default). | | Customer cancels 1 of 3 rotis the kitchen already has | Partial cancel. A reason is required, and `orders.void_item` is needed (managers/owners). The kitchen sees the item struck out as **CANCELLED**. Optionally book it as wastage in stock. It is never charged. | | Item not sent to the kitchen yet | Removed straight away; no reason or approval needed. | | On the house (birthday, complaint) | Complimentary line: price 0, reason and normal value kept for reports. Needs `orders.discount`. | | Two parties at one table | Several bills per table ("Bill 2", or a guest's name). Opening a second bill is explicit, so nobody adds to the wrong bill by accident. | | "Separate bills please" | Move selected items, or part of a line, to another bill or to a new bill on the same table. | | Tables pushed together / one person pays for all | Merge bills. The emptied bill is kept as **merged** (not a sale, not a cancellation). | | Party moves to a busy table | Transfer a bill; it joins as an extra bill on that table. | | A waiter covers a colleague's table | Staff who can see tables can open and serve **every running table bill**. Closed bills of others stay private unless `orders.view_all`. | | Bill made offline on a table that got another bill meanwhile | It syncs as a separate bill on that table; it is never lost. |
 
 ## Item and ticket status
 

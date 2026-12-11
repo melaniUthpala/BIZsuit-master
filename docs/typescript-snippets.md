@@ -79,7 +79,7 @@ const FileName: NextPage<Props> = ({}) => {
   return <div></div>
 }
 
-export const getStaticPaths: GetStaticPaths = async () => {
+export const getStaticPaths: GetStaticPaths = async  => {
   return {
     paths: [],
     fallback: false,
@@ -112,7 +112,7 @@ export const getStaticProps: GetStaticProps = async (ctx) => {
 ## `nspth` - nextStaticPaths
 
 ```typescript
-export const getStaticPaths: GetStaticPaths = async () => {
+export const getStaticPaths: GetStaticPaths = async  => {
   return {
     paths: [],
     fallback: false,
@@ -154,10 +154,10 @@ import Document, { Html, Head, Main, NextScript, DocumentContext } from 'next/do
 class MyDocument extends Document {
   static async getInitialProps(ctx: DocumentContext) {
     const initialProps = await Document.getInitialProps(ctx)
-    return { ...initialProps }
+    return {...initialProps }
   }
 
-  render() {
+  render {
     return (
       <Html>
         <Head />

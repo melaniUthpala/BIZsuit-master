@@ -1,4 +1,4 @@
-> **Current build status — 2026-12-11**
+> **Current build status**
 >
 > This note overrides older feature descriptions below where they conflict with the current build:
 > - Historical tax fields, migrations, tax models and previously issued invoice snapshots are retained for compatibility and historical records. Their presence does not mean tax is active for new bills.
@@ -20,10 +20,7 @@
 
 No `tenant_id`, no RLS; read through system sessions.
 
-| Group | Tables |
-|---|---|
-| Businesses and logins | `global_vendors`, `tenant_configs` (status, `plan_key`, feature/limit overrides, `paid_until`, `session_version`, `lapsed_at`, `db_url`), `global_users` (`platform_role`), `user_sessions` |
-| Plans and subscriptions | `plans` (features, limits, `billing_options`), `subscriptions` (immutable snapshot), `subscription_offers`, `subscription_requests` |
+| Group | Tables | |---|---| | Businesses and logins | `global_vendors`, `tenant_configs` (status, `plan_key`, feature/limit overrides, `paid_until`, `session_version`, `lapsed_at`, `db_url`), `global_users` (`platform_role`), `user_sessions` | | Plans and subscriptions | `plans` (features, limits, `billing_options`), `subscriptions` (immutable snapshot), `subscription_offers`, `subscription_requests` |
 
 <!-- diagram: 16_erd_platform drawio=BIZsuit_Database_ERD -->
 ```mermaid
@@ -137,14 +134,14 @@ erDiagram
         string note "notification no."
     }
 
-    global_vendors ||--|| tenant_configs : "routing and status"
-    global_vendors ||--o{ subscriptions : "periods"
-    global_vendors ||--o{ subscription_requests : "renewal claims"
-    global_vendors ||--o{ owner_requests : "ask BIZsuit"
-    plans ||--o{ tenant_configs : "plan_key"
-    plans ||--o{ subscription_requests : "plan_key"
-    global_users ||--o{ user_sessions : "signed-in devices"
-    tax_presets ||--o{ tax_preset_rates : "dated versions"
+    global_vendors | |--| | tenant_configs : "routing and status"
+    global_vendors | |--o{ subscriptions : "periods"
+    global_vendors | |--o{ subscription_requests : "renewal claims"
+    global_vendors | |--o{ owner_requests : "ask BIZsuit"
+    plans | |--o{ tenant_configs : "plan_key"
+    plans | |--o{ subscription_requests : "plan_key"
+    global_users | |--o{ user_sessions : "signed-in devices"
+    tax_presets | |--o{ tax_preset_rates : "dated versions"
 ```
 
 *Diagram source: [`16_erd_platform.mmd`](diagrams/mermaid/16_erd_platform.mmd) · [SVG](diagrams/rendered/16_erd_platform.svg) · draw.io: [`BIZsuit_Database_ERD.drawio`](diagrams/BIZsuit_Database_ERD.drawio)*
@@ -154,11 +151,7 @@ erDiagram
 
 Each has `tenant_id` + RLS (`TENANT_RLS`), or follows its parent row (`child_rls`: `product_variants`, `order_items`, `payments`, `tax_class_rates`).
 
-| Group | Tables |
-|---|---|
-| Setup and staff | `locations`, `users` (staff memberships, role key), `business_settings`, `tenant_counters`, `brands`, `sales_channels`, `roles`, `audit_logs` |
-| Menu and tax | `product_categories`, `products` (`channel_prices`, `tax_class_id`), `product_variants`, `product_versions`, `tax_classes`, `tax_class_rates` |
-| Customers and marketing | `customers`, `offers`, `offer_redemptions`, `email_templates`, `email_logs`, `inventory_logs` |
+| Group | Tables | |---|---| | Setup and staff | `locations`, `users` (staff memberships, role key), `business_settings`, `tenant_counters`, `brands`, `sales_channels`, `roles`, `audit_logs` | | Menu and tax | `product_categories`, `products` (`channel_prices`, `tax_class_id`), `product_variants`, `product_versions`, `tax_classes`, `tax_class_rates` | | Customers and marketing | `customers`, `offers`, `offer_redemptions`, `email_templates`, `email_logs`, `inventory_logs` |
 
 <!-- diagram: 17_erd_business drawio=BIZsuit_Database_ERD -->
 ```mermaid
@@ -209,7 +202,7 @@ erDiagram
         uuid id PK
         uuid tenant_id
         uuid actor_staff_id
-        string action "order.cancel, menu.change ..."
+        string action "order.cancel, menu.change..."
         string summary
         json details
     }
@@ -353,28 +346,28 @@ erDiagram
         string status "queued, sent, failed, skipped"
     }
 
-    locations ||--o{ users : "staff"
-    locations ||--o{ tables : "floor"
-    roles ||--o{ users : "role key"
-    tax_classes ||--o{ tax_class_rates : "dated rates"
-    tax_classes ||--o{ products : "tax class"
-    product_categories ||--o{ products : "category"
-    brands ||--o{ products : "brand"
-    products ||--o{ product_variants : "options"
-    products ||--o{ product_versions : "history"
-    products ||--o{ inventory_logs : "stock ledger"
-    tables ||--o{ orders : "several open bills"
-    customers ||--o{ orders : "bills"
-    users ||--o{ orders : "waiter / settled by"
-    orders ||--o{ order_items : "lines"
-    orders ||--o{ kots : "tickets"
-    kots ||--o{ order_items : "batch"
-    orders ||--o{ payments : "payments"
-    products ||--o{ order_items : "sold"
-    offers ||--o{ offer_redemptions : "uses"
-    orders ||--o| offer_redemptions : "one per bill"
-    customers ||--o{ email_logs : "emails"
-    sales_channels ||--o{ orders : "channel code"
+    locations | |--o{ users : "staff"
+    locations | |--o{ tables : "floor"
+    roles | |--o{ users : "role key"
+    tax_classes | |--o{ tax_class_rates : "dated rates"
+    tax_classes | |--o{ products : "tax class"
+    product_categories | |--o{ products : "category"
+    brands | |--o{ products : "brand"
+    products | |--o{ product_variants : "options"
+    products | |--o{ product_versions : "history"
+    products | |--o{ inventory_logs : "stock ledger"
+    tables | |--o{ orders : "several open bills"
+    customers | |--o{ orders : "bills"
+    users | |--o{ orders : "waiter / settled by"
+    orders | |--o{ order_items : "lines"
+    orders | |--o{ kots : "tickets"
+    kots | |--o{ order_items : "batch"
+    orders | |--o{ payments : "payments"
+    products | |--o{ order_items : "sold"
+    offers | |--o{ offer_redemptions : "uses"
+    orders | |--o| offer_redemptions : "one per bill"
+    customers | |--o{ email_logs : "emails"
+    sales_channels | |--o{ orders : "channel code"
 ```
 
 *Diagram source: [`17_erd_business.mmd`](diagrams/mermaid/17_erd_business.mmd) · [SVG](diagrams/rendered/17_erd_business.svg) · draw.io: [`BIZsuit_Database_ERD.drawio`](diagrams/BIZsuit_Database_ERD.drawio)*
@@ -382,13 +375,7 @@ erDiagram
 
 ### Status values worth knowing
 
-| Column | Values |
-|---|---|
-| `orders.status` | `placed` (online, awaiting acceptance) → `open` → `completed` / `cancelled` / `merged`; `archived_at` is a separate flag set only by BIZsuit |
-| `orders.payment_status` | `unpaid`, `partial`, `paid` |
-| `order_items.kitchen_status` | null (not a kitchen item), `pending` → `preparing` → `ready` → `served`; `void` (cancelled after the kitchen had it), `removed` (taken off before) |
-| `kots.status` | follows its lines; `cancelled` when every line is void |
-| `tenant_configs.status` | `active`, `suspended`, `deleted` |
+| Column | Values | |---|---| | `orders.status` | `placed` (online, awaiting acceptance) → `open` → `completed` / `cancelled` / `merged`; `archived_at` is a separate flag set only by BIZsuit | | `orders.payment_status` | `unpaid`, `partial`, `paid` | | `order_items.kitchen_status` | null (not a kitchen item), `pending` → `preparing` → `ready` → `served`; `void` (cancelled after the kitchen had it), `removed` (taken off before) | | `kots.status` | follows its lines; `cancelled` when every line is void | | `tenant_configs.status` | `active`, `suspended`, `deleted` |
 
 Lifecycles: [06_order_lifecycle](./diagrams/mermaid/06_order_lifecycle.mmd), [07_kitchen_item_status](./diagrams/mermaid/07_kitchen_item_status.mmd), [10_subscription_lifecycle](./diagrams/mermaid/10_subscription_lifecycle.mmd).
 

@@ -1,13 +1,13 @@
 # BIZSUIT contributor guidance
 
-## Current build constraints (2026-12-11)
+## Current build constraints
 
 - Preserve historical tax/payment records and schema compatibility; do not delete migrations or historical fields as part of ordinary feature work.
 - Default timezone is `Asia/Colombo`, configurable through `TIMEZONE`.
 - Menu Scan/photo OCR is a separate feature; do not remove it when changing billing or payment flows.
 - Keep documentation aligned with tested runtime behaviour. Mark untested workflows as unverified rather than production-ready.
 
-> **Current build status — 2026-12-11**
+> **Current build status**
 >
 > This note overrides older feature descriptions below where they conflict with the current build:
 > - Historical tax fields, migrations, tax models and previously issued invoice snapshots are retained for compatibility and historical records. Their presence does not mean tax is active for new bills.
@@ -36,7 +36,7 @@ Docs in `docs/` hold product intent (`docs/README.md` is the index); `docs/18_Ap
 - **Tenant isolation:** every tenant query filters `tenant_id`; Postgres RLS is the backstop (see below). Never weaken it.
 - **Server prices everything.** Clients send product/variant ids and quantities, never prices or totals.
 - **Order ids are client-generated idempotency keys** — offline bills replay through `/sync/push` without duplicates.
-- **Logging via `logging.getLogger("bizsuit")`** (tracenest JSON), prefix `[Domain]`, `extra={"tenant_id": ...}`. No `print()` in app code.
+- **Logging via `logging.getLogger("bizsuit")`** (tracenest JSON), prefix `[Domain]`, `extra={"tenant_id":...}`. No `print` in app code.
 - **Migrations go through `manage.py`**, one migration per table, forward-only and non-destructive within a release (`db-migration` skill, `docs/19_*`).
 - **Never commit or push** unless the user asks. Don't edit generated `frontend/android`/`frontend/ios` (Expo CNG).
 - **Store compliance:** keep in-app account deletion, privacy policy links, purpose strings, `blockedPermissions` and target SDK in step with `docs/18_*`.
@@ -105,8 +105,8 @@ docker compose exec backend python manage.py fresh --seed --force   # dev only: 
 # Mailpit (dev email inbox): http://localhost:8025
 cd frontend && npx tsc --noEmit && npx jest
 docker compose --profile preview up -d --build                  # production web build on :8080
-docker compose --profile android run --rm android-build         # dist/bizsuit-<v>.apk + .aab
-docker compose -f docker-compose.prod.yml up -d --build         # production (needs .env)
+docker compose --profile android run --rm android-build         # dist/bizsuit-<v>.apk +.aab
+docker compose -f docker-compose.prod.yml up -d --build         # production (needs.env)
 ```
 
 ## Conventions
@@ -117,9 +117,9 @@ docker compose -f docker-compose.prod.yml up -d --build         # production (ne
 - `get_current_user` also enforces sessions (token `sid` revoked → 401; business `sv` bumped → 401) and the subscription lock (402).
   Routes a locked business must still reach use `get_current_user_allow_lapsed` (renewal, profile, logout, account deletion).
   After changing a tenant's status, paid-until or session version call `drop_tenant_cache(tenant_id)`.
-- Record sensitive actions with `audit.record(db, access, "area.action", ...)`; call `invalidate(tenant_id)` after role/module/plan changes.
+- Record sensitive actions with `audit.record(db, access, "area.action",...)`; call `invalidate(tenant_id)` after role/module/plan changes.
 - Public routes use `db=Depends(get_public_tenant_db)` with a `tenant_id: UUID` path param and expose only public fields.
-- `get_tenant_db` switches each transaction to role `bizsuit_app` and sets `app.current_tenant_id`; RLS filters every query. RLS is not FORCEd: system sessions (`get_shared_session_maker()`) bypass it and are only for auth/routing/staff management.
+- `get_tenant_db` switches each transaction to role `bizsuit_app` and sets `app.current_tenant_id`; RLS filters every query. RLS is not FORCEd: system sessions (`get_shared_session_maker`) bypass it and are only for auth/routing/staff management.
 - FK checks bypass RLS: verify any id from the request (product, category, brand, table, customer, order) belongs to the tenant before using it.
 - New tenant tables: mark the model with `TENANT_RLS` (or `child_rls`) and the generated migration gets the GRANT + policy (see `db-migration` skill). Add new protected routes to `PROTECTED_ROUTES` in `tests/integration/test_tenant_isolation.py`.
 
@@ -137,14 +137,14 @@ docker compose -f docker-compose.prod.yml up -d --build         # production (ne
 - **Every screen follows `docs/20_High_Volume_UX.md`** (thousands of customers a day): one-tap frequent actions, anchored
   `ActionMenu` instead of centred modals, `SelectionBar` for bulk actions, virtualised `DataList` + server paging for long lists,
   `FilterBar`, `useHotkeys` on desktop, `StatusPill` colours, Button variants (`success` = pay, `kitchen` = KOT). Check the §6 sizes.
-- Use `src/components/ui` + `useTheme().colors` — no hex colours in screens. `useLayout()` for phone vs tablet/desktop layouts. Touch targets ≥44.
+- Use `src/components/ui` + `useTheme.colors` — no hex colours in screens. `useLayout` for phone vs tablet/desktop layouts. Touch targets ≥44.
 - Read business data from `useData` (offline cache) for selling; call the API for management screens. Every list: loading / empty / error states; every action: disable while busy, `toast.error(errorMessage(e))`.
 - Check the SDK 57 docs before using an Expo API (APIs change every SDK): https://docs.expo.dev/versions/v57.0.0/
 - Feature screens live in `src/features/<area>/`; shared files (`ui`, `api`, `store`, `lib`, `theme`, layouts) change only deliberately.
 
 **Process**: version in `VERSION` + `changelog/vX.Y.Z.md` + `CHANGELOG.md` + `app.json` `expo.version`. When behaviour diverges from a spec in `docs/`, update the spec in the same change.
 
-## Current state (2026-10-25, v2.0.0)
+## Current state (, v2.0.0)
 
 offers; daily 01:00 local time sign-out of lapsed businesses), signed-in devices, running bills (item kitchen status, cancel/comp, split/merge,
 managers, cashiers, waiters, kitchen; 2 super admins, 2 support. Demo businesses run on development access.

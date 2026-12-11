@@ -9,13 +9,7 @@ docker compose up -d --build                         # first run takes a few min
 docker compose exec backend python manage.py seed    # demo data (refuses to run in production)
 ```
 
-| Service | Where | Notes |
-|---|---|---|
-| Web app | http://localhost:8081 | Expo dev server (web) |
-| API + Swagger | http://localhost:8000/docs | runs `manage.py migrate` on start and `watch` in the background |
-| Mailpit (dev inbox) | http://localhost:8025 | every email the app sends in development lands here |
-| PostgreSQL | `127.0.0.1:5433` (user `postgres`, db `bizsuit_shared`) | bound to localhost only |
-| Production preview | `docker compose --profile preview up -d --build` → http://localhost:8080 | Caddy + static build, same as a real server |
+| Service | Where | Notes | |---|---|---| | Web app | http://localhost:8081 | Expo dev server (web) | | API + Swagger | http://localhost:8000/docs | runs `manage.py migrate` on start and `watch` in the background | | Mailpit (dev inbox) | http://localhost:8025 | every email the app sends in development lands here | | PostgreSQL | `127.0.0.1:5433` (user `postgres`, db `bizsuit_shared`) | bound to localhost only | | Production preview | `docker compose --profile preview up -d --build` → http://localhost:8080 | Caddy + static build, same as a real server |
 
 How the pieces fit: [18_deployment diagram](./diagrams/mermaid/18_deployment.mmd), [02_System_Architecture.md](./02_System_Architecture.md).
 
@@ -23,14 +17,7 @@ How the pieces fit: [18_deployment diagram](./diagrams/mermaid/18_deployment.mmd
 
 The sign-in screen has a demo dropdown in development. Every demo account uses the password **`Demo@1234`**.
 
-| Account | What it is |
-|---|---|
-| `owner.dhaba@example.com` | Restaurant owner (tables, kitchen, QR ordering) |
-| `owner.store@example.com` | Retail shop owner (barcodes, stock) |
-| `owner.expired@example.com` | Café whose subscription ended (locked, 402); staff `cashier.expired@` |
-| `manager1@`, `manager2@`, `cashier1@`, `cashier2@`, `waiter1@`, `waiter2@`, `kitchen1@`, `kitchen2@` | Restaurant staff for role testing |
-| `superadmin@`, `superadmin2@` | BIZsuit super admins (console at `/admin`) |
-| `support@`, `support2@` | Read-only platform support |
+| Account | What it is | |---|---| | `owner.dhaba@example.com` | Restaurant owner (tables, kitchen, QR ordering) | | `owner.store@example.com` | Retail shop owner (barcodes, stock) | | `owner.expired@example.com` | Café whose subscription ended (locked, 402); staff `cashier.expired@` | | `manager1@`, `manager2@`, `cashier1@`, `cashier2@`, `waiter1@`, `waiter2@`, `kitchen1@`, `kitchen2@` | Restaurant staff for role testing | | `superadmin@`, `superadmin2@` | BIZsuit super admins (console at `/admin`) | | `support@`, `support2@` | Read-only platform support |
 
 All addresses end in `@example.com`. Demo businesses run on development access (no expiry), except the locked café.
 

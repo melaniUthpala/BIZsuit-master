@@ -1,4 +1,4 @@
-> **Current build status — 2026-12-11**
+> **Current build status**
 >
 > This note overrides older feature descriptions below where they conflict with the current build:
 > - Historical tax fields, migrations, tax models and previously issued invoice snapshots are retained for compatibility and historical records. Their presence does not mean tax is active for new bills.
@@ -13,23 +13,10 @@ All schema changes and seed data go through `backend/manage.py`, a Laravel-artis
 
 ```bash
 docker compose exec backend python manage.py <command>
-# or from the repo root:  ./scripts/db.sh <command>   (Windows: .\scripts\db.ps1 <command>)
+# or from the repo root:./scripts/db.sh <command>   (Windows:.\scripts\db.ps1 <command>)
 ```
 
-| Command | What it does |
-|---|---|
-| `migrate [--to 0040]` | Apply pending migrations, or move up/down to a revision |
-| `rollback [--steps N \| --to 0040]` | Undo the last N migrations (default 1) or back to a revision |
-| `status` | Applied and pending migrations |
-| `make:migration "msg" [--table T] [--empty]` | Autogenerate from model changes. `--table` keeps it to one table; `--empty` gives a blank file |
-| `db:sync ["msg"]` | Dev: autogenerate from model changes **and** apply it. The "I altered a model, sync my DB" button |
-| `db:check` | Fails if models and migrations differ (used in CI) |
-| `refresh [--seed]` | Dev: roll everything back, migrate again, optionally seed |
-| `fresh [--seed]` | Dev: drop every table, migrate from scratch, optionally seed |
-| `seed [names…] [--list]` | Run all or selected seeders |
-| `watch` | Dev: apply new or changed migration files automatically |
-| `subscriptions:check` | Run the daily 01:00 local time subscription check now (idempotent) |
-| `create:superadmin EMAIL [--name] [--role] [--password]` | Create or promote a platform admin (works in production) |
+| Command | What it does | |---|---| | `migrate [--to 0040]` | Apply pending migrations, or move up/down to a revision | | `rollback [--steps N \| --to 0040]` | Undo the last N migrations (default 1) or back to a revision | | `status` | Applied and pending migrations | | `make:migration "msg" [--table T] [--empty]` | Autogenerate from model changes. `--table` keeps it to one table; `--empty` gives a blank file | | `db:sync ["msg"]` | Dev: autogenerate from model changes **and** apply it. The "I altered a model, sync my DB" button | | `db:check` | Fails if models and migrations differ (used in CI) | | `refresh [--seed]` | Dev: roll everything back, migrate again, optionally seed | | `fresh [--seed]` | Dev: drop every table, migrate from scratch, optionally seed | | `seed [names…] [--list]` | Run all or selected seeders | | `watch` | Dev: apply new or changed migration files automatically | | `subscriptions:check` | Run the daily 01:00 local time subscription check now (idempotent) | | `create:superadmin EMAIL [--name] [--role] [--password]` | Create or promote a platform admin (works in production) |
 
 <!-- diagram: 19_migrations_cli -->
 ```mermaid
@@ -40,7 +27,7 @@ flowchart TB
         direction TB
         edit["Edit the model in app/models/area.py<br/>new tenant table: TENANT_RLS or child_rls"]
         make["make:migration 'msg' --table T<br/>(--empty for a hand-written one)"]
-        review["Review: backfill, server defaults,<br/>downgrade(), RLS block present"]
+        review["Review: backfill, server defaults,<br/>downgrade, RLS block present"]
         mig["migrate"]
         rb["rollback  (--steps N / --to 0040)"]
         mig2["migrate again, then run tests"]
@@ -106,7 +93,7 @@ flowchart TB
 3. Review the file:
    - backfills;
    - server defaults;
-   - `downgrade()`;
+   - `downgrade`;
    - that the RLS block is there for new tenant tables.
 4. Run `migrate`, then `rollback`, then `migrate` again.
 5. Run the tests.

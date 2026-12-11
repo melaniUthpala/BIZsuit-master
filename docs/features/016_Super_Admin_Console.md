@@ -1,4 +1,4 @@
-> **Current build status — 2026-12-11**
+> **Current build status**
 >
 > This note overrides older feature descriptions below where they conflict with the current build:
 > - Historical tax fields, migrations, tax models and previously issued invoice snapshots are retained for compatibility and historical records. Their presence does not mean tax is active for new bills.
@@ -14,10 +14,7 @@
 
 Platform accounts have `platform_role` set on their global user. They sign in on the normal login screen and land on `/admin`.
 
-| Role | Can |
-|---|---|
-| `super_admin` | Everything below |
-| `support` | Read-only: look up businesses, plans, the tax library and the audit trail to help a customer |
+| Role | Can | |---|---| | `super_admin` | Everything below | | `support` | Read-only: look up businesses, plans, the tax library and the audit trail to help a customer |
 
 The very first admin on a real server:
 

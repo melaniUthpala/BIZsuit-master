@@ -1,4 +1,4 @@
-> **Current build status — 2026-12-11**
+> **Current build status**
 >
 > This note overrides older feature descriptions below where they conflict with the current build:
 > - Historical tax fields, migrations, tax models and previously issued invoice snapshots are retained for compatibility and historical records. Their presence does not mean tax is active for new bills.
@@ -25,7 +25,7 @@ See the tables in [04_Data_Model.md](./04_Data_Model.md).
 ## 3. How a request gets a tenant session
 
 1. The client sends a JWT whose `tenant_id`, `role`, `staff_id`, `sid` (session id) and `sv` (session version) were set at login.
-2. `get_current_user` loads the tenant config (Redis cache, 10 minutes; `drop_tenant_cache()` after any change) and refuses signed-out tokens (401) and locked subscriptions (402).
+2. `get_current_user` loads the tenant config (Redis cache, 10 minutes; `drop_tenant_cache` after any change) and refuses signed-out tokens (401) and locked subscriptions (402).
 3. `get_tenant_db` (or `get_public_tenant_db` for public routes, using the `tenant_id` in the path) refuses suspended businesses (403), picks the shared or dedicated engine, and at the start of **every transaction** runs:
    ```sql
    SET LOCAL ROLE bizsuit_app;
@@ -63,7 +63,7 @@ flowchart TB
 
     subgraph System["System sessions - bypass RLS (RLS not FORCEd)"]
         direction TB
-        sys["get_shared_session_maker()<br/>connects as the DATABASE_URL login"]
+        sys["get_shared_session_maker<br/>connects as the DATABASE_URL login"]
         uses["auth and routing, staff management,<br/>platform console, records_admin,<br/>email worker, daily subscription check"]
     end
 
@@ -87,7 +87,7 @@ flowchart TB
 
 - RLS applies to it on every tenant table.
 - Migration `0059` removes DELETE on `orders`, `payments`, `kots`, `customers`, `products`, `product_categories`, `inventory_logs` and `tables`, and makes `audit_logs` and `product_versions` append-only (no UPDATE or DELETE). A business can never erase its records; see [019](./features/019_Owner_Watch_No_Deletes_And_Menu_History.md).
-- RLS is **not FORCEd**, so system sessions (`get_shared_session_maker()`, connecting as the `DATABASE_URL` login) bypass it. They are used only for auth and routing, staff management, the platform console, `records_admin`, the email worker and the daily subscription check.
+- RLS is **not FORCEd**, so system sessions (`get_shared_session_maker`, connecting as the `DATABASE_URL` login) bypass it. They are used only for auth and routing, staff management, the platform console, `records_admin`, the email worker and the daily subscription check.
 
 New tenant tables are marked `TENANT_RLS` or `child_rls(...)` in the model; the generated migration then adds the GRANTs and policy automatically ([19](./19_Database_Migrations.md)).
 
@@ -95,7 +95,7 @@ New tenant tables are marked `TENANT_RLS` or `child_rls(...)` in the model; the 
 
 - **Self sign-up:** `POST /auth/register` creates the global user, `global_vendors` + `tenant_configs`, business settings, the default location, roles, sales channels and tax classes, and starts the free demo. Instant.
 - **Onboarded by BIZsuit:** the super admin creates the business in the console; the owner gets a temporary password.
-- **Dedicated database (future):** provision a Postgres instance, run migrations against it, set `tenant_configs.db_url`, call `drop_tenant_cache()`. The migration loop over dedicated databases is not written yet.
+- **Dedicated database (future):** provision a Postgres instance, run migrations against it, set `tenant_configs.db_url`, call `drop_tenant_cache`. The migration loop over dedicated databases is not written yet.
 
 ## 6. Tests
 

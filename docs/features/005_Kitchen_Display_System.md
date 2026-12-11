@@ -1,4 +1,4 @@
-> **Current build status — 2026-12-11**
+> **Current build status**
 >
 > This note overrides older feature descriptions below where they conflict with the current build:
 > - Historical tax fields, migrations, tax models and previously issued invoice snapshots are retained for compatibility and historical records. Their presence does not mean tax is active for new bills.
@@ -45,7 +45,7 @@ flowchart LR
     end
     printer[("Kitchen printer<br/>(optional, ESC/POS)")]
     send --> kot --> db
-    send -. "auto-print KOT" .-> printer
+    send -. "auto-print KOT".-> printer
     db --> list
     upd --> sync --> db
 ```

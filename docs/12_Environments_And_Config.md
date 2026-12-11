@@ -1,4 +1,4 @@
-> **Current build status — 2026-12-11**
+> **Current build status**
 >
 > This note overrides older feature descriptions below where they conflict with the current build:
 > - Historical tax fields, migrations, tax models and previously issued invoice snapshots are retained for compatibility and historical records. Their presence does not mean tax is active for new bills.
@@ -11,12 +11,7 @@
 
 ## 1. Environments
 
-| Environment | How it runs | Data |
-|---|---|---|
-| **Development** | `docker compose up -d --build` (`docker-compose.yml`) | `bizsuit_shared` on `127.0.0.1:5433`, seed with `manage.py seed`, email to Mailpit |
-| **Tests** | `docker compose exec backend python -m pytest -q`, or CI | Separate database `<db>_test` and Redis DB 1 — never the dev data |
-| **Preview** | `docker compose --profile preview up -d --build` (:8080) | Production web build against the dev API |
-| **Production** | `docker compose -f docker-compose.prod.yml up -d --build` | `POSTGRES_DB` (default `bizsuit`), real SMTP, HTTPS |
+| Environment | How it runs | Data | |---|---|---| | **Development** | `docker compose up -d --build` (`docker-compose.yml`) | `bizsuit_shared` on `127.0.0.1:5433`, seed with `manage.py seed`, email to Mailpit | | **Tests** | `docker compose exec backend python -m pytest -q`, or CI | Separate database `<db>_test` and Redis DB 1 — never the dev data | | **Preview** | `docker compose --profile preview up -d --build` (:8080) | Production web build against the dev API | | **Production** | `docker compose -f docker-compose.prod.yml up -d --build` | `POSTGRES_DB` (default `bizsuit`), real SMTP, HTTPS |
 
 There is no separate staging deployment today; a staging server would be a second production compose with its own `.env`.
 
@@ -26,14 +21,7 @@ Code checks `ENVIRONMENT` only where behaviour must differ: production refuses i
 
 ### Root `.env` (production compose; copy from `.env.example`, `scripts/setup.*` fills secrets)
 
-| Variable | Meaning |
-|---|---|
-| `DOMAIN` | Caddy site address, e.g. `pos.example.com` (`:80` for plain HTTP on a shop LAN) |
-| `ACME_EMAIL` | Let's Encrypt contact |
-| `JWT_SECRET` | ≥32 random characters (required) |
-| `POSTGRES_PASSWORD`, `POSTGRES_USER`, `POSTGRES_DB` | Database credentials |
-| `CORS_ORIGINS`, `TIMEZONE` (`Asia/Colombo`), `WEB_CONCURRENCY` (2) | API behaviour |
-| `APK_API_URL`, `APP_VERSION_CODE` | Default server URL and version code baked into Android builds |
+| Variable | Meaning | |---|---| | `DOMAIN` | Caddy site address, e.g. `pos.example.com` (`:80` for plain HTTP on a shop LAN) | | `ACME_EMAIL` | Let's Encrypt contact | | `JWT_SECRET` | ≥32 random characters (required) | | `POSTGRES_PASSWORD`, `POSTGRES_USER`, `POSTGRES_DB` | Database credentials | | `CORS_ORIGINS`, `TIMEZONE` (`Asia/Colombo`), `WEB_CONCURRENCY` (2) | API behaviour | | `APK_API_URL`, `APP_VERSION_CODE` | Default server URL and version code baked into Android builds |
 
 ### Backend settings (`backend/app/core/config.py`)
 

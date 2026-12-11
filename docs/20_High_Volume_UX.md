@@ -1,4 +1,4 @@
-> **Current build status — 2026-12-11**
+> **Current build status**
 >
 > This note overrides older feature descriptions below where they conflict with the current build:
 > - Historical tax fields, migrations, tax models and previously issued invoice snapshots are retained for compatibility and historical records. Their presence does not mean tax is active for new bills.
@@ -47,13 +47,7 @@
 
 ## 3. Layout by device
 
-| | Phone (< 600 dp) | Tablet (600–1100) | Desktop (> 1100) |
-|---|---|---|---|
-| Navigation | Bottom bar (4) + More | Icon rail | Full sidebar (collapsible) |
-| POS | Full-width item grid; cart as a bottom bar that expands to a sheet | Item grid + cart side panel (min 360 px) | Item grid + cart panel (400–440 px); keyboard |
-| Lists | Cards, one per row | Two-column cards or compact table | Data table with sortable columns |
-| Detail | Full screen | Side panel or split view | Split view (list stays visible) |
-| Secondary actions | Bottom sheet | Anchored popover | Anchored popover + shortcuts |
+| | Phone (< 600 dp) | Tablet (600–1100) | Desktop (> 1100) | |---|---|---|---| | Navigation | Bottom bar (4) + More | Icon rail | Full sidebar (collapsible) | | POS | Full-width item grid; cart as a bottom bar that expands to a sheet | Item grid + cart side panel (min 360 px) | Item grid + cart panel (400–440 px); keyboard | | Lists | Cards, one per row | Two-column cards or compact table | Data table with sortable columns | | Detail | Full screen | Side panel or split view | Split view (list stays visible) | | Secondary actions | Bottom sheet | Anchored popover | Anchored popover + shortcuts |
 
 Further rules:
 - Panels never squeeze content into slivers. The cart's item list keeps a minimum height of 3 rows, and when space runs out the **panel scrolls as one**, not the inner list.
@@ -67,12 +61,7 @@ Further rules:
 - **Disabled** buttons must look disabled (reduced contrast plus a reason on hover or long-press); **enabled** buttons must never look disabled.
 - **Status colours are consistent everywhere:**
 
-  | Status | Colour |
-  |---|---|
-  | Pending / new | Amber |
-  | Preparing | Blue |
-  | Ready | Green |
-  | Cancelled / void | Red, struck through |
+  | Status | Colour | |---|---| | Pending / new | Amber | | Preparing | Blue | | Ready | Green | | Cancelled / void | Red, struck through |
 
 - **Numbers that matter are big and tabular**: totals, due amounts and counts. Prices align right.
 - **Touch targets** are at least 44 px; 48 px for the primary POS buttons.
@@ -117,8 +106,8 @@ Variants: `primary`, `success` (Pay), `kitchen` (KOT, amber with dark text), `to
 ```tsx
 useHotkeys({
   F8: pay, 'Ctrl+Enter': pay, F9: sendKot,
-  'F2|/': () => searchRef.current?.focus(),
-  '+': () => bump(1), '-': () => bump(-1),
+  'F2|/':  => searchRef.current?.focus,
+  '+':  => bump(1), '-':  => bump(-1),
   Escape: closePanel,
 }, [pay, sendKot], { enabled: isFocused });
 ```
@@ -170,7 +159,7 @@ Leave out `trigger` to get a "⋯" icon button, which is the usual case inside a
 - Put the `SelectionBar` in the `selectionBar` slot so it sits directly under the rows.
 
 ```tsx
-const columns = useMemo<DataColumn<Order>[]>(() => [
+const columns = useMemo<DataColumn<Order>[]>( => [
   { key: 'invoice', title: 'Bill', flex: 1, sortable: true },
   { key: 'customer', title: 'Customer', flex: 2, hideBelow: 800 },
   { key: 'status', title: 'Status', width: 130, render: (o) => <StatusPill status={o.status} /> },
@@ -187,7 +176,7 @@ const columns = useMemo<DataColumn<Order>[]>(() => [
   selectable selectedKeys={selected} onSelectionChange={setSelected}
   selectionBar={
     <SelectionBar
-      count={selected.length} onClear={() => setSelected([])} total={totalCount} onSelectAll={selectAllOnServer}
+      count={selected.length} onClear={ => setSelected([])} total={totalCount} onSelectAll={selectAllOnServer}
       actions={[
         { key: 'print', label: 'Print', icon: 'print-outline', onPress: printSelected },
         { key: 'export', label: 'Export', icon: 'download-outline', onPress: exportSelected },
@@ -217,8 +206,8 @@ Smaller pieces: `Checkbox` (supports `indeterminate`), `Skeleton` (a pulsing pla
 
 ### 7.x Additions after the first redesign pass
 
-- **Undo instead of confirm (§1.4):** `toast.undo('Offer paused', () => resume())` shows the message with an **Undo** button for 5 s. `toast.show(message, tone, ms, { label, onPress })` takes any action.
-- **`ActionMenu` `menuRef`:** `const ref = useRef<ActionMenuHandle>(null)` → `<ActionMenu menuRef={ref} …/>` → `ref.current?.open()` from a long-press, right-click or shortcut, so the menu doesn't need a visible "⋯" button.
+- **Undo instead of confirm (§1.4):** `toast.undo('Offer paused',  => resume)` shows the message with an **Undo** button for 5 s. `toast.show(message, tone, ms, { label, onPress })` takes any action.
+- **`ActionMenu` `menuRef`:** `const ref = useRef<ActionMenuHandle>(null)` → `<ActionMenu menuRef={ref} …/>` → `ref.current?.open` from a long-press, right-click or shortcut, so the menu doesn't need a visible "⋯" button.
 - **`SelectionBar` `minVisible`:** keeps at least N actions as one-tap buttons in narrow panels. The POS cart uses 3.
 - **`DataList` `openKey`:** tints the row whose detail is open beside the list, without touching the checkbox selection. `ListHeaderComponent` stays visible above empty and error states.
 - **`FilterBar`** lays itself out by the width it actually has, so lists beside a side panel get the compact layout.
@@ -230,4 +219,4 @@ Smaller pieces: `Checkbox` (supports `indeterminate`), `Skeleton` (a pulsing pla
 - **`FilterBar`:** the search box keeps its width; a long chip row scrolls in the space left. `count` may be text ("500+").
 - **Server counts and paging:** `api.getWithMeta(path)` returns `{ data, headers }` (`headerNumber(h, 'X-Total-Count')`, `headerJson(h, 'X-Counts')`); `usePagedList(fetchPage, key)` in `@/hooks/usePagedList` does first page / load more / silent refresh for any server-paged list.
 - **Live screens:** `useLivePoll`, `useNow`, `useDevicePref`, `usePageVisible`, `useScreenFocused` and `playAlert` live in `@/hooks/live`.
-- **Floor alert times** (Tables / Kitchen / Online colours) come from the business setting `ops_thresholds` (Settings → Floor alerts) through `useFloorAges()`; the constants in `floorLogic.ts` are only the defaults.
+- **Floor alert times** (Tables / Kitchen / Online colours) come from the business setting `ops_thresholds` (Settings → Floor alerts) through `useFloorAges`; the constants in `floorLogic.ts` are only the defaults.

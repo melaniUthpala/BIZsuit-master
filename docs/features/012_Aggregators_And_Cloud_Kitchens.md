@@ -1,4 +1,4 @@
-> **Current build status — 2026-12-11**
+> **Current build status**
 >
 > This note overrides older feature descriptions below where they conflict with the current build:
 > - Historical tax fields, migrations, tax models and previously issued invoice snapshots are retained for compatibility and historical records. Their presence does not mean tax is active for new bills.
@@ -73,7 +73,7 @@ flowchart TB
 
 
 - Tables: `sales_channels` (per tenant: code, enabled, commission_pct, price_adjust_pct, external_store_id, webhook_secret, auto_accept), `brands`; `orders.channel`, `orders.external_order_id`, `orders.brand_id`, `orders.commission_amount`. Defaults are created at signup (`settings_service.DEFAULT_CHANNELS`).
-- Manual entry: `POST /api/v1/orders` with `channel`, `external_order_id`, `payments: [{method: "AGGREGATOR", ...}]`. `(tenant, channel, external_order_id)` is de-duplicated in `order_service.create_order`.
+- Manual entry: `POST /api/v1/orders` with `channel`, `external_order_id`, `payments: [{method: "AGGREGATOR",...}]`. `(tenant, channel, external_order_id)` is de-duplicated in `order_service.create_order`.
 - Webhook: `POST /api/v1/integrations/{channel}/orders/{tenant_id}`, header `X-BIZsuit-Signature: hex(HMAC_SHA256(webhook_secret, raw_body))`. Body:
   ```json
   {"external_order_id": "ZO-77", "order_type": "DELIVERY", "customer_name": "Neha", "customer_phone": "9876543210",
