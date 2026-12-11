@@ -4,7 +4,6 @@ The visual language of the BIZsuit app on web, Android and iOS. The source of tr
 
 ## Colours
 
-Teal brand on slate neutrals, with light and dark themes (chosen under Settings → Account, or follow the system).
 
 | Token | Light | Dark | Used for |
 |---|---|---|---|

@@ -1,4 +1,3 @@
-
 # Javascript snippets
 
 - `np` - nextPage

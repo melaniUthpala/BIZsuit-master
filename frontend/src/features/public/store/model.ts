@@ -129,12 +129,8 @@ export function tableName(label: string | null | undefined): string {
 }
 
 /** Payment choices the shop allows for table orders, counter first. Always at least one. */
-export function allowedPayments(options: QrPaymentOptions | null | undefined): PaymentChoice[] {
-  if (!options) return ['counter'];
-  const out: PaymentChoice[] = [];
-  if (options.counter) out.push('counter');
-  if (options.upi && options.upi_id) out.push('upi');
-  return out.length ? out : ['counter'];
+export function allowedPayments(_options: QrPaymentOptions | null | undefined): PaymentChoice[] {
+  return ['counter'];
 }
 
 /** The customer's previous choice if it's still allowed, else the first allowed one. */

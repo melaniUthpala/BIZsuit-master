@@ -1,3 +1,15 @@
+## Current patch status (2026-12-11)
+
+
+> **Current build status — 2026-12-11**
+>
+> This note overrides older feature descriptions below where they conflict with the current build:
+> - Historical tax fields, migrations, tax models and previously issued invoice snapshots are retained for compatibility and historical records. Their presence does not mean tax is active for new bills.
+> - Card payment selection records a method/reference; it does not establish a live card-gateway integration.
+> - Menu Scan / photo OCR remains a separate workflow and was not removed by the tax/payment changes. End-to-end device testing is still required.
+> - Default timezone is `Asia/Colombo` (overridable through `TIMEZONE`).
+>
+
 # Versions: what each release contains
 
 This folder tracks **features by version**. Each release has one file that says which features it contains, what each one does for a shop, how far it got (shipped, partial, planned) and where its spec lives. [`next.md`](./next.md) holds what is being planned and the known gaps.
@@ -23,7 +35,6 @@ How the other places relate:
 |---|---|---|:-:|:-:|:-:|
 | 1 | Sign-up, login, business (tenant) setup | [001](../features/001_Auth_And_Tenant_Setup.md) | — | 🧪 | ✅ |
 | 2 | Menu: categories, variants, barcodes, bulk edits | [002](../features/002_Product_Catalog.md) | — | 🟡 | ✅ |
-| 3 | POS billing with server-side GST engine | [003](../features/003_Core_POS_Billing.md) | — | 🟡 | ✅ |
 | 4 | Tables | [004](../features/004_Table_Management.md) | — | 🟡 | ✅ |
 | 5 | Kitchen display | [005](../features/005_Kitchen_Display_System.md) | — | 🟡 | ✅ |
 | 6 | Barcode scanning and printing | [006](../features/006_Barcode_Scanner.md) | — | 🟡 | ✅ |
@@ -32,10 +43,8 @@ How the other places relate:
 | 9 | Reports | [009](../features/009_Analytics_Dashboard.md) | — | 🟡 | ✅ |
 | 10 | Menu from a photo (OCR) | [010](../features/010_AI_Menu_Generator.md) | — | 🧪 | ✅ |
 | 11 | Online store and QR menu | [011](../features/011_Online_Store.md) | — | 🧪 | ✅ |
-| 12 | Swiggy / Zomato / ONDC, cloud kitchens, per-channel prices | [012](../features/012_Aggregators_And_Cloud_Kitchens.md) | — | — | 🟡 |
 | 13 | Staff, roles and access control | [013](../features/013_Staff_Roles_And_Access.md) | — | — | ✅ |
 | 14 | Offers, loyalty rewards and email | [014](../features/014_Offers_Loyalty_Rewards_And_Email.md) | — | — | ✅ |
-| 15 | GST and tax management | [015](../features/015_GST_And_Tax_Management.md) | — | — | ✅ |
 | 16 | BIZsuit super admin console | [016](../features/016_Super_Admin_Console.md) | — | — | ✅ |
 | 17 | Running bills and the restaurant floor | [017](../features/017_Running_Bills_And_Floor.md) | — | — | ✅ |
 | 18 | Subscriptions, demo and signed-in devices | [018](../features/018_Subscriptions_Demo_And_Sessions.md) | — | — | ✅ |

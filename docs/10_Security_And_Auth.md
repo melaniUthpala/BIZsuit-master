@@ -25,7 +25,6 @@ Details and diagram: [03_Multi_Vendor_Architecture.md](./03_Multi_Vendor_Archite
 | Sign out one device (user or super admin) | Session marked revoked + `session:revoked:{sid}` in Redis → 401 on the next request |
 | Sign out a whole business (super admin, daily subscription check) | All sessions revoked + `tenant_configs.session_version` bumped → every token's `sv` is stale → 401 |
 | Password change | Every other session of that login revoked |
-| Staff deactivated, role changed, password reset | That person's sessions revoked |
 
 The single-device check reads Redis and fails open if Redis is down; the business-wide `session_version` check always applies (known gap 4).
 

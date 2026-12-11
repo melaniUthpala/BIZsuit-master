@@ -1,4 +1,4 @@
-"""GST resolution: which rate (and CGST/SGST or IGST split) applies to a product at a moment in time.
+"""Legacy tax-rule helpers retained for compatibility with historical records.
 
 Flow when the government changes a rate:
   1. Super admin publishes a new preset rate with its effective date (POST /platform/tax/presets/{key}/rates).
@@ -91,19 +91,8 @@ class TaxResolver:
                        str(tax_class.id), tax_class.name)
 
     def for_product(self, product) -> TaxRule:
-        if not self.charges_tax:
-            return NO_TAX
-        rule = None
-        if getattr(product, "tax_class_id", None):
-            rule = self._from_class(product.tax_class_id)
-        if rule is None and product.tax_rate is not None:  # legacy per-product rate
-            total = Decimal(product.tax_rate)
-            rule = TaxRule(total, components_for(total, self.inter_state))
-        if rule is None and self.default_class_id:
-            rule = self._from_class(self.default_class_id)
-        if rule is None:
-            rule = TaxRule(self.default_rate, components_for(self.default_rate, self.inter_state))
-        return rule
+        # New bills in this build do not add a separate tax amount.
+        return NO_TAX
 
 def component_amounts(rule_components, tax_amount: Decimal) -> list[dict]:
     """Split a line's tax across its components (CGST/SGST or IGST) to the paisa."""

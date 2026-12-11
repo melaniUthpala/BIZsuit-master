@@ -1,9 +1,17 @@
+> **Current build status — 2026-12-11**
+>
+> This note overrides older feature descriptions below where they conflict with the current build:
+> - Historical tax fields, migrations, tax models and previously issued invoice snapshots are retained for compatibility and historical records. Their presence does not mean tax is active for new bills.
+> - Card payment selection records a method/reference; it does not establish a live card-gateway integration.
+> - Menu Scan / photo OCR remains a separate workflow and was not removed by the tax/payment changes. End-to-end device testing is still required.
+> - Default timezone is `Asia/Colombo` (overridable through `TIMEZONE`).
+>
+
 # Data Model & Schema Strategy
 
 ## 1. Schema philosophy
 
 - Strict relational tables for the money path (orders, lines, payments, stock), with `JSON` columns where a business needs flexibility (channel prices, offer scopes, plan features, tax components, snapshots).
-- **Snapshots, not references, for anything that must not change later:** each bill line stores its name, price and GST components; each subscription stores the plan it sold; each menu change stores a full product snapshot.
 - **Nothing is deleted by a business.** Status columns and `is_active` flags replace deletes; the database role enforces it ([019](./features/019_Owner_Watch_No_Deletes_And_Menu_History.md)).
 - **Ledgers instead of counters** where devices sync: stock on hand is the sum of `inventory_logs.quantity_change`.
 - Models live in `backend/app/models/<area>.py` (accounts, business, catalog, sales, inventory, access, marketing, platform, tax). There are 38 tables; migrations are one per table ([19](./19_Database_Migrations.md)).
@@ -16,7 +24,6 @@ No `tenant_id`, no RLS; read through system sessions.
 |---|---|
 | Businesses and logins | `global_vendors`, `tenant_configs` (status, `plan_key`, feature/limit overrides, `paid_until`, `session_version`, `lapsed_at`, `db_url`), `global_users` (`platform_role`), `user_sessions` |
 | Plans and subscriptions | `plans` (features, limits, `billing_options`), `subscriptions` (immutable snapshot), `subscription_offers`, `subscription_requests` |
-| Platform admin | `platform_settings`, `platform_audit_logs`, `owner_requests`, `tax_presets`, `tax_preset_rates` (GST library) |
 
 <!-- diagram: 16_erd_platform drawio=BIZsuit_Database_ERD -->
 ```mermaid
@@ -93,7 +100,6 @@ erDiagram
         int months
         string offer_code
         decimal amount
-        string method "UPI, bank"
         string reference
         string status "pending, approved, rejected"
         string reviewed_by
@@ -128,7 +134,6 @@ erDiagram
         string preset_key FK
         datetime effective_from
         decimal total_rate
-        json components "CGST, SGST rates"
         string note "notification no."
     }
 
@@ -153,7 +158,6 @@ Each has `tenant_id` + RLS (`TENANT_RLS`), or follows its parent row (`child_rls
 |---|---|
 | Setup and staff | `locations`, `users` (staff memberships, role key), `business_settings`, `tenant_counters`, `brands`, `sales_channels`, `roles`, `audit_logs` |
 | Menu and tax | `product_categories`, `products` (`channel_prices`, `tax_class_id`), `product_variants`, `product_versions`, `tax_classes`, `tax_class_rates` |
-| Floor and orders | `tables`, `orders` (`bill_label`, `guests`, `archived_at`, `payment_claim`, offer, `waiter_id`, `settled_by`), `order_items` (`kitchen_status`, void, comp, GST snapshot), `kots`, `payments` |
 | Customers and marketing | `customers`, `offers`, `offer_redemptions`, `email_templates`, `email_logs`, `inventory_logs` |
 
 <!-- diagram: 17_erd_business drawio=BIZsuit_Database_ERD -->
@@ -182,19 +186,14 @@ erDiagram
     business_settings {
         uuid tenant_id PK
         string business_type
-        string gstin
-        string gst_registration "regular, composition, unregistered"
         uuid default_tax_class_id FK
         bool prices_include_tax
-        string upi_id
         bool qr_ordering_enabled
-        string qr_payment_mode "counter, upi, both"
         json disabled_modules "owner-hidden"
     }
     sales_channels {
         uuid id PK
         uuid tenant_id
-        string code UK "POS, QR, ONLINE, SWIGGY, ZOMATO ..."
         decimal commission_pct
         decimal price_adjust_pct
         string webhook_secret
@@ -267,7 +266,6 @@ erDiagram
         uuid tenant_id
         uuid location_id FK
         string table_number
-        string status "free, occupied"
         uuid assigned_staff_id FK
         bool is_active
     }
@@ -297,7 +295,6 @@ erDiagram
         string bill_label
         int guests
         decimal total_amount
-        json payment_claim
         datetime archived_at
     }
     order_items {
@@ -308,7 +305,6 @@ erDiagram
         uuid kot_id FK
         int quantity
         decimal unit_price "snapshot"
-        json tax_components "GST snapshot"
         string kitchen_status "pending..served, void, removed"
         string void_reason
         string comp_reason
@@ -323,7 +319,6 @@ erDiagram
     payments {
         uuid id PK
         uuid order_id FK
-        string method "CASH, CARD, UPI, AGGREGATOR ..."
         decimal amount
         string reference
     }
@@ -391,7 +386,6 @@ erDiagram
 |---|---|
 | `orders.status` | `placed` (online, awaiting acceptance) → `open` → `completed` / `cancelled` / `merged`; `archived_at` is a separate flag set only by BIZsuit |
 | `orders.payment_status` | `unpaid`, `partial`, `paid` |
-| `orders.bill_type` | `tax_invoice` or `bill_of_supply` (no valid GSTIN, composition, unregistered) |
 | `order_items.kitchen_status` | null (not a kitchen item), `pending` → `preparing` → `ready` → `served`; `void` (cancelled after the kitchen had it), `removed` (taken off before) |
 | `kots.status` | follows its lines; `cancelled` when every line is void |
 | `tenant_configs.status` | `active`, `suspended`, `deleted` |

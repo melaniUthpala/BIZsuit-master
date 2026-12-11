@@ -1,3 +1,12 @@
+> **Current build status — 2026-12-11**
+>
+> This note overrides older feature descriptions below where they conflict with the current build:
+> - Historical tax fields, migrations, tax models and previously issued invoice snapshots are retained for compatibility and historical records. Their presence does not mean tax is active for new bills.
+> - Card payment selection records a method/reference; it does not establish a live card-gateway integration.
+> - Menu Scan / photo OCR remains a separate workflow and was not removed by the tax/payment changes. End-to-end device testing is still required.
+> - Default timezone is `Asia/Colombo` (overridable through `TIMEZONE`).
+>
+
 # 018 · BIZsuit Subscriptions, Free Demo, Development Access & Sessions
 
 ## Access rule
@@ -15,7 +24,6 @@ New periods continue from the current end date, so renewing early never loses da
 
 When the last period ends, the **grace days** (platform setting, default 0) start. After those, the business is **locked**:
 
-- Every business API answers **402**, and the app shows the **renewal screen**: plans, offers, how to pay (UPI / bank), and "I've paid" with a reference number.
 - The public online store and QR menu stop taking orders.
 - **Nothing is deleted.** Data stays on the server, and bills a device made offline stay in that device's outbox. They sync as soon as the business renews.
 - Staff see "Ask the owner to renew". Only the owner can claim a payment.
@@ -39,7 +47,7 @@ stateDiagram-v2
     trial --> grace : period ends
     paid --> grace : period ends
     comp --> grace : period ends
-    grace --> lapsed : daily 01:00 IST check
+    grace --> lapsed : daily 01:00 local time check
 
     lapsed --> claim : owner submits "I've paid"
     claim --> paid : super admin approves
@@ -70,9 +78,8 @@ stateDiagram-v2
 *Diagram source: [`10_subscription_lifecycle.mmd`](../diagrams/mermaid/10_subscription_lifecycle.mmd) · [SVG](../diagrams/rendered/10_subscription_lifecycle.svg) · draw.io: [`BIZsuit_Subscriptions_Lifecycle.drawio`](../diagrams/BIZsuit_Subscriptions_Lifecycle.drawio)*
 <!-- /diagram -->
 
-## The daily check (01:00 India time)
 
-The API runs a scheduler. Every day at 01:00 IST it finds businesses whose subscription (plus grace) has just ended and **signs out every device**, so open screens close too. It also records the action in the platform audit log.
+The API runs a scheduler. Every day at 01:00 local time it finds businesses whose subscription (plus grace) has just ended and **signs out every device**, so open screens close too. It also records the action in the platform audit log.
 
 - If several API servers run, a Redis lock lets only one of them do the day's check.
 - If the server was down at 01:00, the check runs when it starts.
@@ -92,11 +99,11 @@ sequenceDiagram
 
     L->>S: create_task (if JOB_SCHEDULER_ENABLED)
     S->>DB: platform_settings: last run
-    alt last run before today's 01:00 IST
+    alt last run before today's 01:00 local time
         S->>S: catch-up run now
     end
     loop every day
-        S->>S: sleep until next 01:00 IST
+        S->>S: sleep until next 01:00 local time
         S->>R: SET jobs:subscription_check:{date} NX EX 6h
         alt key already set (another worker took it)
             R-->>S: skip
@@ -140,7 +147,6 @@ Every sign-in is a session. Tokens carry its id and the business's session versi
   - start and end dates, a usage cap;
   - "first paid subscription only";
   - shown on the renewal screen, or code-only.
-- **Payments** are recorded manually: there is no payment gateway, because only free services are used. The owner pays by UPI or bank transfer and submits the reference. The super admin checks it and approves (business unlocks instantly) or rejects (with a reason the owner sees).
 - Every subscription stores an immutable snapshot: plan, features, limits, list price, discount, offer, amount and who recorded it.
 
 ## Code

@@ -23,8 +23,6 @@ Best for a single shop. Billing keeps working when the internet is down because 
 
 Plain HTTP is acceptable only inside the shop LAN. Web Bluetooth and "Install app" need HTTPS — use Option B or a tunnel for those.
 
-Optional remote access for free: **Tailscale** (free personal plan) puts your phone and the shop PC on a private network, so the owner can check reports from anywhere without exposing the server to the internet.
-
 ## Option B — Free cloud server with your own HTTPS address
 
 **Oracle Cloud "Always Free"** gives a permanently free ARM VM (up to 4 CPUs / 24 GB RAM in the Ampere A1 shape) — far more than BIZsuit needs. Sign-up asks for a card for identity verification; Always Free resources are not charged. Capacity in a region is sometimes temporarily unavailable — retry or pick another home region.

@@ -1,6 +1,14 @@
+> **Current build status — 2026-12-11**
+>
+> This note overrides older feature descriptions below where they conflict with the current build:
+> - Historical tax fields, migrations, tax models and previously issued invoice snapshots are retained for compatibility and historical records. Their presence does not mean tax is active for new bills.
+> - Card payment selection records a method/reference; it does not establish a live card-gateway integration.
+> - Menu Scan / photo OCR remains a separate workflow and was not removed by the tax/payment changes. End-to-end device testing is still required.
+> - Default timezone is `Asia/Colombo` (overridable through `TIMEZONE`).
+>
+
 # 20 · High-Volume UI Standard
 
-BIZsuit runs counters that serve **thousands of customers a day**: a dhaba at lunch rush, a cloud kitchen with Swiggy, Zomato and QR orders arriving together, a supermarket queue. Every screen is judged by one question: **how fast can a busy person finish the job without thinking?** This document is the contract for every screen, on phone, tablet and desktop.
 
 ## 1. Speed rules
 
@@ -64,9 +72,7 @@ Further rules:
   | Pending / new | Amber |
   | Preparing | Blue |
   | Ready | Green |
-  | Served / paid | Grey or neutral |
   | Cancelled / void | Red, struck through |
-  | Waiting for confirmation (UPI claim, online order) | Purple / accent |
 
 - **Numbers that matter are big and tabular**: totals, due amounts and counts. Prices align right.
 - **Touch targets** are at least 44 px; 48 px for the primary POS buttons.
@@ -95,7 +101,6 @@ These live in `frontend/src/components/ui`. Use them instead of building one-off
 
 ## 7. How to use the building blocks
 
-Everything is exported from `@/components/ui` (`useHotkeys` also lives in `@/hooks/useHotkeys`). Colours come from theme tokens only: `kitchen`/`onKitchen` (amber KOT), `waiting*` (purple, waiting for confirmation), `neutralSoft`, `disabled*`, `selectedRow`, `skeleton` and `bubble`, in both light and dark.
 
 **Buttons.** Pick the variant by meaning, not by looks. `shortcut` only shows the hint on desktop web; bind the key with `useHotkeys`. A disabled button turns grey; with `disabledReason`, hovering shows the reason (web) and tapping or long-pressing shows it in a toast.
 
@@ -124,7 +129,6 @@ useHotkeys({
 - `Enter` and `Space` on a focused button are left to the button.
 - `<ShortcutHint keys="F8" />` renders a key cap on desktop web only.
 
-**StatusPill**: one call for every status family, with the colour, icon and label from §4. Unknown values render as a neutral pill.
 
 ```tsx
 <StatusPill status={ticket.status} />                 {/* pending | preparing | ready | served | void */}

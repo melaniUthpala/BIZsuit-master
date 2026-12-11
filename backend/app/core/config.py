@@ -25,7 +25,7 @@ class Settings(BaseSettings):
     # Only trust X-Forwarded-For when running behind our own reverse proxy (Caddy in docker-compose.prod.yml)
     TRUST_PROXY: bool = False
     # Business-day boundaries (daily token numbers, day-end report) use this timezone
-    TIMEZONE: str = "Asia/Kolkata"
+    TIMEZONE: str = "Asia/Colombo"
     MAX_UPLOAD_MB: int = 10
     # Outgoing email (customer rewards, offers, e-receipts). Any SMTP works: Gmail app password, Brevo/Zoho free
     # tiers, your own server. Development uses the Mailpit container (http://localhost:8025). Empty host = disabled.

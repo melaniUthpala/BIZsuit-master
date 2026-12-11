@@ -1,3 +1,12 @@
+> **Current build status — 2026-12-11**
+>
+> This note overrides older feature descriptions below where they conflict with the current build:
+> - Historical tax fields, migrations, tax models and previously issued invoice snapshots are retained for compatibility and historical records. Their presence does not mean tax is active for new bills.
+> - Card payment selection records a method/reference; it does not establish a live card-gateway integration.
+> - Menu Scan / photo OCR remains a separate workflow and was not removed by the tax/payment changes. End-to-end device testing is still required.
+> - Default timezone is `Asia/Colombo` (overridable through `TIMEZONE`).
+>
+
 # 014 · Offers, Loyalty Rewards & Customer Email
 
 ## For the business owner
@@ -18,7 +27,6 @@
 - Start and end dates.
 - Days of the week.
 - A daily time window. Overnight windows such as 10 pm–2 am work.
-- Channels: counter, QR, online store, Swiggy…
 - Order types: dine-in, takeaway, delivery.
 
 **Limits**
@@ -57,7 +65,6 @@
 - `best_offer` picks the largest eligible discount.
 
 **Pricing** — `price_order(..., line_discounts=…)`:
-- Item offers reduce specific lines before GST.
 - Bill offers spread proportionally.
 - Free items are added as ₹0 lines whose note starts with `Free — `.
 - The order stores `offer_id`, `offer_name` and `offer_discount`.

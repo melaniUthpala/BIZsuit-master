@@ -1,3 +1,12 @@
+> **Current build status — 2026-12-11**
+>
+> This note overrides older feature descriptions below where they conflict with the current build:
+> - Historical tax fields, migrations, tax models and previously issued invoice snapshots are retained for compatibility and historical records. Their presence does not mean tax is active for new bills.
+> - Card payment selection records a method/reference; it does not establish a live card-gateway integration.
+> - Menu Scan / photo OCR remains a separate workflow and was not removed by the tax/payment changes. End-to-end device testing is still required.
+> - Default timezone is `Asia/Colombo` (overridable through `TIMEZONE`).
+>
+
 # Menu from a Photo
 
 ## For the business owner
@@ -13,7 +22,6 @@ It's free and private: the photo is processed on your own BIZsuit server (no pai
 - Endpoint: `POST /api/v1/ai/menu/extract` (multipart `files`, 1–5 images, JPEG/PNG/WEBP/HEIC, ≤10 MB each, ≤64 MP; JWT required; 5 requests/min per IP). Legacy alias `POST /api/v1/ai/upload-menu` (single `file`).
 - Response: `{items: [{name, price|null, category|null, variants: [{name, price}], confidence}], categories, lines, warnings}`.
 - Engine: **RapidOCR** (`rapidocr-onnxruntime`, PaddleOCR models on ONNX Runtime, CPU, bundled models — no downloads at runtime), one lazily created engine behind a lock, run in a thread pool. Preprocessing: EXIF rotation, flatten transparency, cap at 2200 px, upscale small photos.
-- Parser (`backend/app/services/menu_ocr.py#parse_menu`, pure function, unit-tested): tilt correction, row grouping, multi-column detection, prices in the same or separate boxes (`₹180`, `Rs. 180/-`, `180.00`, `160 / 280`), Half/Full style section headers, category headings, noise removal (phones, GSTIN/FSSAI, addresses, timings), quantity words kept in names (`250ml`, `2 pcs`), OCR digit fixes (`l20` → 120), ALL-CAPS title-casing and joined-word splitting.
 - Import: `POST /api/v1/catalog/bulk-import` creates missing categories, products and variants; skips duplicates by name.
 - Tests: `backend/tests/unit/test_menu_ocr_parser.py` (synthetic OCR boxes), `backend/tests/integration/test_ai_menu.py` (renders a menu image, runs real OCR, JPEG + HEIC, error cases).
 - Known limits: Latin script only; joined ALL-CAPS words; prices on the line below the name; strong perspective/curved pages.

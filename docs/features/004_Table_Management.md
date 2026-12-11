@@ -1,10 +1,18 @@
+> **Current build status — 2026-12-11**
+>
+> This note overrides older feature descriptions below where they conflict with the current build:
+> - Historical tax fields, migrations, tax models and previously issued invoice snapshots are retained for compatibility and historical records. Their presence does not mean tax is active for new bills.
+> - Card payment selection records a method/reference; it does not establish a live card-gateway integration.
+> - Menu Scan / photo OCR remains a separate workflow and was not removed by the tax/payment changes. End-to-end device testing is still required.
+> - Default timezone is `Asia/Colombo` (overridable through `TIMEZONE`).
+>
+
 # Table Management (Restaurant POS)
 
 ## 1. Overview
 Dine-in restaurants see their floor at a glance, open bills on tables, keep adding rounds, and settle when guests leave. A table can carry **several bills** (two parties, or one bill per guest). What happens to a running bill in detail (item kitchen status, cancel, on the house, split, merge) is in [017](./017_Running_Bills_And_Floor.md).
 
 ## 2. Key capabilities
-* **Floor view:** tables grouped by section, free or occupied, with each open bill's amount, time since opening, kitchen progress and waiter. Colours warn when a table has been open long (thresholds in Settings, `ops_thresholds`).
 * **Running bills:** tap a table to open its bill and add rounds; each round goes to the kitchen as a new KOT.
 * **Several bills per table:** "Bill 2" or a guest's name (`bill_label`); opening a second bill is an explicit action.
 * **Transfer, split, merge:** move a bill to another table, move items to another bill, merge bills.
@@ -16,10 +24,8 @@ Dine-in restaurants see their floor at a glance, open bills on tables, keep addi
 
 ### A. Opening a bill
 1. Open **Tables** and tap a free table.
-2. Billing opens for that table. Add items and tap **Send to kitchen** (KOT); the bill stays open and the table shows as occupied.
 
 ### B. Adding a round
-1. Tap the occupied table and choose its bill.
 2. Add items and send them. Only the new items go to the kitchen, as a new KOT; the bill total updates.
 
 ### C. Settling
@@ -28,7 +34,6 @@ Dine-in restaurants see their floor at a glance, open bills on tables, keep addi
 
 ## 4. Under the hood
 
-`tables` has `status` (`free`/`occupied`), `section`, `capacity`, `assigned_staff_id`, `is_active`. Bills are ordinary `orders` with `table_id`, status `open` until paid. `GET /tables` returns `open_bills` per table with kitchen progress counts.
 
 ```mermaid
 sequenceDiagram
@@ -39,7 +44,6 @@ sequenceDiagram
 
     Waiter->>App: tap Table 4 (free)
     App->>API: POST /orders {order_type DINE_IN, table_id, items, send_to_kitchen}
-    API->>DB: order status open, KOT 1, table occupied
     API-->>App: bill with code
     Waiter->>App: add 2 rotis
     App->>API: POST /orders/{id}/items

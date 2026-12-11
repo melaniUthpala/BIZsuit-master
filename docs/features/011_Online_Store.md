@@ -1,3 +1,12 @@
+> **Current build status — 2026-12-11**
+>
+> This note overrides older feature descriptions below where they conflict with the current build:
+> - Historical tax fields, migrations, tax models and previously issued invoice snapshots are retained for compatibility and historical records. Their presence does not mean tax is active for new bills.
+> - Card payment selection records a method/reference; it does not establish a live card-gateway integration.
+> - Menu Scan / photo OCR remains a separate workflow and was not removed by the tax/payment changes. End-to-end device testing is still required.
+> - Default timezone is `Asia/Colombo` (overridable through `TIMEZONE`).
+>
+
 # Online Store & QR Menus
 
 ## 1. Overview
@@ -30,37 +39,13 @@ In the modern commerce era, an omnichannel presence is essential. BIZsuit automa
 
 ## 3a. Table QR ordering (current behaviour)
 
-**Turning it on.** Settings → QR table ordering:
-- an on/off switch;
-- how customers pay: **at the counter / to the waiter**, **by UPI now**, or both. UPI needs the shop's UPI ID;
-- whether staff must confirm each order before it goes to the kitchen.
 
-Print the table QR codes from Tables.
+**Customer flow.**
+1. Scan the table code to view the menu and available QR prices.
+2. Add items and place the order with the requested customer details.
+3. Track order status while staff accept and prepare the order.
+4. Pay the bill at the counter or to the waiter through the normal POS settlement workflow.
 
-**The customer's flow.**
-1. Scan the table's code to see the menu, with QR prices. Items hidden from the QR menu aren't shown.
-2. Order with a name and phone number.
-3. Track the order: waiting for confirmation, in the kitchen, then each item ready or served.
-4. Order more at any time. Re-orders go on the same bill as a new kitchen ticket.
-
-**Several parties at one table.** Each customer (by phone number) gets their own bill on the table, so nobody pays for another party's food.
-
-**Paying.**
-- *Counter:* the bill shows "Please pay at the counter, bill #CODE"; the cashier settles it as usual.
-- *UPI:*
-  1. "Pay ₹X by UPI" opens the customer's UPI app with the shop's UPI ID and the amount filled in. On a computer, a QR code is shown instead.
-  2. The customer taps **I've paid**, optionally adding the UTR.
-  3. Staff see "Customer says paid ₹X by UPI". They check their UPI app and tap **Confirm**, which records a UPI payment and closes the bill, or **Not received**.
-
-  No payment gateway is used, by design: everything stays free.
-
-**API.**
-- `GET /public/{tenant}/menu?channel=QR`
-- `POST /public/{tenant}/orders` with `payment: counter|upi`
-- `POST /public/{tenant}/orders/{id}/payment-claim`
-- `GET /public/{tenant}/orders/{id}`
-- Staff: `POST /orders/{id}/payment-claim/confirm|reject`
-- Test: `test_public_and_integrations.py::test_table_qr_two_parties_and_upi_claim`.
 
 ## 4. Under the Hood (Data Flow)
 
@@ -75,12 +60,10 @@ sequenceDiagram
     participant API as FastAPI /public (no login)
     participant S as Staff app (Online orders / Tables)
     participant K as Kitchen display
-    participant U as Customer's UPI app
 
     G->>P: scan table QR
     P->>API: GET /public/{tenant}/menu?channel=QR
     API-->>P: QR-channel menu and prices, payment options
-    G->>P: name, phone, items, pay at counter or UPI
     P->>API: POST /public/{tenant}/orders {table_id, phone, items, payment}
     Note over API: rate limit per customer phone,<br/>high per-IP ceiling (shop Wi-Fi)
     alt this phone already has an open bill on the table
@@ -97,23 +80,12 @@ sequenceDiagram
     API-->>K: KOT appears (kitchen polls every 5 s)
     K->>API: items preparing, ready, served
     P->>API: GET /public/{tenant}/orders/{id} (track)
-    API-->>P: per-item status, balance due, upi_link
 
     alt pay at the counter
         G->>S: pays cash / card
         S->>API: POST /orders/{id}/pay
-    else pay by UPI
-        P->>U: upi://pay (shop UPI id, amount, bill code)<br/>QR shown on a computer
-        U-->>G: paid in UPI app
-        G->>P: I've paid (optional UTR)
-        P->>API: POST /public/{tenant}/orders/{id}/payment-claim
-        API-->>S: "Customer says paid Rs X by UPI"
-        S->>S: check own UPI app
         alt money received
-            S->>API: POST /orders/{id}/payment-claim/confirm
-            API->>API: record UPI payment, bill completed
         else not received
-            S->>API: POST /orders/{id}/payment-claim/reject
             API-->>P: claim cleared, pay again or at the counter
         end
     end

@@ -1,3 +1,12 @@
+> **Current build status — 2026-12-11**
+>
+> This note overrides older feature descriptions below where they conflict with the current build:
+> - Historical tax fields, migrations, tax models and previously issued invoice snapshots are retained for compatibility and historical records. Their presence does not mean tax is active for new bills.
+> - Card payment selection records a method/reference; it does not establish a live card-gateway integration.
+> - Menu Scan / photo OCR remains a separate workflow and was not removed by the tax/payment changes. End-to-end device testing is still required.
+> - Default timezone is `Asia/Colombo` (overridable through `TIMEZONE`).
+>
+
 # Product Catalog
 
 ## Section 1 — For the Customer / Business Owner
@@ -16,7 +25,6 @@ Without a catalog, you can't ring up a sale. We designed this to be much faster 
 *   *What if I want to change a price temporarily?* You can easily edit the price in the catalog, and the change takes effect immediately on all POS terminals and customer QR menus.
 *   *What if I have 1,000 items? Do I type them one by one?* No: photograph your printed menu ([010](./010_AI_Menu_Generator.md)) and import the list, or select many items and change them together (bulk edit).
 *   *What if I delete an item by mistake?* Deleting only takes it off the menu; it can be switched back on, and every change is kept in the item's history ([019](./019_Owner_Watch_No_Deletes_And_Menu_History.md)).
-*   *Different prices on Swiggy and Zomato?* Each item can have its own price or be hidden per channel ([012](./012_Aggregators_And_Cloud_Kitchens.md)).
 
 ---
 
@@ -27,7 +35,6 @@ Without a catalog, you can't ring up a sale. We designed this to be much faster 
 *   `products`: `id`, `tenant_id`, `category_id`, `brand_id`, `tax_class_id`, `name`, `description`, `base_price`, `cost_price`, `barcode`, `sku`, `unit`, `is_veg`, `print_to_kitchen`, `track_stock`, `low_stock_threshold`, `channel_prices` (JSON), `is_active`, `updated_at`
 *   `product_variants` (child of products): `variant_name`, `price_modifier` (API takes the absolute option price)
 *   `product_versions`: append-only history ([13_menu_versioning](../diagrams/mermaid/13_menu_versioning.mmd))
-*   `products.tax_rate` is deprecated: tax comes from `tax_class_id` via `TaxResolver` ([015](./015_GST_And_Tax_Management.md)).
 
 ### API endpoints
 *   `GET/POST /api/v1/catalog/categories`, `PUT/DELETE /catalog/categories/{id}` (delete = `is_active` false)
@@ -45,7 +52,6 @@ Without a catalog, you can't ring up a sale. We designed this to be much faster 
   "base_price": 220,
   "tax_class_id": null,
   "variants": [{ "name": "Half", "price": 140 }, { "name": "Full", "price": 220 }],
-  "channel_prices": { "SWIGGY": { "price": 249 }, "QR": { "available": false } },
   "is_veg": true,
   "print_to_kitchen": true,
   "track_stock": false

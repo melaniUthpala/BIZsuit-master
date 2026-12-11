@@ -1,3 +1,12 @@
+> **Current build status — 2026-12-11**
+>
+> This note overrides older feature descriptions below where they conflict with the current build:
+> - Historical tax fields, migrations, tax models and previously issued invoice snapshots are retained for compatibility and historical records. Their presence does not mean tax is active for new bills.
+> - Card payment selection records a method/reference; it does not establish a live card-gateway integration.
+> - Menu Scan / photo OCR remains a separate workflow and was not removed by the tax/payment changes. End-to-end device testing is still required.
+> - Default timezone is `Asia/Colombo` (overridable through `TIMEZONE`).
+>
+
 # Tech Stack & Justification
 
 ## 1. Constraints
@@ -17,8 +26,6 @@
 | Design system | Own tokens + components (`frontend/src/components/ui`), Inter font, Ionicons | Consistent professional look in light/dark, no heavy UI kit to fight. |
 | Client state & offline | **zustand** + AsyncStorage persistence; an **outbox** of client-id'd bills replayed through `/sync/push` | Works identically on web and native; the server treats the client id as an idempotency key, so retries never duplicate a bill. (WatermelonDB was dropped — native-only and heavier than needed.) |
 | Secure token storage | **expo-secure-store** (Keychain/Keystore); localStorage on web | Store policies + basic hygiene. |
-| Printing | **ESC/POS** encoder in TS; **react-native-bluetooth-classic** (Android SPP printers), **react-native-ble-plx** (BLE, Android/iOS), **Web Bluetooth** (Chrome/Edge), **expo-print** / browser print dialog (AirPrint, USB printers) | Cheap 58/80 mm Indian thermal printers are mostly Bluetooth Classic; iOS only allows BLE; every platform has a print-dialog fallback. |
-| Barcodes | Own Code128 / EAN-13 / QR encoders (QR via `qrcode-generator`), **expo-camera** scanning, keyboard-wedge scanner support | Bill barcodes, product labels, UPI QR on bills — offline, no services. |
 | Backend | **FastAPI** (async) on Uvicorn, **Pydantic v2** | Fast, typed, automatic OpenAPI docs. |
 | Database | **PostgreSQL 15** with **Row-Level Security**, **SQLAlchemy 2 (async)**, **Alembic** | Tenant isolation enforced by the database as a backstop to application filters; forward-only migrations. |
 | Cache / rate limiting | **Redis 7** | Sliding-window rate limits, tenant routing cache. Fails open so billing never stops if Redis is down. |
@@ -29,7 +36,7 @@
 | Logging | **tracenest** JSON logs with trace ids | Mandated; each response carries `X-Trace-ID`. |
 
 | Email | Plain **SMTP** (any provider; **Mailpit** in development) with a queue table and an in-process worker | Free tiers of Gmail/Brevo/Zoho work; nothing to pay for or run. |
-| Background jobs | **asyncio tasks** in the API lifespan: email worker (`FOR UPDATE SKIP LOCKED`) and the 01:00 IST subscription scheduler (Redis lock) | No broker or worker container needed at this scale. |
+| Background jobs | **asyncio tasks** in the API lifespan: email worker (`FOR UPDATE SKIP LOCKED`) and the 01:00 local time subscription scheduler (Redis lock) | No broker or worker container needed at this scale. |
 
 Removed from the original plan because nothing used them: Celery/ARQ workers (OCR runs in a thread pool; email and the daily job are in-process tasks), MinIO (no file storage needed — menu photos are processed in memory and not kept), Traefik (replaced by Caddy), WatermelonDB/SQLite on devices (replaced by the zustand cache + outbox).
 
@@ -64,8 +71,6 @@ flowchart LR
 
     subgraph Outside["Outside services"]
         smtp["SMTP provider<br/>(Mailpit in dev)"]
-        upi["Customer's UPI app<br/>(deep link, no gateway)"]
-        agg["Swiggy / Zomato / ONDC<br/>or a bridge (HMAC webhook)"]
     end
 
     owner --> pos
@@ -78,7 +83,6 @@ flowchart LR
     pos & kds & console & store -- "HTTPS JSON" --> api
     api --> data
     api -- "queued emails" --> smtp
-    store -. "upi://pay link" .-> upi
     agg -- "signed order webhook" --> api
 ```
 

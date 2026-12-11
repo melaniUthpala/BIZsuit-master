@@ -1,7 +1,7 @@
-"""Order pricing: GST per line, inclusive/exclusive prices, discounts, rounding.
+"""Order pricing with tax disabled: discounts, totals and rounding.
 
-All money is Decimal and rounded half-up to paise. Prices always come from the server-side
-catalog, never from the client.
+All money is Decimal and rounded half-up to two decimal places. Prices always come from
+the server-side catalog, never from the client. Historical tax snapshots remain readable.
 """
 from dataclasses import dataclass, field
 from decimal import Decimal, ROUND_HALF_UP
@@ -32,7 +32,7 @@ class PricedOrder:
     tax: Decimal
     round_off: Decimal
     total: Decimal
-    tax_breakup: list[dict] = field(default_factory=list)  # [{rate, taxable, cgst, sgst}]
+    tax_breakup: list[dict] = field(default_factory=list)
 
 def price_order(lines: list[PricedLine], prices_include_tax: bool, discount_flat: Decimal = ZERO,
                 discount_percent: Decimal = ZERO, round_to_rupee: bool = True,
@@ -41,8 +41,9 @@ def price_order(lines: list[PricedLine], prices_include_tax: bool, discount_flat
     are then spread over what's left of every line."""
     for line in lines:
         line.gross = money(line.unit_price * line.quantity)
-        rate = line.tax_rate / Decimal(100)
-        line.taxable = money(line.gross / (1 + rate)) if prices_include_tax else line.gross
+        line.tax_rate = ZERO
+        line.taxable = line.gross
+        line.tax = ZERO
 
     subtotal = sum((l.taxable for l in lines), ZERO)
 
@@ -55,7 +56,7 @@ def price_order(lines: list[PricedLine], prices_include_tax: bool, discount_flat
     bill_discount = money(remaining_value * discount_percent / Decimal(100)) if discount_percent else ZERO
     bill_discount = min(remaining_value, bill_discount + money(discount_flat or ZERO))
 
-    # Spread the bill discount over lines in proportion to their remaining value so each GST rate is taxed correctly
+    # Spread the bill discount over lines in proportion to their remaining value.
     remaining = bill_discount
     for i, line in enumerate(lines):
         line_value = line.taxable - line.discount
@@ -72,24 +73,10 @@ def price_order(lines: list[PricedLine], prices_include_tax: bool, discount_flat
 
     tax = sum((l.tax for l in lines), ZERO)
     raw_total = subtotal - discount + tax
-    if prices_include_tax and discount == 0:
-        # Customer pays exactly the menu prices; absorb paise drift from back-calculating tax
-        raw_total = sum((l.gross for l in lines), ZERO)
-        tax = raw_total - subtotal
-        _rebalance_tax(lines, tax)
     total = raw_total.quantize(RUPEE, rounding=ROUND_HALF_UP) if round_to_rupee else money(raw_total)
     round_off = money(total - raw_total)
 
-    breakup: dict[Decimal, dict] = {}
-    for line in lines:
-        b = breakup.setdefault(line.tax_rate, {"rate": line.tax_rate, "taxable": ZERO, "tax": ZERO})
-        b["taxable"] += line.taxable - line.discount
-        b["tax"] += line.tax
-    tax_breakup = []
-    for rate in sorted(breakup):
-        b = breakup[rate]
-        cgst = money(b["tax"] / 2)
-        tax_breakup.append({"rate": float(rate), "taxable": float(money(b["taxable"])), "cgst": float(cgst), "sgst": float(money(b["tax"] - cgst))})
+    tax_breakup: list[dict] = []
 
     return PricedOrder(lines=lines, subtotal=money(subtotal), discount=money(discount), tax=money(tax),
                        round_off=round_off, total=money(total), tax_breakup=tax_breakup)

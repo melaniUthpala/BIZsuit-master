@@ -1,16 +1,20 @@
-# Aggregators (Swiggy, Zomato, ONDC, magicpin) & Cloud Kitchens
+> **Current build status — 2026-12-11**
+>
+> This note overrides older feature descriptions below where they conflict with the current build:
+> - Historical tax fields, migrations, tax models and previously issued invoice snapshots are retained for compatibility and historical records. Their presence does not mean tax is active for new bills.
+> - Card payment selection records a method/reference; it does not establish a live card-gateway integration.
+> - Menu Scan / photo OCR remains a separate workflow and was not removed by the tax/payment changes. End-to-end device testing is still required.
+> - Default timezone is `Asia/Colombo` (overridable through `TIMEZONE`).
+>
+
 
 ## For the business owner
 
-**Online orders in one place.** Orders from Swiggy, Zomato, ONDC, magicpin, phone orders, your own online store and QR table ordering all land in **Online orders**, go to the kitchen as tickets, and appear in reports by channel — with the aggregator's commission subtracted so you see your real earnings.
 
 **How orders get in**
-- **Typing them in (works for everyone, today):** in Billing pick the channel (e.g. Swiggy), enter the aggregator's order ID, add items and mark it paid online. Takes the same few taps as a counter bill. Re-entering the same order ID never double-bills.
-- **Automatic (webhook):** Swiggy and Zomato only push orders directly to *approved POS partners*, which requires their partner onboarding. ONDC seller apps and custom bridges can push orders to BIZsuit's webhook (Settings → Sales channels → Integration).
 
 **Per-channel settings** (Settings → Sales channels): turn a channel on/off, commission % (for net-payout reports), menu mark-up % (aggregator prices are often higher than counter prices — applied automatically), auto-accept.
 
-**Different prices and menus per app:** each menu item can have its own price on Swiggy, Zomato, ONDC, the online store or QR, and can be left off any of them (e.g. a "Swiggy Saver Combo" only on Swiggy, a family pack only on Zomato). Items without their own app price use that channel's mark-up %. Settings → Sales channels → *View menu* shows exactly what each app sells, with export for the partner portal. Billing refuses an item that isn't on the chosen channel's menu.
 
 **Cloud kitchens:** create brands (Settings → Brands), e.g. "Biryani Box" and "Wrap Republic" from the same kitchen. Tag menu items and orders with a brand; the kitchen display shows which brand each ticket belongs to.
 
@@ -42,12 +46,10 @@ flowchart TB
 
     subgraph Price["Per-channel menu (services/channel_menu.py)"]
         direction TB
-        cp["products.channel_prices<br/>{SWIGGY: {price: 289}, ZOMATO: {available: false}}"]
         mk["else channel mark-up %<br/>(sales_channels.price_adjust_pct), rounded to the rupee"]
         hid["hidden on this channel: refused"]
     end
 
-    create["order_service.create_order<br/>server prices, GST, offers"]
     st{"auto_accept on<br/>the channel?"}
     placed["status placed<br/>Online orders inbox"]
     open["status open<br/>KOT to the kitchen"]
@@ -79,6 +81,5 @@ flowchart TB
    "items": [{"sku": "CB-01", "quantity": 2}, {"name": "Butter Naan", "quantity": 4}, {"product_id": "<uuid>", "quantity": 1}]}
   ```
   Items match by product id, then SKU/barcode, then exact name; unmatched items → 422 with the list. Orders arrive as `placed` (or `open` with auto-accept); prepaid orders get an `AGGREGATOR` payment. Rate limited per tenant; 256 KB body limit; constant-time signature comparison; secrets rotate via `POST /api/v1/channels/{code}/rotate-secret` (owner).
-- Per-channel menu: `products.channel_prices` = `{"SWIGGY": {"price": 289}, "ZOMATO": {"available": false}}` — one place decides price and availability (`app/services/channel_menu.py`), used by billing, offers, the public menu (`?channel=ONLINE|QR`) and `GET /api/v1/channels/{code}/menu`. Test: `test_orders.py::test_each_aggregator_has_its_own_prices_and_menu`. Demo: `owner.cloud@example.com` (Biryani Box Cloud Kitchen).
 - Reports: `GET /api/v1/reports/summary` → `by_channel[] {orders, amount, commission, net}`.
 - Tests: `backend/tests/integration/test_orders.py::test_manual_aggregator_order_with_commission`, `test_public_and_integrations.py::test_aggregator_webhook`.

@@ -1,3 +1,12 @@
+> **Current build status — 2026-12-11**
+>
+> This note overrides older feature descriptions below where they conflict with the current build:
+> - Historical tax fields, migrations, tax models and previously issued invoice snapshots are retained for compatibility and historical records. Their presence does not mean tax is active for new bills.
+> - Card payment selection records a method/reference; it does not establish a live card-gateway integration.
+> - Menu Scan / photo OCR remains a separate workflow and was not removed by the tax/payment changes. End-to-end device testing is still required.
+> - Default timezone is `Asia/Colombo` (overridable through `TIMEZONE`).
+>
+
 ---
 name: db-migration
 description: Create, review, apply or roll back a BIZsuit database migration, or add a seeder. Use whenever a SQLAlchemy model in backend/app/models/ changes, when adding a table or column, when the user asks about migrations, schema changes, seeding or rollback.
@@ -46,7 +55,6 @@ docker compose exec backend python manage.py create:superadmin you@company.com  
 ## Seeders
 
 - Seeders live in `backend/app/db/seeders/`: one class per file subclassing `Seeder` (`name`, `description`, `depends_on`, `async run() -> str`), registered in `SEEDERS` in `__init__.py`. They must be idempotent: re-running updates instead of duplicating.
-- Demo seeders refuse to run in production; set `allow_in_production = True` only for reference data (plans, GST slabs).
 - Demo logins share `DEMO_PASSWORD` in `demo_data.py`; keep `frontend/src/features/auth/demoAccounts.ts` in sync.
 
 Dedicated tenant DBs need the same migrations; the per-tenant migration loop is not built yet. Mention this if the change matters for dedicated tenants.

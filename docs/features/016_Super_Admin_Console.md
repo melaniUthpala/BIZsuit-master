@@ -1,6 +1,14 @@
+> **Current build status — 2026-12-11**
+>
+> This note overrides older feature descriptions below where they conflict with the current build:
+> - Historical tax fields, migrations, tax models and previously issued invoice snapshots are retained for compatibility and historical records. Their presence does not mean tax is active for new bills.
+> - Card payment selection records a method/reference; it does not establish a live card-gateway integration.
+> - Menu Scan / photo OCR remains a separate workflow and was not removed by the tax/payment changes. End-to-end device testing is still required.
+> - Default timezone is `Asia/Colombo` (overridable through `TIMEZONE`).
+>
+
 # 016 · Super Admin Console (BIZsuit platform)
 
-The console is for the people who run BIZsuit, not for shops. It contains **no orders, menus or billing**: only businesses, plans, payments and the GST library.
 
 ## Logins
 
@@ -37,14 +45,11 @@ Platform tokens carry no tenant: every business API (`/orders`, `/catalog`, …)
   - internal notes.
 - **Features per business**:
   - pick the plan;
-  - then override single modules on or off, for example "Standard but with Swiggy/Zomato", or "Pro without staff accounts";
   - override limits such as `max_staff`.
 - **Payments / subscriptions**:
-  - record a payment: plan, months, amount, method (UPI / bank / cash / card / cheque / free) and reference.
   - Each subscription stores an immutable **snapshot** of the plan's features, limits and price, so later plan edits don't change what was sold.
   - Recording a payment reactivates a business that was suspended for non-payment.
 - **Plans**: name, monthly price, included modules, limits.
-- **GST library**:
   - platform tax presets with dated rate versions;
   - publishing a version schedules it for every business class that follows the preset.
 - **Audit**: every platform action, with who did it and when.
@@ -65,8 +70,7 @@ See [018](./018_Subscriptions_Demo_And_Sessions.md). In the console:
   - default demo length;
   - grace days;
   - reminder window;
-  - the UPI and bank details owners see;
-  - the daily 01:00 IST check (last run, next run, run now).
+  - the daily 01:00 local time check (last run, next run, run now).
 
 ## API
 

@@ -1,10 +1,27 @@
+# BIZSUIT contributor guidance
+
+## Current build constraints (2026-12-11)
+
+- Preserve historical tax/payment records and schema compatibility; do not delete migrations or historical fields as part of ordinary feature work.
+- Default timezone is `Asia/Colombo`, configurable through `TIMEZONE`.
+- Menu Scan/photo OCR is a separate feature; do not remove it when changing billing or payment flows.
+- Keep documentation aligned with tested runtime behaviour. Mark untested workflows as unverified rather than production-ready.
+
+> **Current build status — 2026-12-11**
+>
+> This note overrides older feature descriptions below where they conflict with the current build:
+> - Historical tax fields, migrations, tax models and previously issued invoice snapshots are retained for compatibility and historical records. Their presence does not mean tax is active for new bills.
+> - Card payment selection records a method/reference; it does not establish a live card-gateway integration.
+> - Menu Scan / photo OCR remains a separate workflow and was not removed by the tax/payment changes. End-to-end device testing is still required.
+> - Default timezone is `Asia/Colombo` (overridable through `TIMEZONE`).
+>
+
 # CLAUDE.md — BIZsuit project memory
 
 Loaded automatically by Claude Code. Keep it short, current and true. Update **Current state** and **Known gaps** when you change what they describe.
 
 ## What BIZsuit is
 
-A multi-tenant SaaS **point of sale** for Indian restaurants, cafés, cloud kitchens and retail shops (GST, UPI, Swiggy/Zomato).
 Shopkeepers use it from a **laptop/desktop browser (PWA)**, **Android tablets/phones (APK / Play Store)** and **iPhone/iPad (App Store or home-screen web app)** — one Expo codebase.
 Positioned against Shopto: trustworthy pricing, offline billing, no outages after updates, true multi-tenancy, easy UX.
 Docs in `docs/` hold product intent (`docs/README.md` is the index); `docs/18_App_Store_And_Play_Compliance.md` tracks store rules.
@@ -16,7 +33,6 @@ Docs in `docs/` hold product intent (`docs/README.md` is the index); `docs/18_Ap
 - **Nothing is deleted by a business.** Cancel/remove = status; menu/categories/tables = `is_active`. The `bizsuit_app` DB role has no
   DELETE on bills/payments/KOTs/customers/products/stock/tables and can't edit `audit_logs`/`product_versions` (migration 0059).
   Only the super admin archives or deletes (`services/records_admin.py`, system session, platform-audited).
-- **GST only with a valid GSTIN** (`app/core/gstin.py`, `TaxResolver.charges_tax`); otherwise a Bill of Supply.
 - **Tenant isolation:** every tenant query filters `tenant_id`; Postgres RLS is the backstop (see below). Never weaken it.
 - **Server prices everything.** Clients send product/variant ids and quantities, never prices or totals.
 - **Order ids are client-generated idempotency keys** — offline bills replay through `/sync/push` without duplicates.
@@ -32,16 +48,14 @@ backend/  FastAPI (Python 3.11)
   app/main.py            app, tracing + security headers middleware, error envelope, /health (DB+Redis)
   app/core/config.py     env settings; refuses to start in production with default JWT secret / DB password
   app/core/security.py   bcrypt, PyJWT access/refresh (typed, staff_id), get_current_user (business), get_platform_user / require_super_admin
-  app/core/catalog.py    PERMISSIONS, SYSTEM_ROLES, FEATURES (plan modules), DEFAULT_PLANS, GST presets & default tax classes
   app/core/tenant.py     get_tenant_db / get_public_tenant_db (RLS role + tenant setting per transaction), shared/dedicated routing, suspended/deleted tenants blocked
   app/core/rate_limit.py Redis sliding window; fails open; trusts X-Forwarded-For only if TRUST_PROXY
   app/models/<area>.py   accounts, business, catalog, sales, inventory, access (roles, audit), marketing (offers, email), platform (plans), tax;
                          base.py = naming convention + TENANT_RLS/child_rls markers; import via `from app.models import X`
-  app/services/          access.py (require(), entitlements, cache), pricing.py (GST engine), tax.py (TaxResolver, dated rates),
                          offers.py (pure offer engine), order_service.py (order lifecycle), floor_service.py (item kitchen status,
                          cancel/comp, split/merge, several bills per table), channel_menu.py (per-channel price & availability),
                          menu_history.py (append-only product versions), records_admin.py (super admin archive/delete),
-                         subscription.py (demo/paid/development periods, lock, offers, daily 01:00 IST check), sessions.py (devices),
+                         subscription.py (demo/paid/development periods, lock, offers, daily 01:00 local time check), sessions.py (devices),
                          email/ (templates, queue + SMTP worker),
                          audit.py, counters.py, settings_service.py, auth_service.py, menu_ocr.py
   app/api/               auth, catalog, orders, tables, kitchen, inventory, crm, reports (+ /reports/staff), admin (settings/modules/channels/brands/staff),
@@ -62,7 +76,6 @@ frontend/ Expo SDK 57 · RN 0.86 · React 19 · TS strict · expo-router
                          Screen) + high-volume blocks: ActionMenu, SelectionBar, DataList, FilterBar, StatusPill, Checkbox, Skeleton
   src/components/nav/    AppNav: collapsible sidebar (desktop), rail (tablet), bottom bar + More (phone); g+key shortcuts; gated by
                          role, plan modules, permissions; owner-only items
-  src/theme/             tokens (teal brand, slate neutrals, light/dark), ThemeProvider (useTheme, useLayout)
   src/api/               client (timeouts, refresh-on-401, ApiError.network), typed endpoints, types
   src/store/             auth (SecureStore), access (/access/me), subscription (lock), prefs, data (offline cache incl. tax classes),
                          outbox (offline bills, kept on 401/402), badges
@@ -133,19 +146,13 @@ docker compose -f docker-compose.prod.yml up -d --build         # production (ne
 
 ## Current state (2026-10-25, v2.0.0)
 
-Backend complete for: auth (business + platform logins, refresh, change password, delete account), catalog (variants, tax classes, barcodes, bulk import), orders (GST engine with dated tax classes + Bill of Supply, open tables, KOTs, split/cash-change payments, discounts, offers & loyalty rewards, waiter attribution, invoices FY-wise, stock deduction, cancel/void with reversal), roles & permissions with plan modules, audit log, offers, customer email (queue + SMTP worker), taxes, super admin platform API, subscriptions (free demo, paid, complimentary, development access; 402 lock; renewal claims; subscription
-offers; daily 01:00 IST sign-out of lapsed businesses), signed-in devices, running bills (item kitchen status, cancel/comp, split/merge,
-several bills per table), per-channel menu prices (Swiggy/Zomato/…), owner-only watch list (cancellations, removals, comps,
-discounts, menu changes by staff), menu versions with restore and bulk menu edits, GST only with a valid GSTIN, table QR ordering
-(own bill per guest, pay at counter or UPI claim), server-paged lists with counts (orders, customers, businesses, requests), aggregator channels + webhook, brands, kitchen, inventory, CRM, reports (incl. staff performance), public menu + QR/online ordering, offline sync, menu-photo OCR. 180 backend tests pass; frontend 310 jest tests, tsc clean.
-Demo logins (dev dropdown, password `Demo@1234`): restaurant, retail, cloud kitchen (Swiggy/Zomato prices) and a locked café owner;
+offers; daily 01:00 local time sign-out of lapsed businesses), signed-in devices, running bills (item kitchen status, cancel/comp, split/merge,
 managers, cashiers, waiters, kitchen; 2 super admins, 2 support. Demo businesses run on development access.
 Frontend rebuilt on Expo SDK 57 and redesigned to `docs/20_High_Volume_UX.md` (checked at 390/820/1180/1366/1920 widths).
 Docs: `docs/diagrams/` holds Mermaid (`mermaid/*.mmd`, rendered SVGs) and draw.io diagrams of the current system.
 
 ## Known gaps (verify before relying on these; remove when fixed)
 
-1. Aggregator auto-ingest needs Swiggy/Zomato partner approval; manual entry + signed webhook are what exists.
 2. OCR reads Latin script only (no Hindi/Devanagari); handwritten boards are poor.
 3. Native Bluetooth printing is untested on physical printers in this environment (unit-tested byte output only). `react-native-bluetooth-classic` is an RC on the RN legacy-module interop layer.
 4. Session revocation of a single device is checked in Redis (fails open if Redis is down); whole-business sign-outs use the session version and always apply.

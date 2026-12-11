@@ -1,3 +1,12 @@
+> **Current build status — 2026-12-11**
+>
+> This note overrides older feature descriptions below where they conflict with the current build:
+> - Historical tax fields, migrations, tax models and previously issued invoice snapshots are retained for compatibility and historical records. Their presence does not mean tax is active for new bills.
+> - Card payment selection records a method/reference; it does not establish a live card-gateway integration.
+> - Menu Scan / photo OCR remains a separate workflow and was not removed by the tax/payment changes. End-to-end device testing is still required.
+> - Default timezone is `Asia/Colombo` (overridable through `TIMEZONE`).
+>
+
 # Auth & Tenant Setup
 
 ## Section 1 — For the Customer / Business Owner
@@ -9,7 +18,6 @@ The front door to BIZsuit. You create your business account (your own private sp
 Every business gets its own secure, isolated space. Only you and the staff you add can see your menu, sales and customers. Each person signs in with their own login, so every bill, cancellation and discount is recorded against a name.
 
 ### Real-world examples
-*   **A new café opens:** the owner taps **Create account**, enters the café name, business type (restaurant, café, cloud kitchen, retail), their name, email, phone and a password. The café is ready immediately, with a free demo period, a default branch, built-in roles, sales channels and GST classes.
 *   **Adding a manager:** Settings → Staff → Add. The owner sets the manager's name, email, role and a first password, and hands it over. The manager signs in on their own phone.
 *   **A phone is stolen:** Account → Signed-in devices → Sign out that device. It stops working on its next request. Deactivating a staff member signs out all their devices at once.
 

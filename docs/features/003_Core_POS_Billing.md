@@ -1,16 +1,25 @@
+> **Current build status — 2026-12-11**
+>
+> This note overrides older feature descriptions below where they conflict with the current build:
+> - Historical tax fields, migrations, tax models and previously issued invoice snapshots are retained for compatibility and historical records. Their presence does not mean tax is active for new bills.
+> - Card payment selection records a method/reference; it does not establish a live card-gateway integration.
+> - Menu Scan / photo OCR remains a separate workflow and was not removed by the tax/payment changes. End-to-end device testing is still required.
+> - Default timezone is `Asia/Colombo` (overridable through `TIMEZONE`).
+>
+
 # Core POS Billing
 
 ## Section 1 — For the Customer / Business Owner
 
 ### What is this?
-This is the cash register screen. It is where your staff rings up customers, adds items to a cart, applies discounts, calculates taxes (like GST), and accepts payments (Cash, Card, UPI). It automatically prints a receipt when the order is complete.
+This is the cash register screen. It is where your staff rings up customers, adds items to a cart, applies discounts, calculates a tax-free total, and accepts the enabled payment methods (Cash, Card, Other and Credit). It automatically prints a receipt when the order is complete.
 
 ### Why does it exist?
 Billing is the lifeblood of any business. We researched Shopto and competitors and found their billing screens often feel cluttered. BIZsuit's billing screen is designed for pure speed. It has a massive layout for touch targets (so cashiers don't miss buttons during a rush), a lightning-fast barcode scanner mode for retail, and it works flawlessly even if your internet goes down.
 
 ### Real-World Examples
 *   **The Quick Service Cafe:** A customer orders a Coffee and a Muffin. The cashier taps the two items on the screen, taps the giant green "Cash" button, enters the amount handed to them, and the receipt prints instantly. The whole process takes 3 seconds.
-*   **The Retail Store:** The cashier connects a Bluetooth barcode scanner. They just scan items rapidly—*beep, beep, beep*—the cart populates automatically, applies the correct GST, and they complete the checkout.
+*   **The Retail Store:** The cashier connects a Bluetooth barcode scanner. They just scan items rapidly—*beep, beep, beep*—the cart populates automatically, uses the catalog price without adding tax, and they complete the checkout.
 
 ### Edge Cases
 *   *What happens if the internet drops mid-order?* Absolutely nothing changes for the cashier. They keep ringing up orders, and receipts keep printing. BIZsuit saves everything locally and automatically syncs to the cloud when the internet comes back.
@@ -24,7 +33,6 @@ Billing is the lifeblood of any business. We researched Shopto and competitors a
 ### Data model (tenant tables)
 *   `orders`: `id` (client-generated UUID allowed), `type` (`DINE_IN`, `TAKEAWAY`, `DELIVERY`, `RETAIL_WALKIN`), `channel`, `status`, `payment_status`, `subtotal`, `discount_amount`, `tax_amount`, `round_off`, `total_amount`, `bill_type`, `supply_type`, `invoice_no`, `code`, offer fields, loyalty points, `waiter_id`, `settled_by`
 *   `order_items`: product, variant, quantity, `unit_price`, `tax_rate`, `tax_components`, `hsn_sac`, `subtotal` — a snapshot that never changes when the menu does
-*   `payments`: `method` (`CASH`, `CARD`, `UPI`, `WALLET`, `AGGREGATOR`, `CREDIT`, `OTHER`), `amount`, `reference`
 *   Full ERD: [17_erd_business](../diagrams/mermaid/17_erd_business.mmd)
 
 ### API endpoints
@@ -52,7 +60,6 @@ Billing is the lifeblood of any business. We researched Shopto and competitors a
 No prices or totals are sent. The response is the priced order with `change` for cash.
 
 ### Pricing
-The server prices every bill in this order: channel price → GST class in effect at that time → offer → manual discount → GST on the discounted value → round to the rupee. GST applies only with a valid GSTIN; otherwise the bill is a Bill of Supply.
 
 <!-- diagram: 05_pricing_pipeline drawio=BIZsuit_Order_Flow -->
 ```mermaid
@@ -62,14 +69,9 @@ flowchart TB
     subgraph Line["Per line"]
         direction TB
         ch["1 · Channel price<br/>channel_menu.unit_price: own channel price,<br/>else base + variant modifier + channel mark-up %<br/>(rounded to the rupee); hidden item = refused"]
-        tx["2 · GST class in effect at that time<br/>TaxResolver: product class, else business default,<br/>rate row with latest effective_from"]
     end
 
-    subgraph Gst["GST only with a valid GSTIN"]
         direction TB
-        reg{"gst_registration = regular<br/>and GSTIN valid (mod-36)?"}
-        inv["Tax Invoice<br/>CGST + SGST (intra) or IGST (inter)"]
-        bos["Bill of Supply<br/>0% GST (composition, unregistered,<br/>or GSTIN missing)"]
         reg -- "yes" --> inv
         reg -- "no" --> bos
     end
@@ -78,9 +80,7 @@ flowchart TB
         direction TB
         off["3 · Offer (services/offers.py, pure)<br/>schedule, channel, minimum, loyalty visits, caps<br/>-> line discounts or a free Rs 0 line"]
         disc["4 · Manual discount (flat or %)<br/>+ loyalty points redeemed"]
-        gst["5 · GST on the discounted value<br/>prices incl. or excl. tax"]
         rnd["6 · Round off to the rupee"]
-        off --> disc --> gst --> rnd
     end
 
     snap[("Saved on order_items:<br/>unit_price, tax_rate, tax_components,<br/>hsn_sac, subtotal (snapshot)<br/>orders: subtotal, discount, tax,<br/>round_off, total, bill_type")]
@@ -131,4 +131,3 @@ sequenceDiagram
 ```
 
 ### Tests
-`backend/tests/integration/test_orders.py`, `test_sync.py`, `backend/tests/unit/test_pricing.py`, `frontend/src/lib/__tests__/gstin.test.ts`.

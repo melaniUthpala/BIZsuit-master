@@ -1,3 +1,12 @@
+> **Current build status — 2026-12-11**
+>
+> This note overrides older feature descriptions below where they conflict with the current build:
+> - Historical tax fields, migrations, tax models and previously issued invoice snapshots are retained for compatibility and historical records. Their presence does not mean tax is active for new bills.
+> - Card payment selection records a method/reference; it does not establish a live card-gateway integration.
+> - Menu Scan / photo OCR remains a separate workflow and was not removed by the tax/payment changes. End-to-end device testing is still required.
+> - Default timezone is `Asia/Colombo` (overridable through `TIMEZONE`).
+>
+
 # Product Overview: BIZsuit
 
 ## 1. Introduction
@@ -11,7 +20,6 @@ We are building BIZsuit to directly compete with and surpass existing solutions 
 BIZsuit will match Shopto's core capabilities from day one:
 
 **Restaurant-side:**
-*   POS billing with GST, handling dine-in, takeaway, and delivery orders.
 *   Auto-generation of Kitchen Order Tickets (KOT) and a comprehensive Kitchen Display System (KDS).
 *   QR-code digital menus for customer self-ordering.
 *   Table management, open orders, several bills per table, split and merge bills. *(Reservations: not built.)*
@@ -23,7 +31,6 @@ BIZsuit will match Shopto's core capabilities from day one:
 
 **Shared Modules:**
 *   **Inventory Management:** Real-time stock ledger, low-stock alerts, stock received (with cost), and wastage tracking.
-*   **Billing:** Comprehensive GST billing, invoicing, and automated tax reporting.
 *   **Analytics:** Detailed daily/weekly/monthly sales, best-sellers, staff/shift performance, and wastage reports.
 *   **Menu from a photo:** Menu/product listings from photographed menus (free, on-server OCR; images only, Latin script).
 *   **CRM & Loyalty:** Auto-saved customer records, order history, loyalty points, offers and customer emails.
@@ -54,8 +61,6 @@ BIZsuit prioritizes a clean, intuitive interface designed to reduce cognitive lo
 ### D. Advanced Layered Features
 We go beyond basic functionality to offer advanced, value-added tools:
 *   **Offers engine:** % / ₹ off, free items, item or category offers, loyalty rewards, happy hours, per-channel offers.
-*   **Per-channel menus:** different prices and items on Swiggy, Zomato, ONDC, the online store and QR.
-*   **GST done right:** dated tax classes, GST only with a valid GSTIN, Bill of Supply otherwise.
 *   *Not built yet:* predictive low-stock alerts, pricing suggestions, a combined multi-branch view.
 
 ## 4. Initial Target Market

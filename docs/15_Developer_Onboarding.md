@@ -27,7 +27,6 @@ The sign-in screen has a demo dropdown in development. Every demo account uses t
 |---|---|
 | `owner.dhaba@example.com` | Restaurant owner (tables, kitchen, QR ordering) |
 | `owner.store@example.com` | Retail shop owner (barcodes, stock) |
-| `owner.cloud@example.com` | Cloud kitchen owner (brands, Swiggy/Zomato prices); staff `cloud.manager@`, `cloud.kitchen@` |
 | `owner.expired@example.com` | Café whose subscription ended (locked, 402); staff `cashier.expired@` |
 | `manager1@`, `manager2@`, `cashier1@`, `cashier2@`, `waiter1@`, `waiter2@`, `kitchen1@`, `kitchen2@` | Restaurant staff for role testing |
 | `superadmin@`, `superadmin2@` | BIZsuit super admins (console at `/admin`) |

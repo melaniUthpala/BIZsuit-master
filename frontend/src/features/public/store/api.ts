@@ -17,7 +17,7 @@ export type StoreMenu = Omit<PublicMenu, 'ordering'> & {
   ordering: { store: boolean; qr: boolean; qr_payment?: QrPaymentOptions };
 };
 
-export type PaymentChoice = 'counter' | 'upi';
+export type PaymentChoice = 'counter';
 
 export interface PublicOrderItem {
   name: string;

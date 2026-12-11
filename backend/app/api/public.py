@@ -1,11 +1,6 @@
 """Customer-facing endpoints (no login): QR table menu, online store menu, and placing orders.
 
-Orders placed here arrive as status "placed" in the shop's Online Orders inbox (unless the channel auto-accepts).
-
-Table QR ordering: the customer scans the code on the table, orders, and pays at the counter or by UPI (as the owner allows,
-Settings → QR table ordering). Each customer (by phone number) gets their own bill on the table, so two parties at one
-table never end up on each other's bill; ordering again adds to their bill as a new kitchen ticket. UPI uses the shop's
-own UPI ID (no payment gateway): the customer taps "I've paid" and staff confirm it against their UPI app.
+QR table orders are paid at the counter. Automated payment-provider claims are disabled.
 """
 import uuid
 from typing import List, Literal
@@ -35,21 +30,11 @@ class PublicOrder(BaseModel):
     delivery_address: str | None = Field(None, max_length=500)
     notes: str | None = Field(None, max_length=300)
     items: List[OrderItemIn] = Field(min_length=1, max_length=50)
-    payment: Literal["counter", "upi"] = "counter"  # how the customer will pay (QR table orders)
+    payment: Literal["counter"] = "counter"  # QR table orders are paid at the counter
 
 def _payment_options(settings) -> dict:
-    mode = settings.qr_payment_mode or "both"
-    upi = bool(settings.upi_id) and mode in ("upi", "both")
-    return {"counter": mode in ("counter", "both") or not upi, "upi": upi, "upi_id": settings.upi_id if upi else None,
-            "payee_name": settings.business_name}
-
-def _upi_link(settings, amount: float, code: str) -> str | None:
-    """upi://pay deep link that opens the customer's UPI app with the amount filled in."""
-    from urllib.parse import quote
-    if not settings.upi_id:
-        return None
-    return (f"upi://pay?pa={quote(settings.upi_id)}&pn={quote(settings.business_name or 'Shop')}&am={amount:.2f}"
-            f"&cu=INR&tn={quote('Bill ' + code)}")
+    """Only counter payment is available for public QR orders in this build."""
+    return {"counter": True, "upi": False, "upi_id": None, "payee_name": settings.business_name}
 
 @router.get("/{tenant_id}/menu")
 async def public_menu(tenant_id: uuid.UUID, request: Request, channel: str = Query("ONLINE", pattern="^(ONLINE|QR)$"), db: AsyncSession = Depends(get_public_tenant_db)):
@@ -135,12 +120,12 @@ async def place_order(tenant_id: uuid.UUID, data: PublicOrder, request: Request,
     await db.commit()
     return _public_order(order, settings, data.payment, table if data.source == "QR" else None)
 
-PAY_NOTES = ("Will pay by UPI", "Will pay at the counter")
+PAY_NOTES = ("Will pay at the counter",)
 
 def _with_payment_note(notes: str | None, payment: str) -> str:
     """Keep exactly one up-to-date "how will they pay" line for staff."""
     lines = [line for line in (notes or "").split("\n") if line.strip() and line.strip() not in PAY_NOTES]
-    return "\n".join(lines + [PAY_NOTES[0] if payment == "upi" else PAY_NOTES[1]])
+    return "\n".join(lines + [PAY_NOTES[0]])
 
 async def _first_time(key: str) -> bool:
     from app.core.tenant import get_redis_client
@@ -155,7 +140,7 @@ def _public_order(order, settings, payment: str | None = None, table=None) -> di
     return {"id": str(order.id), "code": order.code, "status": order.status, "payment_status": order.payment_status,
             "total_amount": float(order.total_amount), "balance_due": due, "token_no": order.token_no, "bill_label": order.bill_label,
             "payment_claim": order.payment_claim, "payment_options": _payment_options(settings),
-            "upi_link": _upi_link(settings, due, order.code) if due > 0 and _payment_options(settings)["upi"] else None,
+            "upi_link": None,
             "items": [{"name": i.name, "variant_name": i.variant_name, "quantity": i.quantity, "price": float(i.unit_price),
                        "line_total": float(i.subtotal), "status": i.kitchen_status}
                       for i in order.items if i.kitchen_status not in ("void", "removed")],
@@ -167,24 +152,10 @@ class PaymentClaim(BaseModel):
     reference: str | None = Field(None, max_length=40)  # UPI transaction id, if the customer has it
 
 @router.post("/{tenant_id}/orders/{order_id}/payment-claim")
-async def claim_payment(tenant_id: uuid.UUID, order_id: uuid.UUID, data: PaymentClaim, request: Request,
-                        db: AsyncSession = Depends(get_public_tenant_db)):
-    """The customer says they paid by UPI; staff confirm it against their UPI app before the bill closes."""
-    await rate_limit(request, requests=10, window=300)
-    from datetime import datetime
-    settings = await get_settings(db, str(tenant_id))
-    if not _payment_options(settings)["upi"]:
-        raise HTTPException(status_code=400, detail="UPI payment isn't available here")
-    order = await order_service.load_order(db, str(tenant_id), order_id)
-    if order.status not in order_service.OPEN_STATUSES:
-        raise HTTPException(status_code=409, detail="This bill is already closed")
-    due = float(order.total_amount) - sum(float(p.amount) for p in order.payments)
-    if due <= 0:
-        raise HTTPException(status_code=409, detail="Nothing left to pay")
-    order.payment_claim = {"method": "UPI", "amount": round(due, 2), "reference": (data.reference or "").strip() or None,
-                           "at": datetime.utcnow().isoformat() + "Z"}
-    await db.commit()
-    return _public_order(await order_service.load_order(db, str(tenant_id), order_id), settings)
+async def claim_payment_disabled(tenant_id: uuid.UUID, order_id: uuid.UUID, request: Request,
+                                 db: AsyncSession = Depends(get_public_tenant_db)):
+    """Legacy endpoint retained for compatibility; online payment claims are disabled."""
+    raise HTTPException(status_code=410, detail="Online payment claims are disabled. Please pay at the counter.")
 
 @router.get("/{tenant_id}/orders/{order_id}")
 async def order_status(tenant_id: uuid.UUID, order_id: uuid.UUID, request: Request, db: AsyncSession = Depends(get_public_tenant_db)):

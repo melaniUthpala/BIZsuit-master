@@ -1,3 +1,12 @@
+> **Current build status — 2026-12-11**
+>
+> This note overrides older feature descriptions below where they conflict with the current build:
+> - Historical tax fields, migrations, tax models and previously issued invoice snapshots are retained for compatibility and historical records. Their presence does not mean tax is active for new bills.
+> - Card payment selection records a method/reference; it does not establish a live card-gateway integration.
+> - Menu Scan / photo OCR remains a separate workflow and was not removed by the tax/payment changes. End-to-end device testing is still required.
+> - Default timezone is `Asia/Colombo` (overridable through `TIMEZONE`).
+>
+
 # Environments & Configuration
 
 ## 1. Environments
@@ -23,7 +32,7 @@ Code checks `ENVIRONMENT` only where behaviour must differ: production refuses i
 | `ACME_EMAIL` | Let's Encrypt contact |
 | `JWT_SECRET` | ≥32 random characters (required) |
 | `POSTGRES_PASSWORD`, `POSTGRES_USER`, `POSTGRES_DB` | Database credentials |
-| `CORS_ORIGINS`, `TIMEZONE` (`Asia/Kolkata`), `WEB_CONCURRENCY` (2) | API behaviour |
+| `CORS_ORIGINS`, `TIMEZONE` (`Asia/Colombo`), `WEB_CONCURRENCY` (2) | API behaviour |
 | `APK_API_URL`, `APP_VERSION_CODE` | Default server URL and version code baked into Android builds |
 
 ### Backend settings (`backend/app/core/config.py`)
@@ -34,7 +43,6 @@ Code checks `ENVIRONMENT` only where behaviour must differ: production refuses i
 - Production: the prod compose sets database, Redis, JWT, CORS, timezone, workers, `SMTP_*` and `PUBLIC_APP_URL` (default `https://$DOMAIN`) from `.env`. Without `SMTP_HOST`, emails are logged as `skipped`.
 - There is no MinIO or object-storage configuration: nothing is stored as files.
 
-Secrets live only in `.env` files (git-ignored). Platform settings that change at runtime (demo length, grace days, UPI/bank details for renewals) are stored in the `platform_settings` table and edited in the super admin console.
 
 ## 3. Migrations across environments
 

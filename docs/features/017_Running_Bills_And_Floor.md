@@ -1,3 +1,12 @@
+> **Current build status — 2026-12-11**
+>
+> This note overrides older feature descriptions below where they conflict with the current build:
+> - Historical tax fields, migrations, tax models and previously issued invoice snapshots are retained for compatibility and historical records. Their presence does not mean tax is active for new bills.
+> - Card payment selection records a method/reference; it does not establish a live card-gateway integration.
+> - Menu Scan / photo OCR remains a separate workflow and was not removed by the tax/payment changes. End-to-end device testing is still required.
+> - Default timezone is `Asia/Colombo` (overridable through `TIMEZONE`).
+>
+
 # 017 · Running Bills on the Floor
 
 Restaurants change orders all the time. This module covers what happens between "order taken" and "bill paid", from a one-person café to a large restaurant.
@@ -84,7 +93,6 @@ stateDiagram-v2
     placed --> cancelled : staff reject
     placed --> completed : paid in full (accepted on payment)
 
-    open --> open : add items (new KOT), void, comp,<br/>move items, transfer table, payment claim
     open --> completed : paid in full (invoice no., stock,<br/>loyalty, offer redemption, emails)
     open --> cancelled : cancel with reason
     open --> merged : merged into another bill
@@ -116,8 +124,6 @@ stateDiagram-v2
 ## Rules that protect the money
 
 - Items can't be moved, cancelled or comped after a payment has been taken on that bill. Use cancel or refund for the whole bill.
-- Every change re-prices the affected bills with the same engine: GST snapshot, offers re-checked, manual discount kept.
-- Reports, stock and GST summaries ignore cancelled lines.
 - Every cancel, comp, split and merge goes to the activity log with who did it and why.
 
 ## API
@@ -128,7 +134,6 @@ stateDiagram-v2
 - `POST /orders/{id}/items/move`: split a bill.
 - `POST /orders/{id}/merge`: merge bills.
 - `PUT /orders/{id}/details`: change the bill label or guest count.
-- `POST /orders` with `new_bill: true` opens a second bill on an occupied table.
 - `GET /tables` returns `open_bills` per table, with kitchen progress counts.
 
 The logic lives in `backend/app/services/floor_service.py`, with tests in `backend/tests/integration/test_floor.py`.

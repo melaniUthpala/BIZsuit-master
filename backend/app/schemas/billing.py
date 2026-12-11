@@ -4,7 +4,7 @@ from uuid import UUID
 from pydantic import BaseModel, Field, field_validator, model_validator
 
 OrderType = Literal["DINE_IN", "TAKEAWAY", "DELIVERY", "RETAIL_WALKIN"]
-PaymentMethod = Literal["CASH", "CARD", "UPI", "WALLET", "AGGREGATOR", "CREDIT", "OTHER"]
+PaymentMethod = Literal["CASH", "CARD", "WALLET", "AGGREGATOR", "CREDIT", "OTHER"]
 PHONE_PATTERN = r"^\+?[0-9 ]{6,16}$"
 
 class OrderItemIn(BaseModel):

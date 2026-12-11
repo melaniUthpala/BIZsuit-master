@@ -3,10 +3,8 @@ import { Platform, Pressable, StyleSheet, TextInput, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import type { BusinessSettings, PaymentInput, PaymentMethod } from '@/api/types';
 import { Button, Input, Sheet, Text, useHotkeys } from '@/components/ui';
-import { QrCode } from '@/components/QrCode';
 import { useLayout, useTheme } from '@/theme/ThemeProvider';
 import { money, PAYMENT_LABEL, round2 } from '@/lib/format';
-import { buildUpiUrl } from '@/lib/print/receipt';
 import { cashNotes, defaultPaymentMethod, methodToRemember } from './posLayout';
 import { usePosPrefs } from './posPrefs';
 
@@ -22,7 +20,6 @@ export interface LoyaltyOption {
 
 const METHODS: { method: PaymentMethod; label: string; icon: IconName }[] = [
   { method: 'CASH', label: 'Cash', icon: 'cash-outline' },
-  { method: 'UPI', label: 'UPI', icon: 'qr-code-outline' },
   { method: 'CARD', label: 'Card', icon: 'card-outline' },
   { method: 'OTHER', label: 'Other', icon: 'wallet-outline' },
   { method: 'CREDIT', label: 'Udhaar', icon: 'book-outline' },
@@ -121,7 +118,6 @@ export function PaymentSheet({ visible, onClose, due: liveDue, currency, setting
     : covers ? (change > 0 ? `Complete · change ${money(change, currency)}` : `Complete · ${money(amount, currency)} ${PAYMENT_LABEL[method] ?? method}`)
     : `Add ${money(amount, currency)} ${PAYMENT_LABEL[method] ?? method} · ${money(round2(remaining - amount), currency)} left`;
 
-  const upiId = settings?.upi_id?.trim();
 
   // F8 / Ctrl+Enter complete the payment from anywhere in the sheet (Enter works in the amount box)
   useHotkeys({ 'F8|Ctrl+Enter': () => primary() }, [], { enabled: visible });
@@ -213,20 +209,6 @@ export function PaymentSheet({ visible, onClose, due: liveDue, currency, setting
         </View>
       ) : (
         <View style={{ gap: 10 }}>
-          {method === 'UPI' ? (
-            upiId ? (
-              <View style={[styles.qrBox, { borderColor: colors.border, borderRadius: radius.lg }]}>
-                <QrCode value={buildUpiUrl(upiId, settings?.business_name ?? 'Shop', amount > 0 ? amount : remaining)} size={isPhone ? 170 : 200} />
-                <Text variant="smallStrong">Scan with any UPI app to pay {money(amount > 0 ? amount : remaining, currency)}</Text>
-                <Text variant="small" tone="muted">{upiId}</Text>
-              </View>
-            ) : (
-              <View style={[styles.hint, { backgroundColor: colors.infoSoft, borderRadius: radius.md }]}>
-                <Ionicons name="information-circle" size={18} color={colors.info} />
-                <Text variant="small" tone="info" style={{ flex: 1 }}>Add your UPI ID in Settings → Business to show a payment QR here with the exact amount.</Text>
-              </View>
-            )
-          ) : null}
           {method === 'CREDIT' && !hasCustomer ? (
             <View style={[styles.hint, { backgroundColor: colors.warningSoft, borderRadius: radius.md }]}>
               <Ionicons name="person-add-outline" size={18} color={colors.warning} />
@@ -239,7 +221,7 @@ export function PaymentSheet({ visible, onClose, due: liveDue, currency, setting
               error={overpay ? `Max ${money(remaining, currency)} — only cash can be more than the bill` : null} />
             {method !== 'CREDIT' ? (
               <Input label={method === 'AGGREGATOR' ? 'Order / txn ID' : 'Reference (optional)'} value={reference} onChangeText={setReference}
-                placeholder={method === 'CARD' ? 'Last 4 digits' : method === 'UPI' ? 'UTR' : ''} containerStyle={{ flex: 1 }} maxLength={100} onSubmitEditing={primary} />
+                placeholder={method === 'CARD' ? 'Last 4 digits' : ''} containerStyle={{ flex: 1 }} maxLength={100} onSubmitEditing={primary} />
             ) : null}
           </View>
         </View>

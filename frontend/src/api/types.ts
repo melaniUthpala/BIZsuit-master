@@ -3,7 +3,7 @@
 export type Role = 'owner' | 'manager' | 'cashier' | 'waiter' | 'kitchen';
 export type OrderType = 'DINE_IN' | 'TAKEAWAY' | 'DELIVERY' | 'RETAIL_WALKIN';
 export type OrderStatus = 'placed' | 'open' | 'completed' | 'cancelled' | 'merged';
-export type PaymentMethod = 'CASH' | 'CARD' | 'UPI' | 'WALLET' | 'AGGREGATOR' | 'CREDIT' | 'OTHER';
+export type PaymentMethod = 'CASH' | 'CARD' | 'WALLET' | 'AGGREGATOR' | 'CREDIT' | 'OTHER';
 export type ChannelCode = 'POS' | 'QR' | 'ONLINE' | 'SWIGGY' | 'ZOMATO' | 'ONDC' | 'MAGICPIN' | 'OTHER';
 export type BusinessType = 'restaurant' | 'retail' | 'cloud_kitchen' | 'cafe';
 

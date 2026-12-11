@@ -1,8 +1,16 @@
+> **Current build status — 2026-12-11**
+>
+> This note overrides older feature descriptions below where they conflict with the current build:
+> - Historical tax fields, migrations, tax models and previously issued invoice snapshots are retained for compatibility and historical records. Their presence does not mean tax is active for new bills.
+> - Card payment selection records a method/reference; it does not establish a live card-gateway integration.
+> - Menu Scan / photo OCR remains a separate workflow and was not removed by the tax/payment changes. End-to-end device testing is still required.
+> - Default timezone is `Asia/Colombo` (overridable through `TIMEZONE`).
+>
+
 # 013 · Staff, Roles & Access Control
 
 BIZsuit has to fit a one-person kirana and a 5-star restaurant with 40 staff. Access is decided by two independent things:
 
-1. **What the business has.** The **plan's modules**, minus modules the **owner hid** because they don't use them. For example, a dhaba can hide Swiggy/Zomato and Staff accounts.
 2. **What this person may do.** The **permissions** of their role.
 
 A person can use a screen only when both allow it. The server enforces this on every request; the app hides what isn't allowed.

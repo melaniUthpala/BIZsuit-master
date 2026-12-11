@@ -1,3 +1,12 @@
+> **Current build status — 2026-12-11**
+>
+> This note overrides older feature descriptions below where they conflict with the current build:
+> - Historical tax fields, migrations, tax models and previously issued invoice snapshots are retained for compatibility and historical records. Their presence does not mean tax is active for new bills.
+> - Card payment selection records a method/reference; it does not establish a live card-gateway integration.
+> - Menu Scan / photo OCR remains a separate workflow and was not removed by the tax/payment changes. End-to-end device testing is still required.
+> - Default timezone is `Asia/Colombo` (overridable through `TIMEZONE`).
+>
+
 # 19 · Database Migrations & Seeders
 
 All schema changes and seed data go through `backend/manage.py`, a Laravel-artisan-style CLI over Alembic. Run it inside the backend container. The dev container runs `migrate` on start and `watch` in the background, so new migration files apply as soon as they're saved.
@@ -19,7 +28,7 @@ docker compose exec backend python manage.py <command>
 | `fresh [--seed]` | Dev: drop every table, migrate from scratch, optionally seed |
 | `seed [names…] [--list]` | Run all or selected seeders |
 | `watch` | Dev: apply new or changed migration files automatically |
-| `subscriptions:check` | Run the daily 01:00 IST subscription check now (idempotent) |
+| `subscriptions:check` | Run the daily 01:00 local time subscription check now (idempotent) |
 | `create:superadmin EMAIL [--name] [--role] [--password]` | Create or promote a platform admin (works in production) |
 
 <!-- diagram: 19_migrations_cli -->
@@ -61,7 +70,7 @@ flowchart TB
     subgraph Ops["Running services"]
         direction TB
         watch["watch<br/>dev container auto-applies new migration files"]
-        subs["subscriptions:check<br/>run the daily 01:00 IST check now"]
+        subs["subscriptions:check<br/>run the daily 01:00 local time check now"]
         auto["Prod backend runs migrate on start"]
     end
 
@@ -88,7 +97,6 @@ flowchart TB
   - Models marked with `TENANT_RLS` / `child_rls(...)` get these added to their generated migration automatically.
 - `backend/app/db/seeders/`:
   - one idempotent seeder class per file, registered in `SEEDERS`;
-  - `platform_defaults` (plans and the GST library; production-safe);
   - `demo_platform_admins`, `demo_restaurant`, `demo_staff`, `demo_retail`, `demo_cloud_kitchen`, `demo_subscriptions` (dev only; demo logins in [15](./15_Developer_Onboarding.md)).
 
 ## Workflow for a schema change

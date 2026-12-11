@@ -1,3 +1,12 @@
+> **Current build status — 2026-12-11**
+>
+> This note overrides older feature descriptions below where they conflict with the current build:
+> - Historical tax fields, migrations, tax models and previously issued invoice snapshots are retained for compatibility and historical records. Their presence does not mean tax is active for new bills.
+> - Card payment selection records a method/reference; it does not establish a live card-gateway integration.
+> - Menu Scan / photo OCR remains a separate workflow and was not removed by the tax/payment changes. End-to-end device testing is still required.
+> - Default timezone is `Asia/Colombo` (overridable through `TIMEZONE`).
+>
+
 # Analytics & Reporting
 
 ## 1. Overview
@@ -15,7 +24,6 @@ The Analytics module transforms raw transaction data into actionable business in
 1. Open **Reports**.
 2. The default view shows "Today's Performance".
 3. You will see summary cards for **Gross Revenue**, **Total Orders**, and **Active Tables** (if applicable).
-4. A pie chart breaks down revenue by payment method (Cash vs Card vs UPI).
 
 ### B. Analyzing Product Performance
 1. Scroll down on the Reports screen to the **Top Items** section.
@@ -24,7 +32,6 @@ The Analytics module transforms raw transaction data into actionable business in
 
 ### C. Deep Dive Reports (not built yet)
 1. Tap the **Generate Report** button (often found in the top right).
-2. Select the report type: *Sales Summary*, *Tax/GST Ledger*, or *Staff Performance*.
 3. Choose a custom date range.
 4. The system will compile the data and offer a download link or an option to email the report directly to an accountant.
 

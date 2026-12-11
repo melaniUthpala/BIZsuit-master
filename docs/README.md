@@ -1,8 +1,24 @@
+## Current build implementation status (2026-12-11)
+
+- New POS bills are tax-free; historical tax snapshots and schema are retained.
+- Public QR orders are counter-payment only.
+- The default timezone is `Asia/Colombo`.
+- Menu Scan/photo OCR source remains present; device-level end-to-end verification is pending.
+- See [Tax and payment feature status](./TAX_AND_PAYMENT_FEATURES_DISABLED.md) for compatibility notes and release checks.
+
+> **Current build status — 2026-12-11**
+>
+> This note overrides older feature descriptions below where they conflict with the current build:
+> - Historical tax fields, migrations, tax models and previously issued invoice snapshots are retained for compatibility and historical records. Their presence does not mean tax is active for new bills.
+> - Card payment selection records a method/reference; it does not establish a live card-gateway integration.
+> - Menu Scan / photo OCR remains a separate workflow and was not removed by the tax/payment changes. End-to-end device testing is still required.
+> - Default timezone is `Asia/Colombo` (overridable through `TIMEZONE`).
+>
+
 # BIZsuit documentation
 
 ## What BIZsuit is
 
-BIZsuit is a multi-tenant SaaS **point of sale** for Indian restaurants, cafés, cloud kitchens and retail shops: GST billing (only with a valid GSTIN), tables and running bills, a kitchen display, barcodes and stock, customers and loyalty, offers, QR table ordering with UPI, Swiggy/Zomato orders, reports, and an owner's watch over every cancellation and discount. Shopkeepers use **one Expo app** on a laptop browser (PWA), Android and iOS; billing keeps working offline. The server is FastAPI + PostgreSQL (Row-Level Security) + Redis behind Caddy, and everything runs in Docker Compose using only free, open-source software. These docs describe **v2.0.0** as built (October 2026); anything planned but not built is marked as such.
 
 ## Who should read what
 
@@ -71,15 +87,10 @@ When behaviour changes, the spec and its diagram change in the same commit.
 | [008_CRM_And_Loyalty.md](./features/008_CRM_And_Loyalty.md) | Customers by phone, history, loyalty points |
 | [009_Analytics_Dashboard.md](./features/009_Analytics_Dashboard.md) | Reports: sales, items, channels, staff, wastage |
 | [010_AI_Menu_Generator.md](./features/010_AI_Menu_Generator.md) | Menu from a photo with free on-server OCR |
-| [011_Online_Store.md](./features/011_Online_Store.md) | Own online store and QR table ordering with UPI claims |
-| [012_Aggregators_And_Cloud_Kitchens.md](./features/012_Aggregators_And_Cloud_Kitchens.md) | Swiggy/Zomato/ONDC/magicpin orders, webhook, per-channel menus, brands |
 | [013_Staff_Roles_And_Access.md](./features/013_Staff_Roles_And_Access.md) | Roles, permissions, plan modules, waiter tracking, activity log |
 | [014_Offers_Loyalty_Rewards_And_Email.md](./features/014_Offers_Loyalty_Rewards_And_Email.md) | Offer engine, loyalty rewards, customer email templates and delivery |
-| [015_GST_And_Tax_Management.md](./features/015_GST_And_Tax_Management.md) | Tax classes, CGST/SGST/IGST, dated rate changes, GST library |
-| [016_Super_Admin_Console.md](./features/016_Super_Admin_Console.md) | BIZsuit's console: businesses, plans, payments, GST library, records |
 | [017_Running_Bills_And_Floor.md](./features/017_Running_Bills_And_Floor.md) | Re-orders, cancels, on the house, split/merge/transfer bills |
 | [018_Subscriptions_Demo_And_Sessions.md](./features/018_Subscriptions_Demo_And_Sessions.md) | Demo, paid and development access, lock and renewal, daily check, devices |
-| [019_Owner_Watch_No_Deletes_And_Menu_History.md](./features/019_Owner_Watch_No_Deletes_And_Menu_History.md) | Owner's watch, nothing deleted, BIZsuit-only corrections, menu versions, GSTIN rule |
 | [Printing.md](./features/Printing.md) | Bluetooth / BLE / Web Bluetooth / print-dialog printing on every platform |
 
 ## Diagrams
@@ -115,8 +126,6 @@ flowchart LR
 
     subgraph Outside["Outside services"]
         smtp["SMTP provider<br/>(Mailpit in dev)"]
-        upi["Customer's UPI app<br/>(deep link, no gateway)"]
-        agg["Swiggy / Zomato / ONDC<br/>or a bridge (HMAC webhook)"]
     end
 
     owner --> pos
@@ -129,7 +138,6 @@ flowchart LR
     pos & kds & console & store -- "HTTPS JSON" --> api
     api --> data
     api -- "queued emails" --> smtp
-    store -. "upi://pay link" .-> upi
     agg -- "signed order webhook" --> api
 ```
 
@@ -158,7 +166,6 @@ flowchart TB
             direction LR
             rbiz["Business: auth, catalog, orders, tables,<br/>kitchen, inventory, crm, reports, admin,<br/>access, offers, email, taxes, sync, ai"]
             rown["Owner and platform:<br/>subscription, owner, platform"]
-            rpub["Public: public (menu, QR orders,<br/>payment claim), integrations (webhook)"]
         end
         subgraph Services["Services - business rules"]
             direction LR
@@ -171,7 +178,7 @@ flowchart TB
         subgraph Tasks["In-process background tasks (API lifespan)"]
             direction LR
             ew["Email worker<br/>every 5 s, SKIP LOCKED"]
-            sch["Subscription scheduler<br/>01:00 IST + catch-up"]
+            sch["Subscription scheduler<br/>01:00 local time + catch-up"]
         end
         mw --> Routers --> Services
     end

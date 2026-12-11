@@ -1,3 +1,12 @@
+> **Current build status — 2026-12-11**
+>
+> This note overrides older feature descriptions below where they conflict with the current build:
+> - Historical tax fields, migrations, tax models and previously issued invoice snapshots are retained for compatibility and historical records. Their presence does not mean tax is active for new bills.
+> - Card payment selection records a method/reference; it does not establish a live card-gateway integration.
+> - Menu Scan / photo OCR remains a separate workflow and was not removed by the tax/payment changes. End-to-end device testing is still required.
+> - Default timezone is `Asia/Colombo` (overridable through `TIMEZONE`).
+>
+
 # System Architecture
 
 How BIZsuit is built today (v2.0.0). Every diagram here is generated from a file in [`diagrams/`](./diagrams/README.md); when the code changes, change the `.mmd` file and re-run the embed step described there.
@@ -12,7 +21,6 @@ BIZsuit is one Docker Compose stack:
 | Edge | **Caddy 2** (production) | Automatic HTTPS (Let's Encrypt), serves the static web build, proxies `/api` to the backend. In development the Expo dev server (:8081) and the API (:8000) are reached directly. |
 | Application | **FastAPI** on uvicorn (`WEB_CONCURRENCY` workers, default 2) | Thin routers under `/api/v1`, business rules in `app/services`. Two **in-process background tasks** start in the API lifespan: the email worker and the daily subscription scheduler. |
 | Data | **PostgreSQL 15** with Row-Level Security, **Redis 7** | One shared database; dedicated per-tenant databases are supported in routing only. Redis holds caches, rate limits, revoked sessions and job locks. |
-| Outside | Any **SMTP** server (Mailpit in dev), the customer's **UPI app** (deep link), aggregator **webhooks** | No paid APIs: OCR is RapidOCR on the server, there is no payment gateway. |
 
 **Not built** (described in older drafts, removed here): Traefik, Cloudflare WAF, Celery/ARQ worker containers, MinIO/object storage, PgBouncer, a separate React "owner dashboard", SQLite or WatermelonDB on devices, a LAN-only kitchen display protocol, WebSockets. Kitchen and online-order screens poll every 5 s.
 
@@ -45,8 +53,6 @@ flowchart LR
 
     subgraph Outside["Outside services"]
         smtp["SMTP provider<br/>(Mailpit in dev)"]
-        upi["Customer's UPI app<br/>(deep link, no gateway)"]
-        agg["Swiggy / Zomato / ONDC<br/>or a bridge (HMAC webhook)"]
     end
 
     owner --> pos
@@ -59,7 +65,6 @@ flowchart LR
     pos & kds & console & store -- "HTTPS JSON" --> api
     api --> data
     api -- "queued emails" --> smtp
-    store -. "upi://pay link" .-> upi
     agg -- "signed order webhook" --> api
 ```
 
@@ -88,7 +93,6 @@ flowchart TB
             direction LR
             rbiz["Business: auth, catalog, orders, tables,<br/>kitchen, inventory, crm, reports, admin,<br/>access, offers, email, taxes, sync, ai"]
             rown["Owner and platform:<br/>subscription, owner, platform"]
-            rpub["Public: public (menu, QR orders,<br/>payment claim), integrations (webhook)"]
         end
         subgraph Services["Services - business rules"]
             direction LR
@@ -101,7 +105,7 @@ flowchart TB
         subgraph Tasks["In-process background tasks (API lifespan)"]
             direction LR
             ew["Email worker<br/>every 5 s, SKIP LOCKED"]
-            sch["Subscription scheduler<br/>01:00 IST + catch-up"]
+            sch["Subscription scheduler<br/>01:00 local time + catch-up"]
         end
         mw --> Routers --> Services
     end
@@ -128,7 +132,6 @@ flowchart TB
 
 - **Business:** `auth`, `catalog`, `orders`, `tables`, `kitchen`, `inventory`, `crm`, `reports`, `admin` (settings, modules, channels, brands, staff), `access` (`/access/me`, roles, audit), `offers`, `email`, `taxes`, `sync`, `ai` (menu photo OCR).
 - **Owner and platform:** `subscription` (owner renewal; works while locked), `owner` (owner-only watch list and requests to BIZsuit), `platform` (super admin console).
-- **Public and integrations:** `public` (menu, QR/online orders, UPI payment claim), `integrations` (HMAC-signed aggregator webhook).
 
 See [05_API_Design.md](./05_API_Design.md) for the endpoint map.
 
@@ -137,7 +140,6 @@ See [05_API_Design.md](./05_API_Design.md) for the endpoint map.
 | Area | Services |
 |---|---|
 | Access and auth | `access` (permissions × plan modules, `require()`), `auth_service`, `sessions` (devices, revocation) |
-| Selling | `order_service` (lifecycle), `floor_service` (item kitchen status, cancel/comp, split/merge, several bills per table), `pricing` (GST engine), `offers` (pure offer engine) |
 | Tax and menu | `tax` (`TaxResolver`, dated rates), `channel_menu` (per-channel price and availability), `menu_history` (append-only product versions) |
 | Platform | `subscription` (demo/paid/complimentary/development, lock, offers, daily check), `records_admin` (super admin archive and hard delete) |
 | Other | `email/` (templates, queue, SMTP worker), `audit`, `counters`, `settings_service`, `menu_ocr` (RapidOCR) |
@@ -147,7 +149,7 @@ See [05_API_Design.md](./05_API_Design.md) for the endpoint map.
 There is no queue broker. Both tasks are `asyncio` tasks created in `app/main.py`'s lifespan, so they run inside every uvicorn worker:
 
 - **Email worker** (`EMAIL_WORKER_ENABLED`): every 5 s reads up to 20 `email_logs` rows with status `queued` using `FOR UPDATE SKIP LOCKED`, so several workers never send the same email. See [014](./features/014_Offers_Loyalty_Rewards_And_Email.md).
-- **Subscription scheduler** (`JOB_SCHEDULER_ENABLED`): 01:00 IST daily, with a Redis lock so only one worker runs the check, plus a catch-up on start. See [018](./features/018_Subscriptions_Demo_And_Sessions.md).
+- **Subscription scheduler** (`JOB_SCHEDULER_ENABLED`): 01:00 local time daily, with a Redis lock so only one worker runs the check, plus a catch-up on start. See [018](./features/018_Subscriptions_Demo_And_Sessions.md).
 - **Menu OCR** runs in a thread pool inside the request (≈1 s per photo); photos are not stored.
 
 ## 4. Request handling and tenant isolation

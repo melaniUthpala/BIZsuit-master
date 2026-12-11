@@ -51,7 +51,7 @@ services:
       JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET in .env (openssl rand -hex 32)}
       CORS_ORIGINS: ${CORS_ORIGINS:-*}
       TRUST_PROXY: "true"
-      TIMEZONE: ${TIMEZONE:-Asia/Kolkata}
+      TIMEZONE: ${TIMEZONE:-Asia/Colombo}
       APP_VERSION: ${APP_VERSION:-2.0.0}
       WEB_CONCURRENCY: ${WEB_CONCURRENCY:-2}
       # Customer email (any SMTP account). Without SMTP_HOST emails are logged as "skipped".

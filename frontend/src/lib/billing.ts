@@ -78,7 +78,7 @@ export interface PricePreview {
 }
 
 /**
- * Same maths as the server (GST per line, inclusive/exclusive, proportional discount, round to rupee),
+ * Same maths as the server (tax disabled, proportional discount, round to rupee),
  * so the cashier sees the right total instantly — and offline bills match what the server later records.
  *
  * `lineDiscounts` (row index -> pre-tax amount) are offer discounts aimed at specific lines; the bill
@@ -86,12 +86,13 @@ export interface PricePreview {
  */
 export function previewTotals(lines: { unitPrice: number; quantity: number; taxRate: number }[], settings: Pick<BusinessSettings, 'prices_include_tax'> | null,
   discount: { type: 'flat' | 'percent'; value: number } | null = null, lineDiscounts: (number | undefined)[] | null = null): PricePreview {
-  const inclusive = !!settings?.prices_include_tax;
+  // Tax collection is disabled for new BIZSUIT bills. Keep the settings argument
+  // for API compatibility, but never deduct or add a tax amount in the cart preview.
   const rows = lines.map((l, i) => {
     const gross = round2(l.unitPrice * l.quantity);
-    const taxable = inclusive ? round2(gross / (1 + l.taxRate / 100)) : gross;
+    const taxable = gross;
     const targeted = Math.min(taxable, round2(Math.max(0, lineDiscounts?.[i] ?? 0)));
-    return { gross, taxable, rate: l.taxRate, discount: targeted, tax: 0 };
+    return { gross, taxable, rate: 0, discount: targeted, tax: 0 };
   });
   const subtotal = round2(rows.reduce((s, r) => s + r.taxable, 0));
   const targeted = round2(rows.reduce((s, r) => s + r.discount, 0));
@@ -110,22 +111,8 @@ export function previewTotals(lines: { unitPrice: number; quantity: number; taxR
   const totalDiscount = round2(targeted + disc);
   let tax = round2(rows.reduce((s, r) => s + r.tax, 0));
   let raw = round2(subtotal - totalDiscount + tax);
-  if (inclusive && totalDiscount === 0) {
-    raw = round2(rows.reduce((s, r) => s + r.gross, 0));
-    tax = round2(raw - subtotal);
-  }
   const total = Math.round(raw + 1e-9);
-  const byRate = new Map<number, { taxable: number; tax: number }>();
-  rows.forEach((r) => {
-    const b = byRate.get(r.rate) ?? { taxable: 0, tax: 0 };
-    b.taxable += r.taxable - r.discount;
-    b.tax += r.tax;
-    byRate.set(r.rate, b);
-  });
-  const taxBreakup = Array.from(byRate.entries()).sort(([a], [b]) => a - b).map(([rate, b]) => {
-    const cgst = round2(b.tax / 2);
-    return { rate, taxable: round2(b.taxable), cgst, sgst: round2(b.tax - cgst) };
-  });
+  const taxBreakup: PricePreview['taxBreakup'] = [];
   return { subtotal, discount: totalDiscount, offerDiscount: targeted, tax, roundOff: round2(total - raw), total, taxBreakup };
 }
 
@@ -135,11 +122,7 @@ export function previewTotals(lines: { unitPrice: number; quantity: number; taxR
  */
 export function spreadOfferDiscount(rows: { unitPrice: number; quantity: number; taxRate: number }[], settings: Pick<BusinessSettings, 'prices_include_tax'> | null,
   discount: number, eligible: (index: number) => boolean = () => true): number[] {
-  const inclusive = !!settings?.prices_include_tax;
-  const taxable = rows.map((l) => {
-    const gross = round2(l.unitPrice * l.quantity);
-    return inclusive ? round2(gross / (1 + l.taxRate / 100)) : gross;
-  });
+  const taxable = rows.map((l) => round2(l.unitPrice * l.quantity));
   const idx = rows.map((_, i) => i).filter((i) => eligible(i));
   const out = rows.map(() => 0);
   const base = round2(idx.reduce((s, i) => s + taxable[i]!, 0));
@@ -163,9 +146,7 @@ export function isFreeItem(item: Pick<OrderItem, 'unit_price' | 'notes'> & { is_
 }
 
 /**
- * GST rate the server will charge for this product now: its tax class, else the legacy per-product rate,
- * else the business default (0 for composition / unregistered businesses). Pass `tax` from `useData` in
- * React code so previews re-render when the tax snapshot changes; it defaults to the cached snapshot.
+ * Legacy tax-rate lookup retained for compatibility with existing product data.
  */
 export function taxRateFor(product: Product, settings: BusinessSettings | null, tax: TaxSnapshot | null | undefined = useData.getState().tax): number {
   return resolveTaxRate(product, tax, settings);
@@ -177,7 +158,7 @@ export function receiptFromOrder(order: Order, settings: BusinessSettings | null
     business: {
       name: settings?.business_name ?? session?.businessName ?? 'BIZsuit',
       address: settings?.address, phone: settings?.phone, gstin: settings?.gstin, fssai: settings?.fssai,
-      footer: settings?.receipt_footer, currencySymbol: settings?.currency_symbol ?? 'Rs.', upiId: settings?.upi_id,
+      footer: settings?.receipt_footer, currencySymbol: settings?.currency_symbol ?? 'Rs.',
     },
     billNo: order.invoice_no ?? order.code,
     code: order.code,

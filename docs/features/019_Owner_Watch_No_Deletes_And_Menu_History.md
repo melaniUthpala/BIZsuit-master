@@ -1,3 +1,12 @@
+> **Current build status — 2026-12-11**
+>
+> This note overrides older feature descriptions below where they conflict with the current build:
+> - Historical tax fields, migrations, tax models and previously issued invoice snapshots are retained for compatibility and historical records. Their presence does not mean tax is active for new bills.
+> - Card payment selection records a method/reference; it does not establish a live card-gateway integration.
+> - Menu Scan / photo OCR remains a separate workflow and was not removed by the tax/payment changes. End-to-end device testing is still required.
+> - Default timezone is `Asia/Colombo` (overridable through `TIMEZONE`).
+>
+
 # 019 · Owner's Watch, Nothing-Gets-Deleted, Menu History
 
 ## Why
@@ -27,8 +36,6 @@ Managers who can read the activity log never see these entries. They stay on the
 
 - An owner who needs a record gone, such as test bills made while training staff, uses **Owner's watch → Ask BIZsuit**. They choose the bills and say why.
 - BIZsuit's super admin handles it in the console (Owner requests, or Business → Records), and the owner sees the response.
-  - **Archive (preferred):** the bill stays in the database but leaves lists and reports. GST invoice numbers stay continuous, and it can be undone.
-  - **Delete permanently:** this needs a typed confirmation. It first reverses the bill's effect on stock, loyalty points and offer usage, as a cancellation does. Then it removes the bill and its lines, payments and tickets. A full snapshot of what was deleted, and by whom, stays in the platform audit log. Deleting issued tax invoices leaves gaps in the GST invoice series; the console warns about this.
 
 <!-- diagram: 12_records_and_watch drawio=BIZsuit_Records_And_Audit -->
 ```mermaid
@@ -64,7 +71,6 @@ flowchart LR
         direction TB
         review{"Owner requests or<br/>Business -> Records"}
         arch["Archive (preferred)<br/>archived_at set, hidden from lists + reports,<br/>invoice series stays continuous, undoable"]
-        del["Delete permanently (typed confirmation)<br/>1 reverse like a cancel: stock, loyalty, offer usage<br/>2 snapshot to platform_audit_logs<br/>3 remove bill, lines, payments, KOTs<br/>warns about GST invoice gaps"]
         review --> arch
         review --> del
     end
@@ -115,23 +121,16 @@ flowchart LR
 *Diagram source: [`13_menu_versioning.mmd`](../diagrams/mermaid/13_menu_versioning.mmd) · [SVG](../diagrams/rendered/13_menu_versioning.svg) · draw.io: [`BIZsuit_Records_And_Audit.drawio`](../diagrams/BIZsuit_Records_And_Audit.drawio)*
 <!-- /diagram -->
 
-## GST only with a valid GSTIN
 
-GST is added to bills only when the business is **GST-registered (regular)** and has a **valid GSTIN**. Validation checks:
 
 - 15 characters;
 - a known state code;
 - the PAN pattern;
 - the official mod-36 check character, which catches typos.
 
-| Business | Bill | GST |
 |---|---|---|
-| Regular + valid GSTIN | Tax invoice | Yes (CGST + SGST, or IGST) |
-| Regular, GSTIN missing | Bill of Supply | No, with a warning to add the GSTIN |
-| Composition (needs a valid GSTIN) | Bill of Supply | No |
 | Not registered | Bill of Supply | No |
 
-Settings refuse an invalid GSTIN, and refuse "Regular" or "Composition" without one. The device's offline price preview follows the same rule.
 
 ## Code and tests
 
@@ -139,5 +138,4 @@ Settings refuse an invalid GSTIN, and refuse "Regular" or "Composition" without 
 - Owner-only actions: `app/services/audit.py` (`OWNER_ONLY_ACTIONS`).
 - Records admin: `app/services/records_admin.py`.
 - Menu history: `app/services/menu_history.py`.
-- GSTIN validation: `app/core/gstin.py`.
 - Tests: `tests/integration/test_owner_controls.py`.

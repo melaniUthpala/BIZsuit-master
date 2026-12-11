@@ -1,4 +1,3 @@
-
 # Typescript snippets
 
 - `np` - nextPage
