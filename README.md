@@ -1,41 +1,133 @@
-> **Current build status**
->
-> This note overrides older feature descriptions below where they conflict with the current build:
-> - Historical tax fields, migrations, tax models and previously issued invoice snapshots are retained for compatibility and historical records. Their presence does not mean tax is active for new bills.
-> - Card payment selection records a method/reference; it does not establish a live card-gateway integration.
-> - Menu Scan / photo OCR remains a separate workflow and was not removed by the tax/payment changes. End-to-end device testing is still required.
-> - Default timezone is `Asia/Colombo` (overridable through `TIMEZONE`).
->
-
 # BIZSUIT
 
-BIZSUIT is a point-of-sale and business-management application for retail and hospitality workflows. The repository includes an Expo / React Native frontend, a Python FastAPI backend, PostgreSQL persistence and Redis supporting services.
+**BIZSUIT** is a Point of Sale (POS) and Business Management application designed to support retail and hospitality business operations.
 
-## Main areas
-- POS billing and payment-method recording.
-- Products, categories and catalog management.
-- Orders, tables and restaurant workflows.
-- Inventory, customer records, staff access and reports.
+The application combines a mobile frontend, a backend API, database storage and supporting services to manage business activities through one system.
 
-## Current billing/payment behaviour
-- New bills are calculated without tax. Item prices, discounts and rounding determine the amount due.
-- Existing historical tax snapshots remain stored and readable; this update does not rewrite old invoices.
+## Project Overview
+
+BIZSUIT provides a centralized application for managing common business operations, including:
+
+- POS billing and order management.
+- Product and category management.
+- Restaurant tables and order workflows.
+- Inventory management.
+- Customer records.
+- Staff access and management.
+- Business reports.
+
+## Technologies Used
+
+| Technology | Purpose |
+|---|---|
+| React Native | Mobile application development |
+| Expo | Mobile app development and build tooling |
+| TypeScript | Frontend programming language |
+| Python | Backend development |
+| FastAPI | Backend API framework |
+| PostgreSQL | Database and persistent data storage |
+| Redis | Supporting cache service |
+| Docker | Running backend services and development environment |
+
+## System Architecture
+
+BIZSUIT uses a frontend and backend architecture.
+
+**Frontend – Mobile Application**
+
+The mobile application is developed using React Native, Expo and TypeScript. It provides the user interface for accessing business features and communicating with the backend.
+
+**Backend – API**
+
+The backend is developed using Python and FastAPI. It handles API requests from the mobile application and processes application operations.
+
+**Database – PostgreSQL**
+
+PostgreSQL is used to store application data and maintain persistent business records.
+
+**Cache – Redis**
+
+Redis provides a supporting cache service for the backend.
+
+**Docker – Service Management**
+
+Docker Compose is used to run and manage the backend, database and supporting services in the development environment.
+
+## How the Application Works
+
+The general application flow is:
+
+1. The user interacts with the mobile application.
+2. The mobile application communicates with the backend through API requests.
+3. The backend processes the requested operation.
+4. Relevant data is stored in or retrieved from PostgreSQL.
+5. The backend returns the response to the mobile application.
+6. The application displays the result to the user.
+
+## Main Application Modules
+
+### POS and Billing
+Supports point-of-sale billing, order totals, discounts, rounding and payment-method recording.
+
+### Products and Categories
+Provides product and category management for business operations.
+
+### Orders and Tables
+Supports order management and restaurant-related table workflows.
+
+### Inventory
+Provides inventory-related management features.
+
+### Customers and Staff
+Includes customer records and staff access-related functionality.
+
+### Reports
+Provides business reporting features available in the application.
+
+## Billing and Payment Behaviour
+
+- New bills are calculated without tax.
+- Item prices, discounts and rounding determine the amount due.
+- Historical tax information and previously issued invoice snapshots are retained for compatibility and historical records.
 - Public QR orders are counter-payment only.
-- Cash, Card, Other, Credit and configured aggregator recording options remain subject to the existing workflows. Recording Card as a payment method does not itself prove a live bank gateway is connected.
+- Cash, Card, Other, Credit and configured aggregator payment recording options remain subject to the existing workflows.
+- Recording a Card payment does not mean that a live bank payment gateway is connected.
 
-## Architecture
-- Frontend: Expo / React Native / TypeScript.
-- Backend: Python FastAPI.
-- Database: PostgreSQL.
-- Supporting cache: Redis.
-- Local orchestration: Docker Compose.
+## Regional Configuration
 
-## Regional configuration
-The default timezone is `Asia/Colombo` and can be overridden with `TIMEZONE`. The business model contains a currency-symbol setting defaulting to `Rs.`.
+- Default timezone: `Asia/Colombo`
+- The timezone can be changed through the `TIMEZONE` environment variable.
+- The business model includes a currency-symbol setting that defaults to `Rs.`.
 
-## Important limitations
-- This update disables tax calculation for newly priced orders; it does not implement Sri Lankan VAT or tax compliance.
-- Historical tax columns, migrations and old invoice snapshots are retained for database compatibility and audit history.
-- Legacy tax administration code and schema fields remain in the repository but do not determine new order totals.
-- Legacy payment records may still contain older payment methods so historical orders remain readable.
-- Run backend tests, frontend checks and an Android build before using this package for a live business.
+## Development Environment
+
+The project uses Docker Compose to manage backend services.
+
+The main services include:
+
+- Backend API
+- PostgreSQL database
+- Redis cache
+- Mailpit
+- Web service
+
+An Android build environment is also available through the Android Docker Compose profile.
+
+## Development Connectivity
+
+Tailscale is used in the development environment to provide connectivity between the mobile application and the backend running on the development machine.
+
+The API address is configured through the frontend environment configuration.
+
+## Important Notes and Limitations
+
+- The current billing calculation does not implement Sri Lankan VAT or tax compliance.
+- Historical tax fields, migrations and invoice snapshots remain available for compatibility and historical records.
+- Legacy tax administration code and schema fields remain in the repository.
+- Card payment recording does not establish a live card gateway integration.
+- Menu Scan / photo OCR is a separate workflow. End-to-end device testing is required.
+- The application should undergo backend testing, frontend checks and Android device testing before live business deployment.
+
+## Project Purpose
+
+BIZSUIT is developed as a business management application that brings POS operations and related business workflows together in a single mobile-based system.
