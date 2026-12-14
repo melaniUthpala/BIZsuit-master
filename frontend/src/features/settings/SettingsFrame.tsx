@@ -38,7 +38,7 @@ export function useSettingsSections(): SettingsSection[] {
 /** Search box + results, shared by the left section list and the phone settings home. */
 export function SettingsSearch({ query, onQuery, sections, onOpen, compact, inputRef }: {
   query: string; onQuery: (q: string) => void; sections: SettingsSection[]; onOpen: (href: string) => void; compact?: boolean;
-  inputRef?: React.RefObject<TextInput | null>;
+  inputRef?: React.RefObject<React.ComponentRef<typeof TextInput> | null>;
 }) {
   const { colors } = useTheme();
   const results = useMemo(() => searchSettings(query, sections), [query, sections]);
@@ -92,7 +92,7 @@ function TopicList({ topics, onOpen, query }: { topics: SettingsTopic[]; onOpen:
 
 export function SettingsFrame({ active, title, subtitle, actions, children, footer, dirty = false, scrollRef, refreshing, onRefresh, maxWidth = 960, onBodyOffset, scroll = true }: {
   active: SettingsKey; title: string; subtitle?: string; actions?: React.ReactNode; children: React.ReactNode; footer?: React.ReactNode;
-  dirty?: boolean; scrollRef?: React.RefObject<ScrollView | null>; refreshing?: boolean; onRefresh?: () => void; maxWidth?: number;
+  dirty?: boolean; scrollRef?: React.RefObject<React.ComponentRef<typeof ScrollView> | null>; refreshing?: boolean; onRefresh?: () => void; maxWidth?: number;
   /** Reports where the page body starts inside the scroll view (for "jump to section"). */
   onBodyOffset?: (y: number) => void;
   /** false: the body does not scroll; a virtualised list inside fills the height and scrolls itself. */
@@ -174,7 +174,7 @@ function SectionNav({ active, dirty, width }: { active: SettingsKey; dirty: bool
   const { colors, radius } = useTheme();
   const sections = useSettingsSections();
   const [query, setQuery] = useState('');
-  const inputRef = useRef<TextInput>(null);
+  const inputRef = useRef<React.ComponentRef<typeof TextInput>>(null);
   useHotkeys({ 'Ctrl+K': () => inputRef.current?.focus() }, []);
   const shown = useMemo(() => matchSections(query, sections), [query, sections]);
 
