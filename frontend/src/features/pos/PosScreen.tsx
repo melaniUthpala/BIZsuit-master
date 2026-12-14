@@ -136,7 +136,7 @@ function Pos() {
   const setPosPrefs = usePosPrefs((s) => s.set);
   const [lastScanned, setLastScanned] = useState<string | null>(null);
   const lock = useRef(false);
-  const searchRef = useRef<TextInput>(null);
+  const searchRef = useRef<React.ComponentRef<typeof TextInput>>(null);
 
   const currency = settings?.currency_symbol ?? 'Rs.';
   const isRetail = settings?.business_type === 'retail';
