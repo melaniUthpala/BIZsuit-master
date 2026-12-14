@@ -63,7 +63,7 @@ export function WaiterAvatar({ initials, name, size = 22 }: { initials: string; 
 }
 
 /** Right-click on web opens the same menu as long-press (no-op on native). */
-export function useContextMenu(ref: React.RefObject<View | null>, onMenu: (() => void) | undefined) {
+export function useContextMenu(ref: React.RefObject<unknown>, onMenu: (() => void) | undefined) {
   useEffect(() => {
     if (Platform.OS !== 'web' || !onMenu) return undefined;
     const node = ref.current as unknown as HTMLElement | null;
