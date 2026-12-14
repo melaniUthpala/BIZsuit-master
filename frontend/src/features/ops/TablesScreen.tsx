@@ -448,7 +448,7 @@ function TileBody({ onPress, onMenu, a11y, style, hoverStyle, children }: {
   onPress: () => void; onMenu?: () => void; a11y: string; style: any; hoverStyle: any; children: React.ReactNode;
 }) {
   const ref = useRef<React.ComponentRef<typeof Pressable>>(null);
-  useContextMenu(ref, onMenu);
+  useContextMenu(ref as unknown as React.RefObject<React.ComponentRef<typeof View> | null>, onMenu);
   return (
     <Pressable ref={ref} onPress={onPress} onLongPress={onMenu} delayLongPress={350}
       accessibilityRole={Platform.OS === 'web' ? undefined : 'button'} accessibilityLabel={a11y}
