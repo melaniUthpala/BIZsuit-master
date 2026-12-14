@@ -447,7 +447,7 @@ const TableTile = React.memo(function TableTile({ table, s, sym, compact, waiter
 function TileBody({ onPress, onMenu, a11y, style, hoverStyle, children }: {
   onPress: () => void; onMenu?: () => void; a11y: string; style: any; hoverStyle: any; children: React.ReactNode;
 }) {
-  const ref = useRef<View>(null);
+  const ref = useRef<React.ComponentRef<typeof Pressable>>(null);
   useContextMenu(ref, onMenu);
   return (
     <Pressable ref={ref} onPress={onPress} onLongPress={onMenu} delayLongPress={350}
