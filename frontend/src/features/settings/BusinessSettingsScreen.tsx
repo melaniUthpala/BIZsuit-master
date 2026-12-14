@@ -177,7 +177,7 @@ function BusinessSettingsForm() {
   const [saving, setSaving] = useState(false);
   const [printing, setPrinting] = useState(false);
 
-  const scrollRef = useRef<ScrollView>(null);
+  const scrollRef = useRef<React.ComponentRef<typeof ScrollView>>(null);
   const bodyOffset = useRef(0);
   const sectionY = useRef<Partial<Record<SectionKey, number>>>({});
   const scrolledFor = useRef<string | null>(null);
