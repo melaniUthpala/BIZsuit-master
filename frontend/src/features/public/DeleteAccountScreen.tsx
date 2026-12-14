@@ -27,7 +27,7 @@ export default function DeleteAccountScreen() {
   const [account, setAccount] = useState<AuthResponse | null>(null);
   const [typed, setTyped] = useState('');
   const [result, setResult] = useState<{ businessClosed: boolean } | null>(null);
-  const passwordRef = useRef<TextInput>(null);
+  const passwordRef = useRef<React.ComponentRef<typeof TextInput>>(null);
 
   const signIn = async () => {
     const next: typeof errors = {};
