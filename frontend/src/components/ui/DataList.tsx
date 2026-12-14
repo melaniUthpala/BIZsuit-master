@@ -150,7 +150,7 @@ function RowImpl<T>({
   item, index, rowKey, mode, height, columns, selected, highlighted, open, active, selectable, compact, onPress, onMenu, onToggle, renderCard, rowActions, rowActionsWidth,
 }: RowProps<T>) {
   const { colors, radius } = useTheme();
-  const rowRef = useRef<View>(null);
+  const rowRef = useRef<React.ComponentRef<typeof Pressable>>(null);
   useEffect(() => {
     if (Platform.OS !== 'web' || !onMenu) return undefined;
     const node = rowRef.current as unknown as HTMLElement | null;
@@ -422,8 +422,8 @@ export function DataList<T>({
         onEndReachedThreshold={0.5}
         refreshing={onRefresh ? !!refreshing : undefined}
         onRefresh={onRefresh}
-        ListHeaderComponent={ListHeaderComponent ? <View onLayout={(e) => setHeaderH(e.nativeEvent.layout.height)}>{ListHeaderComponent}</View> : null}
-        ListFooterComponent={footer}
+        ListHeaderComponent={ListHeaderComponent ? <View onLayout={(e) => setHeaderH(e.nativeEvent.layout.height)}>{ListHeaderComponent}</View> : undefined}
+        ListFooterComponent={footer ?? undefined}
         contentContainerStyle={[mode === 'cards' ? styles.cardsPad : null, contentContainerStyle]}
         keyboardShouldPersistTaps="handled"
         onScrollToIndexFailed={() => {}}
