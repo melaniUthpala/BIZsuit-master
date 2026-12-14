@@ -48,7 +48,7 @@ export function PaymentSheet({ visible, onClose, due: liveDue, currency, setting
   const [amountText, setAmountText] = useState('');
   const [reference, setReference] = useState('');
   const [pointsText, setPointsText] = useState('');
-  const amountRef = useRef<TextInput>(null);
+  const amountRef = useRef<React.ComponentRef<typeof TextInput>>(null);
   // Freeze the amount while the sheet animates closed (the cart resets underneath it)
   const [frozenDue, setFrozenDue] = useState(liveDue);
   useEffect(() => { if (visible) setFrozenDue(liveDue); }, [visible, liveDue]);
