@@ -31,7 +31,7 @@ export interface ProductBrowserProps {
   adjustPct: number;
   /** Sales channel of the bill: per-item channel prices show on the tiles. */
   channel?: ChannelCode;
-  searchRef: React.RefObject<TextInput | null>;
+  searchRef: React.RefObject<React.ComponentRef<typeof TextInput> | null>;
   onScan: () => void;
   autoFocusSearch: boolean;
   compact: boolean;
