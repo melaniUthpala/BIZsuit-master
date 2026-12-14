@@ -44,7 +44,7 @@ export function CartSheet({
   const [formError, setFormError] = useState<string | null>(null);
   const [placing, setPlacing] = useState(false);
   const [noteOpen, setNoteOpen] = useState<Record<string, boolean>>({});
-  const phoneRef = useRef<TextInput>(null);
+  const phoneRef = useRef<React.ComponentRef<typeof TextInput>>(null);
 
   useEffect(() => {
     if (!visible) return;

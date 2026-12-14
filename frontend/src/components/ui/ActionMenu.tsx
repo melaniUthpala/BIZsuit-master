@@ -93,7 +93,7 @@ export function ActionMenu({
   const { isPhone } = useLayout();
   const viewport = useWindowDimensions();
   const insets = useSafeAreaInsets();
-  const anchorRef = useRef<View>(null);
+  const anchorRef = useRef<React.ComponentRef<typeof View>>(null);
   const lastFocus = useRef<HTMLElement | null>(null);
   const pending = useRef<(() => void) | null>(null);
   const [visible, setVisible] = useState(false);

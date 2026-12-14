@@ -3,7 +3,7 @@
  * chips and a debounced live preview rendered by the server (the same renderer that sends the real email).
  */
 import React, { useEffect, useRef, useState } from 'react';
-import { Platform, Pressable, View, type NativeSyntheticEvent, type TextInputSelectionChangeEventData } from 'react-native';
+import { Platform, Pressable, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { errorMessage } from '@/api/client';
 import {
@@ -117,7 +117,7 @@ export function TemplateEditor({ template, placeholders, canEdit, online, defaul
     selections.current[field] = { start: pos, end: pos };
   };
 
-  const trackSel = (field: TextField) => (e: NativeSyntheticEvent<TextInputSelectionChangeEventData>) => {
+  const trackSel = (field: TextField): NonNullable<React.ComponentProps<typeof Input>['onSelectionChange']> => (e) => {
     selections.current[field] = e.nativeEvent.selection;
   };
   const fieldProps = (field: TextField) => ({

@@ -676,7 +676,7 @@ function FirstRun({ food, onScan, onAdd, onCategory }: { food: boolean; onScan: 
           {steps.map((s, i) => (
             <View key={s.title} style={[styles.step, { backgroundColor: colors.surfaceAlt, borderColor: colors.border }]}>
               <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-                <View style={[styles.stepNum, { backgroundColor: colors.primary }]}>
+                <View style={[styles.step, { backgroundColor: colors.primary }]}>
                   <Text variant="caption" color={colors.primaryText}>{i + 1}</Text>
                 </View>
                 <Ionicons name={s.icon} size={18} color={colors.textMuted} />
