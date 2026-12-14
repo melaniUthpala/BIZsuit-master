@@ -350,7 +350,7 @@ function OwnerWatchView() {
         onRefresh={refresh}
         onPressRow={(r) => { if (r.staff_id) { setStaffId(r.staff_id); setTab('timeline'); } }}
         keyboard={!openBill && !asking}
-        ListHeaderComponent={tableMode ? null : header}
+        ListHeaderComponent={tableMode ? undefined : header}
         empty={emptyFor('staff')}
         testID="watch-staff"
       />
