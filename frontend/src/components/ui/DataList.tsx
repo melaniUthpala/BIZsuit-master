@@ -94,7 +94,7 @@ export interface DataListProps<T> {
   keyboard?: boolean;
 
   /** Scrolls with the list, above the rows. */
-  ListHeaderComponent?: React.ReactElement;
+  ListHeaderComponent?: React.ReactElement | null;
   /** Rendered below the list, outside the scroll area — the place for <SelectionBar/>. */
   selectionBar?: React.ReactNode;
   /** Re-render visible rows when this changes (same as FlatList extraData). */
