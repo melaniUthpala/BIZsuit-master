@@ -117,7 +117,7 @@ export function TemplateEditor({ template, placeholders, canEdit, online, defaul
     selections.current[field] = { start: pos, end: pos };
   };
 
-  const trackSel = (field: TextField) => (e) => {
+  const trackSel = (field: TextField): NonNullable<React.ComponentProps<typeof Input>['onSelectionChange']> => (e) => {
     selections.current[field] = e.nativeEvent.selection;
   };
   const fieldProps = (field: TextField) => ({
