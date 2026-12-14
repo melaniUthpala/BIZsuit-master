@@ -101,9 +101,11 @@ export const useOutbox = create<OutboxState>()(
               return [{ ...q, attempts: q.attempts + 1, lastError: r.error ?? 'Rejected by server', failed: permanent }];
             }),
           }));
+          await flushOutboxStorage();
           return { synced, failed };
         } finally {
           set({ pushing: false });
+          await flushOutboxStorage();
         }
       },
     }),
