@@ -102,14 +102,14 @@ describe('barcode-like input', () => {
 describe('payment defaults', () => {
   it('starts on the method used last, cash the first time', () => {
     expect(defaultPaymentMethod({ aggregator: false, last: null })).toBe('CASH');
-    expect(defaultPaymentMethod({ aggregator: false, last: 'UPI' })).toBe('UPI');
+    expect(defaultPaymentMethod({ aggregator: false, last: 'CARD' })).toBe('CARD');
   });
   it('never starts on credit, and aggregator bills are paid online', () => {
     expect(defaultPaymentMethod({ aggregator: false, last: 'CREDIT' })).toBe('CASH');
     expect(defaultPaymentMethod({ aggregator: true, last: 'UPI' })).toBe('AGGREGATOR');
   });
   it('remembers the method that took the most money', () => {
-    expect(methodToRemember([{ method: 'CASH', amount: 100 }, { method: 'UPI', amount: 240 }])).toBe('UPI');
+    expect(methodToRemember([{ method: 'CASH', amount: 100 }, { method: 'CARD', amount: 240 }])).toBe('UPI');
     expect(methodToRemember([{ method: 'CREDIT', amount: 500 }])).toBeNull();
     expect(methodToRemember([{ method: 'AGGREGATOR', amount: 500 }, { method: 'CARD', amount: 10 }])).toBe('CARD');
   });
