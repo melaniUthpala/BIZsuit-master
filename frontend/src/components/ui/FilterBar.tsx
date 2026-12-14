@@ -69,7 +69,7 @@ export function FilterBar({
   const [width, setWidth] = useState(0);
   const isPhone = phoneWindow || (width > 0 && width < 640);
   const onLayout = (e: { nativeEvent: { layout: { width: number } } }) => setWidth(Math.round(e.nativeEvent.layout.width));
-  const inputRef = useRef<TextInput>(null);
+  const inputRef = useRef<React.ComponentRef<typeof TextInput>>(null);
   const [text, setText] = useState(search);
   const debounced = useDebounced(text, debounceMs);
   const lastSent = useRef(search.trim());
