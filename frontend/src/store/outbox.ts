@@ -59,56 +59,76 @@ export async function ensureOutboxHydrated(): Promise<void> {
 
 export const useOutbox = create<OutboxState>()(
   persist(
-    (set, get) => ({
-      queue: [],
-      pushing: false,
-      enqueue: async (item) => {
-        await ensureOutboxHydrated();
-        set((s) => ({ queue: [...s.queue.filter((q) => q.id !== item.id), { ...item, attempts: 0, lastError: null, failed: false }] }));
-        await flushOutboxStorage();
-      },
-      discard: async (id) => {
-        await ensureOutboxHydrated();
-        set((s) => ({ queue: s.queue.filter((q) => q.id !== id) }));
-        await flushOutboxStorage();
-      },
-      retry: async (id) => {
-        await ensureOutboxHydrated();
-        set((s) => ({ queue: s.queue.map((q) => (q.id === id ? { ...q, failed: false, lastError: null } : q)) }));
-        await flushOutboxStorage();
-      },
-      push: async (tenantId) => {
-        await ensureOutboxHydrated();
-        const pending = get().queue.filter((q) => q.tenantId === tenantId && !q.failed).slice(0, 50);
-        if (get().pushing || pending.length === 0) return { synced: [], failed: 0 };
-        set({ pushing: true });
-        try {
-          const { results } = await syncApi.push(pending.map((q) => q.payload));
-          const byId = new Map(results.map((r) => [r.id, r]));
-          const synced: Order[] = [];
-          let failed = 0;
-          set((s) => ({
-            queue: s.queue.flatMap((q) => {
+    (set, get) => {
+      // Serialize local queue edits so a failed write can safely restore the exact prior queue.
+      let mutationChain: Promise<void> = Promise.resolve();
+      const commitQueue = (update: (queue: QueuedOrder[]) => QueuedOrder[]) => {
+        const operation = mutationChain.then(async () => {
+          await ensureOutboxHydrated();
+          const previous = get().queue;
+          set({ queue: update(previous) });
+          try {
+            await flushOutboxStorage();
+          } catch (error) {
+            set({ queue: previous });
+            try {
+              await flushOutboxStorage();
+            } catch {
+              // Keep the restored in-memory queue; the original write error is the actionable failure.
+            }
+            throw error;
+          }
+        });
+        mutationChain = operation.then(() => undefined, () => undefined);
+        return operation;
+      };
+
+      return {
+        queue: [],
+        pushing: false,
+        enqueue: async (item) => {
+          await commitQueue((queue) => [
+            ...queue.filter((q) => q.id !== item.id),
+            { ...item, attempts: 0, lastError: null, failed: false },
+          ]);
+        },
+        discard: async (id) => {
+          await commitQueue((queue) => queue.filter((q) => q.id !== id));
+        },
+        retry: async (id) => {
+          await commitQueue((queue) => queue.map((q) =>
+            q.id === id ? { ...q, failed: false, lastError: null } : q,
+          ));
+        },
+        push: async (tenantId) => {
+          await ensureOutboxHydrated();
+          await mutationChain;
+          const pending = get().queue.filter((q) => q.tenantId === tenantId && !q.failed).slice(0, 50);
+          if (get().pushing || pending.length === 0) return { synced: [], failed: 0 };
+          set({ pushing: true });
+          try {
+            const { results } = await syncApi.push(pending.map((q) => q.payload));
+            const byId = new Map(results.map((r) => [r.id, r]));
+            const synced: Order[] = [];
+            let failed = 0;
+            await commitQueue((queue) => queue.flatMap((q) => {
               const r = byId.get(q.id);
               if (!r) return [q];
               if (r.status === 'ok') {
                 if (r.order) synced.push(r.order);
                 return [];
               }
-              // 4xx = the server will never accept it as-is; 5xx (and auth / subscription / rate limits) = try again later
               const permanent = isPermanentRejection(r.code);
               if (permanent) failed += 1;
               return [{ ...q, attempts: q.attempts + 1, lastError: r.error ?? 'Rejected by server', failed: permanent }];
-            }),
-          }));
-          await flushOutboxStorage();
-          return { synced, failed };
-        } finally {
-          set({ pushing: false });
-          await flushOutboxStorage();
-        }
-      },
-    }),
+            }));
+            return { synced, failed };
+          } finally {
+            set({ pushing: false });
+          }
+        },
+      };
+    },
     { name: 'bizsuit.outbox', storage: outboxPersistStorage, version: 1, partialize: (s) => ({ queue: s.queue }) },
   ),
-);
+);;
