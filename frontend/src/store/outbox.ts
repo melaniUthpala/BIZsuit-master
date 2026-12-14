@@ -7,6 +7,7 @@ import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 import { flushOutboxStorage, outboxPersistStorage } from '@/lib/storage';
 import { syncApi } from '@/api/endpoints';
+import { useAuth } from '@/store/auth';
 import type { Order, OrderCreateInput } from '@/api/types';
 
 export interface QueuedOrder {
@@ -103,6 +104,9 @@ export const useOutbox = create<OutboxState>()(
         push: async (tenantId) => {
           await ensureOutboxHydrated();
           await mutationChain;
+          // The user may switch businesses while queue hydration/mutations are awaiting storage.
+          // Never send one tenant's queued bills using another tenant's current auth token.
+          if (useAuth.getState().session?.tenantId !== tenantId) return { synced: [], failed: 0 };
           const pending = get().queue.filter((q) => q.tenantId === tenantId && !q.failed).slice(0, 50);
           if (get().pushing || pending.length === 0) return { synced: [], failed: 0 };
           set({ pushing: true });
