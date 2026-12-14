@@ -5,7 +5,7 @@
  */
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
-import { persistStorage } from '@/lib/storage';
+import { flushOutboxStorage, outboxPersistStorage } from '@/lib/storage';
 import { syncApi } from '@/api/endpoints';
 import type { Order, OrderCreateInput } from '@/api/types';
 
@@ -25,9 +25,9 @@ export interface QueuedOrder {
 interface OutboxState {
   queue: QueuedOrder[];
   pushing: boolean;
-  enqueue: (item: Omit<QueuedOrder, 'attempts' | 'lastError' | 'failed'>) => void;
-  discard: (id: string) => void;
-  retry: (id: string) => void;
+  enqueue: (item: Omit<QueuedOrder, 'attempts' | 'lastError' | 'failed'>) => Promise<void>;
+  discard: (id: string) => Promise<void>;
+  retry: (id: string) => Promise<void>;
   push: (tenantId: string) => Promise<{ synced: Order[]; failed: number }>;
 }
 
@@ -42,15 +42,43 @@ export function isPermanentRejection(code: number | null | undefined): boolean {
   return c >= 400 && c < 500;
 }
 
+let hydrationPromise: Promise<void> | null = null;
+
+export async function ensureOutboxHydrated(): Promise<void> {
+  if (useOutbox.persist.hasHydrated()) return;
+  if (!hydrationPromise) {
+    hydrationPromise = new Promise<void>((resolve) => {
+      const unsubscribe = useOutbox.persist.onFinishHydration(() => {
+        unsubscribe();
+        resolve();
+      });
+    });
+  }
+  await hydrationPromise;
+}
+
 export const useOutbox = create<OutboxState>()(
   persist(
     (set, get) => ({
       queue: [],
       pushing: false,
-      enqueue: (item) => set((s) => ({ queue: [...s.queue.filter((q) => q.id !== item.id), { ...item, attempts: 0, lastError: null, failed: false }] })),
-      discard: (id) => set((s) => ({ queue: s.queue.filter((q) => q.id !== id) })),
-      retry: (id) => set((s) => ({ queue: s.queue.map((q) => (q.id === id ? { ...q, failed: false, lastError: null } : q)) })),
+      enqueue: async (item) => {
+        await ensureOutboxHydrated();
+        set((s) => ({ queue: [...s.queue.filter((q) => q.id !== item.id), { ...item, attempts: 0, lastError: null, failed: false }] }));
+        await flushOutboxStorage();
+      },
+      discard: async (id) => {
+        await ensureOutboxHydrated();
+        set((s) => ({ queue: s.queue.filter((q) => q.id !== id) }));
+        await flushOutboxStorage();
+      },
+      retry: async (id) => {
+        await ensureOutboxHydrated();
+        set((s) => ({ queue: s.queue.map((q) => (q.id === id ? { ...q, failed: false, lastError: null } : q)) }));
+        await flushOutboxStorage();
+      },
       push: async (tenantId) => {
+        await ensureOutboxHydrated();
         const pending = get().queue.filter((q) => q.tenantId === tenantId && !q.failed).slice(0, 50);
         if (get().pushing || pending.length === 0) return { synced: [], failed: 0 };
         set({ pushing: true });
@@ -73,12 +101,14 @@ export const useOutbox = create<OutboxState>()(
               return [{ ...q, attempts: q.attempts + 1, lastError: r.error ?? 'Rejected by server', failed: permanent }];
             }),
           }));
+          await flushOutboxStorage();
           return { synced, failed };
         } finally {
           set({ pushing: false });
+          await flushOutboxStorage();
         }
       },
     }),
-    { name: 'bizsuit.outbox', storage: persistStorage, version: 1, partialize: (s) => ({ queue: s.queue }) },
+    { name: 'bizsuit.outbox', storage: outboxPersistStorage, version: 1, partialize: (s) => ({ queue: s.queue }) },
   ),
 );
