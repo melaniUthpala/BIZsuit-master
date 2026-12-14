@@ -89,7 +89,7 @@ export function CartPanel(p: CartPanelProps) {
   const lastLineId = useCart((s) => s.lastLineId);
   const totalsOpen = usePosPrefs((s) => s.totalsOpen);
   const setPrefs = usePosPrefs((s) => s.set);
-  const scrollRef = useRef<ScrollView>(null);
+  const scrollRef = useRef<React.ComponentRef<typeof ScrollView>>(null);
   const [expanded, setExpanded] = useState<string | null>(null);
   const [narrow, setNarrow] = useState(false);
   // Key hints only where the buttons have room for them (the amount on Pay matters more)
