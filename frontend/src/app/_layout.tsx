@@ -8,7 +8,6 @@ import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { useFonts, Inter_400Regular, Inter_500Medium, Inter_600SemiBold, Inter_700Bold, Inter_800ExtraBold } from '@expo-google-fonts/inter';
 import { ThemeProvider, useTheme } from '@/theme/ThemeProvider';
 import { useAuth } from '@/store/auth';
-import { startSync } from '@/lib/sync';
 import { ToastHost, DialogHost } from '@/components/ui';
 import { ErrorBoundary } from '@/components/ErrorBoundary';
 
@@ -43,18 +42,8 @@ export default function RootLayout() {
   const [fontsLoaded, fontError] = useFonts({ Inter_400Regular, Inter_500Medium, Inter_600SemiBold, Inter_700Bold, Inter_800ExtraBold });
   const hydrate = useAuth((s) => s.hydrate);
   const status = useAuth((s) => s.status);
-  const session = useAuth((s) => s.session);
 
   useEffect(() => { void hydrate(); }, [hydrate]);
-
-  // Start background sync only for an authenticated business session.
-  // The sync engine performs an immediate sync, then handles its interval,
-  // reconnect, and foreground lifecycle events. Cleanup stops it on logout
-  // or when the active business session changes.
-  useEffect(() => {
-    if (status !== 'signedIn' || session?.accountType !== 'business' || !session.tenantId) return;
-    return startSync();
-  }, [status, session?.accountType, session?.tenantId]);
 
   const ready = (fontsLoaded || !!fontError) && status !== 'loading';
   useEffect(() => {
