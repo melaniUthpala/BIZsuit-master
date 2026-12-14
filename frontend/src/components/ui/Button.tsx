@@ -87,7 +87,7 @@ export function Button({
   const fg = off ? colors.disabledText : p.fg;
   const bg = off ? (variant === 'ghost' ? 'transparent' : colors.disabledBg) : p.bg;
   const border = off ? (variant === 'ghost' ? 'transparent' : colors.disabledBorder) : p.border;
-  const ref = useRef<View>(null);
+  const ref = useRef<React.ComponentRef<typeof Pressable>>(null);
 
   // Native tooltip on web for the disabled reason.
   useEffect(() => {
