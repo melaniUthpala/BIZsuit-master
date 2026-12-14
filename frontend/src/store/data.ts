@@ -36,6 +36,9 @@ interface DataState {
   reset: () => void;
 }
 
+// Invalidates in-flight pulls when the active business changes or the cache is reset.
+let pullGeneration = 0;
+
 const empty = {
   tenantId: null, settings: null, categories: [], products: [], tables: [], channels: [], brands: [], customers: [], tax: null,
   lastSyncedAt: null, syncing: false, syncError: null,
@@ -47,12 +50,16 @@ export const useData = create<DataState>()(
       ...empty,
       pull: async (tenantId, force = false) => {
         if (get().syncing) return;
+        const generation = ++pullGeneration;
         // Another business's cache must never leak into this session
         const sameTenant = get().tenantId === tenantId;
         const since = sameTenant && !force ? get().lastSyncedAt : null;
         set({ syncing: true, syncError: null });
         try {
           const r = await syncApi.pull(since);
+          // A business switch/reset may have happened while the request was in flight.
+          // Never let an old tenant's response overwrite the current device cache.
+          if (generation !== pullGeneration) return;
           const s = get();
           const full = r.full || !sameTenant;
           set({
@@ -69,6 +76,7 @@ export const useData = create<DataState>()(
             syncing: false,
           });
         } catch (e: any) {
+          if (generation !== pullGeneration) return;
           set({ syncing: false, syncError: e?.message ?? 'Sync failed' });
           throw e;
         }
@@ -77,7 +85,10 @@ export const useData = create<DataState>()(
       removeProduct: (id) => set((s) => ({ products: s.products.map((p) => (p.id === id ? { ...p, is_active: false } : p)) })),
       upsertCustomer: (c) => set((s) => ({ customers: mergeById(s.customers, [c], false) })),
       setSettings: (settings) => set({ settings }),
-      reset: () => set({ ...empty }),
+      reset: () => {
+        pullGeneration += 1;
+        set({ ...empty });
+      },
     }),
     {
       name: 'bizsuit.data',
