@@ -263,7 +263,7 @@ function Inventory() {
           rowActionsWidth={isDesktop ? 330 : 300}
           highlightKeys={flash}
           extraData={[qty, busy]}
-          ListHeaderComponent={isPhone ? summary : null}
+          ListHeaderComponent={isPhone ? summary : undefined}
           empty={noneTracked ? {
             icon: 'cube-outline',
             title: 'No items are tracked yet',
