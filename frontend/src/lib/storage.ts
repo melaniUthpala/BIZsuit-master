@@ -41,6 +41,40 @@ export const secureStore = {
   },
 };
 
+let outboxWriteChain: Promise<void> = Promise.resolve();
+let outboxWriteError: unknown = null;
+
+const reliableOutboxStorage: StateStorage = {
+  getItem: async (name) => AsyncStorage.getItem(name),
+  setItem: (name, value) => {
+    const write = outboxWriteChain.then(() => AsyncStorage.setItem(name, value));
+    outboxWriteChain = write.then(
+      () => { outboxWriteError = null; },
+      (error) => { outboxWriteError = error; },
+    );
+    return outboxWriteChain;
+  },
+  removeItem: (name) => {
+    const write = outboxWriteChain.then(() => AsyncStorage.removeItem(name));
+    outboxWriteChain = write.then(
+      () => { outboxWriteError = null; },
+      (error) => { outboxWriteError = error; },
+    );
+    return outboxWriteChain;
+  },
+};
+
+export async function flushOutboxStorage(): Promise<void> {
+  await outboxWriteChain;
+  if (outboxWriteError) {
+    const error = outboxWriteError;
+    outboxWriteError = null;
+    throw error instanceof Error ? error : new Error('Could not save offline bills to device storage');
+  }
+}
+
+export const outboxPersistStorage = createJSONStorage(() => reliableOutboxStorage);
+
 const safeAsyncStorage: StateStorage = {
   getItem: async (name) => {
     try {
