@@ -23,7 +23,7 @@ import { useLayout, useTheme } from '@/theme/ThemeProvider';
 import { useAuth, can } from '@/store/auth';
 import { useCan } from '@/store/access';
 import { activeCategories, activeProducts, useData } from '@/store/data';
-import { useOutbox } from '@/store/outbox';
+import { ensureOutboxHydrated, useOutbox } from '@/store/outbox';
 import { useBadges } from '@/store/badges';
 import { usePrefs } from '@/store/prefs';
 import { useNet } from '@/lib/sync';
@@ -584,7 +584,7 @@ function Pos() {
         if (!why) throw e;
         const payload = buildCreatePayload(d, { id, createdAt, sendToKitchen: true, offline: true });
         const plain = pricedPlain();
-        queueOffline(payload, d.orderType, plain);
+        await queueOffline(payload, d.orderType, plain);
         void printKotSafe(buildLocalOrder(payload, plain, d, 0));
         toast.warning(why === 'lapsed'
           ? 'Your BIZsuit plan has ended. This bill is saved on this device and reaches the server after you renew.'
@@ -606,10 +606,11 @@ function Pos() {
   const offerForNewBill = (): string | null => (canApplyOffers && online && applied && !applied.fromOrder ? applied.id : null);
   const offerError = (e: unknown) => e instanceof ApiError && e.status === 400 && /offer/i.test(e.message);
 
-  const queueOffline = (payload: ReturnType<typeof buildCreatePayload>, type: OrderType | null, p: PricedDraft = priced) => {
-    if (!tenantId) return;
+  const queueOffline = async (payload: ReturnType<typeof buildCreatePayload>, type: OrderType | null, p: PricedDraft = priced) => {
+    if (!tenantId) throw new Error('Your business session is not ready. Please sign in again before saving this bill.');
+    await ensureOutboxHydrated();
     const d = getDraft();
-    useOutbox.getState().enqueue({
+    await useOutbox.getState().enqueue({
       id: payload.id!, tenantId, payload,
       preview: {
         total: p.preview.total, itemCount: p.itemCount,
@@ -734,7 +735,7 @@ function Pos() {
           return;
         }
         const payload = buildCreatePayload(d, { id, createdAt, payments, sendToKitchen: true, offline: true });
-        queueOffline(payload, d.orderType);
+        await queueOffline(payload, d.orderType);
         if (why === 'lapsed') toast.warning('Your BIZsuit plan has ended. This bill is saved on this device and reaches the server after you renew.');
         const local = buildLocalOrder(payload, priced, d, change);
         void printKotSafe(local);
