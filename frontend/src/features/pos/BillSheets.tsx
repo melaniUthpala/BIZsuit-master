@@ -10,7 +10,7 @@ import { Badge, Button, Input, ListRow, Sheet, Text } from '@/components/ui';
 import { useTheme } from '@/theme/ThemeProvider';
 import { money } from '@/lib/format';
 import { isVoidItem } from '@/lib/billing';
-import { QtyStepper } from './RunningBill';
+import { QtyStepper } from './RunningBillUI';
 import { billName, itemsLocked, kitchenCounts, kitchenProgress } from './runningBill';
 
 type IconName = React.ComponentProps<typeof Ionicons>['name'];
