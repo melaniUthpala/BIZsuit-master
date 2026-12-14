@@ -106,10 +106,10 @@ describe('payment defaults', () => {
   });
   it('never starts on credit, and aggregator bills are paid online', () => {
     expect(defaultPaymentMethod({ aggregator: false, last: 'CREDIT' })).toBe('CASH');
-    expect(defaultPaymentMethod({ aggregator: true, last: 'UPI' })).toBe('AGGREGATOR');
+    expect(defaultPaymentMethod({ aggregator: true, last: 'CARD' })).toBe('AGGREGATOR');
   });
   it('remembers the method that took the most money', () => {
-    expect(methodToRemember([{ method: 'CASH', amount: 100 }, { method: 'CARD', amount: 240 }])).toBe('UPI');
+    expect(methodToRemember([{ method: 'CASH', amount: 100 }, { method: 'CARD', amount: 240 }])).toBe('CARD');
     expect(methodToRemember([{ method: 'CREDIT', amount: 500 }])).toBeNull();
     expect(methodToRemember([{ method: 'AGGREGATOR', amount: 500 }, { method: 'CARD', amount: 10 }])).toBe('CARD');
   });
