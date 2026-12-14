@@ -2,7 +2,7 @@
 jest.mock('@react-native-async-storage/async-storage', () => require('@react-native-async-storage/async-storage/jest/async-storage-mock'));
 import type { OrderItem } from '@/api/types';
 import { describeSelection } from '../runningBill';
-import { selectionActions } from '../RunningBill';
+import { selectionActions } from '../RunningBillUI';
 
 const item = (id: string, over: Partial<OrderItem> = {}): OrderItem => ({
   id, product_id: `p-${id}`, variant_id: null, name: id, variant_name: null, quantity: 1, unit_price: 100, tax_rate: 5, tax_amount: 5,

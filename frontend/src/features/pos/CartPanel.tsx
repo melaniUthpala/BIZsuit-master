@@ -14,7 +14,7 @@ import { CHANNEL_LABEL, money } from '@/lib/format';
 import { useCart, type Draft } from './cart';
 import { BillTabs } from './BillSheets';
 import { PaymentClaimBanner } from '../ops/PaymentClaim';
-import { ItemSelectionBar, RunningItems } from './RunningBill';
+import { ItemSelectionBar, RunningItems } from './RunningBillUI';
 import { billName, pruneSelection, selectableItems } from './runningBill';
 import type { AppliedOffer } from './offers';
 import { isAggregator, type PricedDraft, type PricedLine } from './totals';
