@@ -83,8 +83,8 @@ export default function StoreScreen() {
 
   const hydrated = useRef(false);
   const pendingOrderId = useRef<string | null>(null);
-  const scrollRef = useRef<ScrollView>(null);
-  const chipsRef = useRef<ScrollView>(null);
+  const scrollRef = useRef<React.ComponentRef<typeof ScrollView>>(null);
+  const chipsRef = useRef<React.ComponentRef<typeof ScrollView>>(null);
   const bodyY = useRef(0);
   const stickyH = useRef(0);
   const sectionY = useRef<Record<string, number>>({});
