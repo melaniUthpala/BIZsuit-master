@@ -36,8 +36,12 @@ export function OfflineBills() {
   };
 
   const retry = async (q: QueuedOrder) => {
-    useOutbox.getState().retry(q.id);
-    await sync();
+    try {
+      await useOutbox.getState().retry(q.id);
+      await sync();
+    } catch {
+      toast.error('Could not update the offline bill on this device. Check device storage and try again.');
+    }
   };
 
   const discard = async (q: QueuedOrder) => {
@@ -47,8 +51,12 @@ export function OfflineBills() {
       confirmLabel: 'Discard bill', danger: true,
     });
     if (!ok) return;
-    useOutbox.getState().discard(q.id);
-    toast.info('Offline bill discarded');
+    try {
+      await useOutbox.getState().discard(q.id);
+      toast.info('Offline bill discarded');
+    } catch {
+      toast.error('Could not remove the offline bill from this device. Try again.');
+    }
   };
 
   return (
