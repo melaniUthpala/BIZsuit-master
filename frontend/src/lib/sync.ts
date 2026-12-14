@@ -33,6 +33,9 @@ export async function syncNow(force = false): Promise<void> {
   running = true;
   try {
     await useOutbox.getState().push(tenantId);
+    // A business switch during push invalidates this sync cycle; do not pull with the new tenant token
+    // while labelling the resulting cache as the previous tenant.
+    if (useAuth.getState().session?.tenantId !== tenantId) return;
     await useData.getState().pull(tenantId, force);
     useNet.getState().set({ serverReachable: true });
   } catch (e: any) {
