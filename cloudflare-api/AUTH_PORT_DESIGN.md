@@ -44,9 +44,19 @@ The existing service uses:
 - Added tests for successful verification, tampering, expiry, future-issued tokens, weak secrets, access/refresh confusion, and token lifetimes.
 - CI run 49642211163 for commit dc93d57346dc2fe0735b48679564b2bba7e755f0 passed typecheck and unit tests after correcting a TypeScript ArrayBuffer typing issue. A subsequent token-pair test addition is being verified separately.
 
+### D1 session validation primitive
+
+- Added `src/lib/auth-session.ts` to resolve a business access token against `user_sessions`, `global_users`, `tenant_configs`, and the tenant membership row in `users`.
+- The lookup binds session ID, global user ID, tenant ID, and staff membership ID from verified JWT claims. It checks active global account, active membership, active tenant, non-revoked business session, unchanged tenant session version, and current role.
+- Added ownership-checked single-device revocation using `WHERE id = ? AND user_id = ? AND revoked_at IS NULL`; callers cannot revoke another user's session.
+- Unit tests cover successful resolution, missing/mismatched session, revoked sessions, inactive users/memberships, suspended tenant, session-version mismatch, role changes, database failure, and owned-session revocation.
+- CI run 49643154788 for the initial D1 session validator commit passed install, production audit, typecheck, and unit tests. The subsequent revocation addition is awaiting its own CI result.
+- These are reusable primitives only. They are not yet mounted as Hono middleware or connected to any route. Platform login, lapsed-subscription policy, and login/refresh endpoints remain separate work.
+
 ## Not yet implemented
 
-- D1-backed login, registration, refresh rotation, logout, business switch, and session validation.
+- D1-backed login, registration, refresh rotation, logout, and business switch routes.
+- Hono middleware integration for the session validator, platform-user validation, and subscription/lapsed policy.
 - bcrypt verification or migration.
 - Login, registration, refresh, logout and business-switch endpoints.
 - D1 session tables and tenant-safe repository.
