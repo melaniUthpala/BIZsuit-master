@@ -124,3 +124,20 @@ All 67 revision files have now been enumerated. Direct upgrade-body inspection h
 - Payroll monetary precision is explicitly different from tax rate precision. Store exact decimal strings or scaled integers; never convert money through JavaScript floating point.
 - Some optional ID-looking fields in the migration have no declared FK. The D1 schema should mirror verified constraints, and any additional integrity rule must be an explicit reviewed design decision.
 - The final ORM model comparison is still outstanding; migration-body inspection alone is not sufficient to declare the schema complete.
+
+
+## Direct ORM review: core, catalog, sales, access, marketing, platform and tax modules
+
+The following modules were fetched and read directly from `backend/app/models`: base.py, accounts.py, business.py, catalog.py, sales.py, inventory.py, access.py, marketing.py, platform.py, tax.py, attendance.py, leave.py and payroll.py. The model inventory covers global account/session tables; tenant/business setup; catalog/variants/history; tables/customers/orders/KOT/order items/payments; inventory ledger; roles/audit; offers/redemptions/email; platform plans/requests/settings; tax presets/classes/rates; attendance/leave/payroll.
+
+### Model-vs-migration discrepancy requiring an explicit decision
+
+- **attendance_records.updated_at:** the 0064 migration declares this column nullable with no server default. The current AttendanceRecord ORM model uses the shared updated_at_column() helper, which is non-null with a server default and update behavior. This is a real schema drift; the D1 target must choose the intended final contract after checking actual application usage and existing database state. Do not silently assume either definition.
+- **business_settings:** ORM contains additional legacy/business fields (gstin, fssai, upi_id, currency_symbol, prices_include_tax, default_tax_rate, invoice_prefix, receipt_footer, loyalty settings, store/QR settings, low_stock_default) alongside the later migration additions. These must be included when the initial migration is reconciled, not just the later-added columns.
+- **sales and inventory:** ORM declares some relationships as ordinary foreign keys without tenant_id in the child table (product_variants, order_items, payments, tax_class_rates). In shared D1, parent-tenant validation is mandatory; consider composite keys to prevent cross-tenant references. InventoryLog carries tenant_id but order_id is intentionally not declared as an FK in the current model.
+- **global vs tenant:** TaxPreset/TaxPresetRate, Plan, SubscriptionOffer, SubscriptionRequest, PlatformSetting, OwnerRequest and PlatformAuditLog are global platform data in the ORM; do not accidentally tenant-scope them. Business-owned TaxClass/TaxClassRate and all sales/catalog/workforce records remain tenant-scoped.
+- **money:** model definitions use multiple exact scales (Numeric(5,2), (8,2), (10,2), (12,2)); D1/Worker code must preserve decimal precision and rounding without JS Number arithmetic.
+
+### Review boundary
+
+This was a direct ORM source review, not yet a complete line-by-line comparison against all 67 migration upgrade bodies and the runtime services. The initial table creation revisions and all field/index/default/constraint differences still need to be reconciled before generating D1 SQL. The existing Python source has not been edited.
