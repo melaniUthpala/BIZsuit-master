@@ -112,3 +112,62 @@ export function requireBusinessRoles(
     await next();
   };
 }
+
+
+const BUILTIN_ROLE_PERMISSIONS: Record<string, readonly string[]> = {
+  owner: ["*"],
+  manager: ["menu.view"],
+  cashier: ["menu.view"],
+  waiter: ["menu.view"],
+  kitchen: ["menu.view"],
+};
+
+/**
+ * Enforce the source backend's role-permission model for a business route.
+ * Custom roles are resolved from the tenant's roles row; built-in roles use
+ * the same defaults as backend/app/core/catalog.py. D1 errors fail closed.
+ */
+export function requireBusinessPermission(
+  permission: string,
+): MiddlewareHandler<BusinessAuthEnv> {
+  return async (c, next) => {
+    const principal = c.get("businessPrincipal");
+    if (!principal) {
+      return c.json({ success: false, error: { code: "UNAUTHENTICATED", message: "Authentication required" } }, 401);
+    }
+    if (principal.role === "owner") {
+      await next();
+      return;
+    }
+
+    let row: { permissions: string } | null;
+    try {
+      row = await c.env.DB.prepare(
+        "SELECT permissions FROM roles WHERE tenant_id = ? AND key = ? LIMIT 1",
+      ).bind(principal.tenantId, principal.role).first<{ permissions: string }>();
+    } catch {
+      return c.json({ success: false, error: { code: "AUTH_UNAVAILABLE", message: "Permission service unavailable" } }, 503);
+    }
+
+    let permissions: unknown;
+    if (row) {
+      try {
+        permissions = typeof row.permissions === "string"
+          ? JSON.parse(row.permissions)
+          : row.permissions;
+      } catch {
+        return c.json({ success: false, error: { code: "AUTH_UNAVAILABLE", message: "Permission data is invalid" } }, 503);
+      }
+    } else {
+      permissions = BUILTIN_ROLE_PERMISSIONS[principal.role] || [];
+    }
+
+    if (!Array.isArray(permissions) || !permissions.every((item) => typeof item === "string")) {
+      return c.json({ success: false, error: { code: "AUTH_UNAVAILABLE", message: "Permission data is invalid" } }, 503);
+    }
+    if (!permissions.includes(permission)) {
+      return c.json({ success: false, error: { code: "FORBIDDEN", message: "Your role does not have permission for this action" } }, 403);
+    }
+    await next();
+  };
+}
