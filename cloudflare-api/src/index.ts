@@ -1,0 +1,77 @@
+import { Hono } from "hono";
+import { cors } from "hono/cors";
+
+type Bindings = {
+  DB: D1Database;
+  CACHE: KVNamespace;
+  FILES: R2Bucket;
+  APP_NAME: string;
+  APP_ENV: string;
+};
+
+const app = new Hono<{ Bindings: Bindings }>();
+
+app.use(
+  "*",
+  cors({
+    origin: "*",
+    allowMethods: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
+    allowHeaders: ["Authorization", "Content-Type", "X-Trace-ID"],
+    exposeHeaders: ["X-Trace-ID"],
+    maxAge: 86400,
+  }),
+);
+
+app.get("/", (c) =>
+  c.json({
+    service: c.env.APP_NAME || "BIZsuit",
+    runtime: "cloudflare-workers",
+    environment: c.env.APP_ENV || "development",
+    message: "BIZsuit Cloudflare API scaffold",
+  }),
+);
+
+app.get("/health", async (c) => {
+  try {
+    await c.env.DB.prepare("SELECT 1 AS ok").first();
+    return c.json({
+      status: "ok",
+      service: "bizsuit",
+      database: "ok",
+      runtime: "cloudflare-workers",
+    });
+  } catch {
+    return c.json(
+      {
+        status: "degraded",
+        service: "bizsuit",
+        database: "error",
+        runtime: "cloudflare-workers",
+      },
+      503,
+    );
+  }
+});
+
+app.notFound((c) =>
+  c.json(
+    {
+      success: false,
+      error: { code: "NOT_FOUND", message: "API route not found" },
+    },
+    404,
+  ),
+);
+
+app.onError((error, c) => {
+  console.error("BIZsuit API error", error);
+  return c.json(
+    {
+      success: false,
+      error: { code: "INTERNAL_SERVER_ERROR", message: "Something went wrong." },
+    },
+    500,
+  );
+});
+
+export default app;
