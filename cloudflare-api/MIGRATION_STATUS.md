@@ -43,8 +43,8 @@ This is a partial migration audit, not yet a complete schema specification. All 
 - [x] Inventory route decorators across 23 backend API modules in API_ROUTE_INVENTORY.md.
 - [x] Inspect all registered ORM model modules and record the proposed D1 tenant-isolation architecture in ARCHITECTURE_DECISION.md.
 - [x] Replace scaffold wildcard CORS with an origin allowlist and add trace IDs/security response headers; runtime/typecheck verification is still pending.
-- [x] Start model-vs-migration reconciliation and record confirmed final-model additions / relationship hazards in ORM_MIGRATION_RECONCILIATION.md (partial; remaining revision bodies still need review).
-- [ ] Complete reconciliation of every migration body, final column, type, default, index, constraint, and foreign key.
+- [x] Inspect actual Alembic upgrade bodies for revisions 0024–0025, 0028–0030, 0033–0034, 0041–0046, and 0048–0059; document added columns, foreign keys, defaults, data backfills, permission changes, and record-immutability rules (partial; remaining revisions and final ORM comparison still pending).
+- [ ] Inspect remaining migration bodies (including 0026–0027, 0031–0032, 0035–0040, 0047, and 0060–0067) and reconcile every final ORM column, type, default, index, constraint, and foreign key.
 - [ ] Design and review D1 schema before migrating any data.
 - [ ] Port authentication, password hashing, JWT, refresh tokens, and session revocation.
 - [ ] Port tenant isolation and authorization checks.
