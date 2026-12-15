@@ -1,7 +1,8 @@
-"""Order pricing with tax disabled: discounts, totals and rounding.
+"""Tax-free order pricing: discounts, totals and rounding.
 
-All money is Decimal and rounded half-up to two decimal places. Prices always come from
-the server-side catalog, never from the client. Historical tax snapshots remain readable.
+Tax rates on catalog items are retained for legacy/history compatibility but are never
+charged on new bills. All money uses Decimal and half-up rounding. Prices always come
+from the server-side catalog, never from the client.
 """
 from dataclasses import dataclass, field
 from decimal import Decimal, ROUND_HALF_UP
