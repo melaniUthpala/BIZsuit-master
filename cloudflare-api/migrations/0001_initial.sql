@@ -65,7 +65,7 @@ CREATE TABLE IF NOT EXISTS business_settings (
   address TEXT, phone TEXT, email TEXT, gstin TEXT, fssai TEXT, upi_id TEXT,
   currency_symbol TEXT NOT NULL DEFAULT 'Rs.', prices_include_tax INTEGER NOT NULL DEFAULT 0,
   default_tax_rate NUMERIC NOT NULL DEFAULT 5, gst_registration TEXT NOT NULL DEFAULT 'regular',
-  default_tax_class_id TEXT, invoice_prefix TEXT NOT NULL DEFAULT 'INV', receipt_footer TEXT,
+  default_tax_class_id TEXT REFERENCES tax_classes(id), invoice_prefix TEXT NOT NULL DEFAULT 'INV', receipt_footer TEXT,
   loyalty_enabled INTEGER NOT NULL DEFAULT 1, loyalty_points_per_100 INTEGER NOT NULL DEFAULT 1,
   loyalty_point_value NUMERIC NOT NULL DEFAULT 1, store_enabled INTEGER NOT NULL DEFAULT 0,
   qr_ordering_enabled INTEGER NOT NULL DEFAULT 0, qr_payment_mode TEXT NOT NULL DEFAULT 'both',
@@ -99,7 +99,7 @@ CREATE TABLE IF NOT EXISTS products (
   id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL REFERENCES global_vendors(id),
   category_id TEXT REFERENCES product_categories(id), brand_id TEXT REFERENCES brands(id),
   name TEXT NOT NULL, description TEXT, base_price NUMERIC NOT NULL, cost_price NUMERIC,
-  tax_rate NUMERIC, tax_class_id TEXT, barcode TEXT, sku TEXT,
+  tax_rate NUMERIC, tax_class_id TEXT REFERENCES tax_classes(id), barcode TEXT, sku TEXT,
   unit TEXT NOT NULL DEFAULT 'pcs', is_veg INTEGER, print_to_kitchen INTEGER NOT NULL DEFAULT 0,
   track_stock INTEGER NOT NULL DEFAULT 0, low_stock_threshold INTEGER,
   sort_order INTEGER NOT NULL DEFAULT 0, channel_prices TEXT,
@@ -108,6 +108,7 @@ CREATE TABLE IF NOT EXISTS products (
 );
 CREATE INDEX IF NOT EXISTS ix_products_tenant ON products(tenant_id);
 CREATE INDEX IF NOT EXISTS ix_products_barcode ON products(tenant_id, barcode);
+CREATE UNIQUE INDEX IF NOT EXISTS uq_products_tenant_active_barcode ON products(tenant_id, barcode) WHERE barcode IS NOT NULL AND is_active = 1;
 CREATE TABLE IF NOT EXISTS product_variants (
   id TEXT PRIMARY KEY, product_id TEXT NOT NULL REFERENCES products(id),
   variant_name TEXT NOT NULL, price_modifier NUMERIC NOT NULL DEFAULT 0,
@@ -185,6 +186,7 @@ CREATE TABLE IF NOT EXISTS attendance_records (
   note TEXT, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 CREATE INDEX IF NOT EXISTS ix_attendance_tenant_staff_date ON attendance_records(tenant_id, staff_id, work_date);
+CREATE UNIQUE INDEX IF NOT EXISTS uq_attendance_one_open_shift_per_staff ON attendance_records(tenant_id, staff_id) WHERE clock_out IS NULL;
 CREATE TABLE IF NOT EXISTS leave_requests (
   id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL REFERENCES global_vendors(id),
   staff_id TEXT NOT NULL REFERENCES users(id), start_date TEXT NOT NULL, end_date TEXT NOT NULL,
