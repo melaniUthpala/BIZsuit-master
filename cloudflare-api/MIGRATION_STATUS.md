@@ -28,7 +28,7 @@ D1 is SQLite-compatible, not PostgreSQL. Tenant isolation must be enforced in ev
 - The inspected orders migration has a unique (tenant_id, code) constraint and a (tenant_id, created_at) index. order_items has a parent-order relationship and an order_id index.
 - backend/alembic/env.py builds migrations from Base.metadata and injects PostgreSQL RLS policy SQL for new tenant tables. That mechanism is PostgreSQL-specific and is not a D1 migration generator.
 
-This is a partial migration audit, not yet a complete schema specification. All 67 revisions and every model's columns, defaults, constraints, indexes, and foreign keys must be reconciled before filling migrations/0001_initial.sql.
+This is a partial migration audit, not yet a complete schema specification. Actual upgrade bodies have now been inspected for 0024–0047, 0048–0067 with gaps noted in the audit file; initial table-creation revisions and final ORM-vs-migration reconciliation remain. Do not fill migrations/0001_initial.sql until that work is complete.
 
 ## Status
 - [x] Isolated cloudflare-migration branch created from main.
@@ -44,7 +44,7 @@ This is a partial migration audit, not yet a complete schema specification. All 
 - [x] Inspect all registered ORM model modules and record the proposed D1 tenant-isolation architecture in ARCHITECTURE_DECISION.md.
 - [x] Replace scaffold wildcard CORS with an origin allowlist and add trace IDs/security response headers; runtime/typecheck verification is still pending.
 - [x] Inspect actual Alembic upgrade bodies for revisions 0024–0025, 0028–0030, 0033–0034, 0041–0046, and 0048–0059; document added columns, foreign keys, defaults, data backfills, permission changes, and record-immutability rules (partial; remaining revisions and final ORM comparison still pending).
-- [ ] Inspect remaining migration bodies (including 0026–0027, 0031–0032, 0035–0040, 0047, and 0060–0067) and reconcile every final ORM column, type, default, index, constraint, and foreign key.
+- [x] Inspect actual upgrade bodies for revisions 0026–0027, 0031–0032, 0035–0040, 0047, 0056, and 0060–0067; record table columns, defaults, constraints, indexes, and RLS behavior. Initial create revisions and final ORM-vs-migration comparison are still outstanding.
 - [ ] Design and review D1 schema before migrating any data.
 - [ ] Port authentication, password hashing, JWT, refresh tokens, and session revocation.
 - [ ] Port tenant isolation and authorization checks.
@@ -60,3 +60,8 @@ This is a partial migration audit, not yet a complete schema specification. All 
 - Do not point the production mobile app at this scaffold until all required routes and tests pass.
 - Never commit secrets, production credentials, or database contents.
 - Do not migrate or overwrite production data without a verified backup and reconciliation plan.
+
+### Latest verified progress
+- [x] Directly inspect and document email templates/logs, global tax presets/rates, tenant tax classes/rates, global subscription offers, product version history, attendance, leave, and payroll migration bodies.
+- [x] Record payroll exact decimal precision, currency default, and unique staff-period key.
+- [ ] Complete initial table-creation revision review and compare every final ORM model field against the full migration chain.
