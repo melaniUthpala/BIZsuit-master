@@ -97,7 +97,6 @@ function QrOrderingSettings() {
       return;
     }
     setSaving(true);
-    setServerError(null);
     try {
       const settings = await api.put<QrSettings>('/settings', { qr_ordering_enabled: form.enabled });
       let qr = data.qr;
@@ -113,7 +112,6 @@ function QrOrderingSettings() {
        toast.success(settings.qr_ordering_enabled ? 'QR table ordering is on' : 'QR table ordering saved');
     } catch (e) {
       const message = e instanceof ApiError && (e.status === 403 || e.status === 422) ? e.message : errorMessage(e);
-      setServerError(message);
       toast.error(message);
     } finally {
       setSaving(false);
