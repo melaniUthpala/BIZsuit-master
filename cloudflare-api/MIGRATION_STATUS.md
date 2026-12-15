@@ -48,6 +48,7 @@ This is a partial migration audit, not yet a complete schema specification. Actu
 - [ ] Design and review D1 schema before migrating any data.
 - [ ] Port authentication, password hashing, JWT, refresh tokens, and session revocation; see AUTH_PORT_DESIGN.md for verified compatibility constraints.
 - [ ] Port tenant isolation and authorization checks.
+- [x] Add initial read-only D1 tenant-scoped query primitives for tables with explicit tenant_id and child rows scoped through tenant-owned parents; add tests for bound tenant predicates, invalid tenant IDs, SQL identifier injection, tenant override rejection, and parent-tenant scoping. These helpers are not yet wired into auth middleware or feature routes.
 - [ ] Port POS, inventory, orders, catalog, reports, kitchen, tables, CRM, taxes, offers, subscriptions, attendance, leave, payroll, and offline sync.
 - [ ] Replace Redis-dependent flows with KV/Durable Objects/D1 as appropriate.
 - [ ] Move file storage to R2.
@@ -81,3 +82,9 @@ This is a partial migration audit, not yet a complete schema specification. Actu
 - [x] Add scaffold health, error response and trace-ID tests.
 - [x] GitHub Actions run 49639661925 (commit deff5100dcbef7ef7eb3b26095b10c6726dc6280) completed successfully: dependency install, TypeScript typecheck, and scaffold/unit tests passed. This validates the scaffold only, not feature/API parity.
 - [ ] Implement D1 schema only after final field/constraint reconciliation; initial SQL remains a placeholder.
+
+
+### Latest verification (tenant query primitives)
+- [x] Commit 0c677774b6fd7f35e02e6a2bcc1436bc9ceaf813 passed GitHub Actions run 49640660041: dependency installation, production dependency audit, TypeScript typecheck, and unit tests all succeeded.
+- [x] Initial tenant-scoped D1 read helpers and their unit tests are present under src/lib/tenant-db.ts and src/lib/tenant-db.test.ts.
+- [ ] Integrate these primitives only after verified authentication middleware supplies tenantId from the validated session; add tenant-safe write/update/delete helpers and cross-tenant mutation tests before any business route is considered ported.
