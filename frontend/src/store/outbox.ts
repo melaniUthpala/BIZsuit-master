@@ -49,10 +49,18 @@ export async function ensureOutboxHydrated(): Promise<void> {
   if (useOutbox.persist.hasHydrated()) return;
   if (!hydrationPromise) {
     hydrationPromise = new Promise<void>((resolve) => {
-      const unsubscribe = useOutbox.persist.onFinishHydration(() => {
+      let unsubscribe = () => {};
+      let finished = false;
+      const finish = () => {
+        if (finished) return;
+        finished = true;
         unsubscribe();
         resolve();
-      });
+      };
+      unsubscribe = useOutbox.persist.onFinishHydration(finish);
+      // Hydration can finish between the first hasHydrated() check and listener registration.
+      // Re-check after subscribing so callers never wait forever on an already-fired event.
+      if (useOutbox.persist.hasHydrated()) finish();
     });
   }
   await hydrationPromise;
