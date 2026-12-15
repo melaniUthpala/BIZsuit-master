@@ -168,7 +168,7 @@ function validateProductBody(body: CatalogWriteBody, creating: boolean): string 
   return null;
 }
 
-async function productSnapshot(c: Parameters<Parameters<typeof catalog.get>[1]>[0], tenantId: string, productId: string) {
+async function productSnapshot(c: CatalogContext, tenantId: string, productId: string) {
   const row = await c.env.DB.prepare("SELECT id, name, description, base_price, cost_price, tax_rate, tax_class_id, channel_prices, category_id, brand_id, barcode, sku, unit, is_veg, is_active, print_to_kitchen, track_stock, low_stock_threshold, sort_order FROM products WHERE id = ? AND tenant_id = ? LIMIT 1")
     .bind(productId, tenantId).first<Record<string, unknown>>();
   if (!row) return null;
@@ -178,7 +178,7 @@ async function productSnapshot(c: Parameters<Parameters<typeof catalog.get>[1]>[
   return { ...row, channel_prices: row.channel_prices ? JSON.parse(String(row.channel_prices)) : {}, variants: variants.results };
 }
 
-async function appendProductVersion(c: Parameters<Parameters<typeof catalog.get>[1]>[0], tenantId: string, productId: string, change: string) {
+async function appendProductVersion(c: CatalogContext, tenantId: string, productId: string, change: string) {
   const current = await productSnapshot(c, tenantId, productId);
   if (!current) throw new Error("Product not found after write");
   const latest = await c.env.DB.prepare("SELECT COALESCE(MAX(version), 0) AS version FROM product_versions WHERE tenant_id = ? AND product_id = ?")
