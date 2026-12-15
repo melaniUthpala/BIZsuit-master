@@ -55,7 +55,7 @@ def _item(row):
 
 @router.post("/punch-in")
 async def punch_in(
-    access: Access = Depends(require("staff.view", feature="staff")),
+    access: Access = Depends(require("staff.self", feature="staff")),
     db: AsyncSession = Depends(get_tenant_db),
 ):
     if not access.staff_id:
@@ -86,7 +86,7 @@ async def punch_in(
 
 @router.post("/punch-out")
 async def punch_out(
-    access: Access = Depends(require("staff.view", feature="staff")),
+    access: Access = Depends(require("staff.self", feature="staff")),
     db: AsyncSession = Depends(get_tenant_db),
 ):
     if not access.staff_id:
@@ -114,7 +114,7 @@ async def attendance_history(
     date_to: date | None = None,
     limit: int = Query(100, ge=1, le=500),
     offset: int = Query(0, ge=0),
-    access: Access = Depends(require("staff.view", feature="staff")),
+    access: Access = Depends(require("staff.self", feature="staff")),
     db: AsyncSession = Depends(get_tenant_db),
 ):
     if date_from and date_to and date_to < date_from:
