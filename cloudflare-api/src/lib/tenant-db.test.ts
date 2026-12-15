@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { insertTenantRow, selectTenantChildren, selectTenantRows, updateTenantRow } from "./tenant-db";
+import { deleteTenantRow, insertTenantRow, selectTenantChildren, selectTenantRows, updateTenantRow } from "./tenant-db";
 
 const TENANT = "11111111-1111-4111-8111-111111111111";
 
@@ -86,11 +86,36 @@ describe("tenant-scoped D1 writes", () => {
     expect(mock.bind).toHaveBeenCalledWith("Coffee", "p1", TENANT);
   });
 
-  it("rejects updates to append-only business records", async () => {
+  it("allows tenant-scoped order status transitions", async () => {
     const mock = fakeWriteDb();
-    await expect(updateTenantRow(mock.db, "orders", "o1", { status: "cancelled" }, TENANT))
-      .rejects.toThrow("append-only");
+    await updateTenantRow(mock.db, "orders", "o1", { status: "cancelled" }, TENANT);
+    expect(mock.prepare).toHaveBeenCalledWith(
+      'UPDATE "orders" SET "status" = ? WHERE "id" = ? AND "tenant_id" = ?',
+    );
+  });
+
+  it.each(["audit_logs", "product_versions"])("blocks updates to %s", async (table) => {
+    const mock = fakeWriteDb();
+    await expect(updateTenantRow(mock.db, table, "r1", { note: "change" }, TENANT))
+      .rejects.toThrow("cannot be updated");
     expect(mock.prepare).not.toHaveBeenCalled();
+  });
+
+  it.each(["orders", "payments", "kots", "customers", "products", "product_categories", "inventory_logs", "tables", "audit_logs", "product_versions"])(
+    "blocks deletion of protected table %s", async (table) => {
+      const mock = fakeWriteDb();
+      await expect(deleteTenantRow(mock.db, table, "r1", TENANT)).rejects.toThrow("cannot be deleted");
+      expect(mock.prepare).not.toHaveBeenCalled();
+    },
+  );
+
+  it("deletes a normal row only within the authenticated tenant", async () => {
+    const mock = fakeWriteDb();
+    await deleteTenantRow(mock.db, "offers", "offer-1", TENANT);
+    expect(mock.prepare).toHaveBeenCalledWith(
+      'DELETE FROM "offers" WHERE "id" = ? AND "tenant_id" = ?',
+    );
+    expect(mock.bind).toHaveBeenCalledWith("offer-1", TENANT);
   });
 
   it("rejects malformed tenant ids before writing", async () => {
