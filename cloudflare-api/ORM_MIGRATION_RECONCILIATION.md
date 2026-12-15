@@ -100,3 +100,27 @@ The roles and audit_logs creation migrations include PostgreSQL role grants and 
 ## Audit coverage update
 
 All 67 revision files have now been enumerated. Direct upgrade-body inspection has been performed for revisions 0024–0034, 0041–0046, 0048–0063, and 0067 in this pass. This does **not** yet mean the schema audit is complete: initial table-creation revisions, revisions 0035–0040 and 0047, and the final ORM definitions still need a complete column/constraint/index/default reconciliation before SQL generation.
+
+
+## Newly inspected migration bodies (0035–0040, 0047, 0056, 0064–0066)
+
+- **0035 email_templates:** tenant-owned UUID table; required key, subject, heading and body; optional button_text/button_url/accent_color; enabled defaults true; updated_at defaults now; unique (tenant_id, key), tenant index and RLS.
+- **0036 email_logs:** tenant-owned UUID table; to_email, template_key, subject; status defaults queued; optional error/customer_id/order_id/offer_id/context/sent_at; created_at defaults now; indexes (tenant_id, created_at) and tenant_id; RLS. The inspected revision defines no FKs for the optional customer/order/offer identifiers, so do not invent them in D1.
+- **0037 tax_presets:** global platform table keyed by string key; name required; optional hsn_sac/description; is_active defaults true; sort_order defaults 0; created_at/updated_at default now.
+- **0038 tax_preset_rates:** global table with UUID id, preset_key FK to tax_presets.key, effective_from, required JSON components, total_rate Numeric(5,2), optional note, created_at; unique (preset_key, effective_from) and preset_key index.
+- **0039 tax_classes:** tenant-owned UUID table; name/code required; optional hsn_sac/preset_key; follow_preset and is_active default true; timestamps; unique (tenant_id, code), tenant index and RLS. The inspected revision does not declare preset_key as an FK.
+- **0040 tax_class_rates:** UUID id, tax_class_id FK to tax_classes, effective_from, JSON components, total_rate Numeric(5,2), optional note, source defaults manual, created_at; unique (tax_class_id, effective_from), tax_class_id index and child RLS through tax_classes.
+- **0047 subscription_offers:** global table with UUID id; optional unique code; required name; optional description; discount_type defaults percent; discount_value Numeric(10,2) defaults 0; extra_days defaults 0; optional JSON plan_keys; min_months defaults 1; optional starts_at/ends_at/max_redemptions; redemptions defaults 0; new_businesses_only defaults false; show_to_owners and is_active default true; created_at/updated_at defaults now. No tenant_id is present in this revision.
+- **0056 product_versions:** tenant-owned UUID table; product_id FK to products; version integer; required JSON snapshot and change; optional changed_by_staff_id and changed_by_name; created_at defaults now; unique (product_id, version), indexes on product_id and tenant_id, tenant RLS. Revision 0059 later revokes UPDATE/DELETE for the normal application DB role.
+- **0064 attendance_records:** tenant-owned UUID table; staff_id FK users.id; work_date DATE; clock_in required datetime; optional clock_out; status varchar(20) defaults present; optional note; created_at defaults now; nullable updated_at; indexes tenant_id and (tenant_id, staff_id, work_date); tenant RLS.
+- **0065 leave_requests:** tenant-owned UUID table; staff_id FK users.id; start_date/end_date; leave_type varchar(30) defaults annual; optional reason; status varchar(20) defaults pending; optional reviewer_staff_id, review_note, reviewed_at; timestamps; indexes tenant_id and (tenant_id, staff_id, start_date, end_date); tenant RLS. The inspected revision does not declare reviewer_staff_id as an FK.
+- **0066 payroll_entries:** tenant-owned UUID table; staff_id FK users.id; period_start/end DATE; base_salary Numeric(12,2); overtime_hours Numeric(8,2); overtime_rate/bonus/deductions Numeric(12,2); numeric defaults are zero; currency varchar(8) defaults LKR; optional note; status varchar(20) defaults draft; optional paid_at; timestamps; unique (tenant_id, staff_id, period_start, period_end); indexes tenant_id and (tenant_id, period_start, period_end); tenant RLS.
+
+### Important implications
+
+- Email delivery records and email template configuration are tenant-scoped; actual sending still needs a queue-based design and provider decision.
+- Tax preset library/rates and subscription offers are global platform data, while tax classes/rates are tenant data. Preserve this distinction.
+- Product version snapshots and audit/business records require append-only controls in the Worker API, not just schema constraints.
+- Payroll monetary precision is explicitly different from tax rate precision. Store exact decimal strings or scaled integers; never convert money through JavaScript floating point.
+- Some optional ID-looking fields in the migration have no declared FK. The D1 schema should mirror verified constraints, and any additional integrity rule must be an explicit reviewed design decision.
+- The final ORM model comparison is still outstanding; migration-body inspection alone is not sufficient to declare the schema complete.
