@@ -1,4 +1,4 @@
-"""Owner controls: GST only with a valid GSTIN, nothing deleted by the business, the owner's private watch list,
+"""Owner controls: tax-free billing regardless of GSTIN, nothing deleted by the business, the owner's private watch list,
 menu versions, and record corrections only through BIZsuit's super admin."""
 import uuid
 import pytest
@@ -30,7 +30,7 @@ def test_gstin_validation():
     assert validate("27AAPFU0939F1Z")[0] is False
 
 @pytest.mark.asyncio
-async def test_gst_is_charged_only_with_a_valid_gstin(client):
+async def test_new_bills_remain_tax_free_with_or_without_a_valid_gstin(client):
     async with AsyncClient(app=app, base_url="http://test") as ac:
         shop = await create_tenant(ac, "nogst", gst=False)
     headers = shop["headers"]
@@ -48,7 +48,7 @@ async def test_gst_is_charged_only_with_a_valid_gstin(client):
     assert resp.status_code == 200 and resp.json()["gstin"] == "27AAPFU0939F1ZV" and resp.json()["charges_gst"] is True
     assert resp.json()["gstin_state"] == "Maharashtra"
     order = (await client.post("/api/v1/orders", headers=headers, json={"items": [{"product_id": thali["id"], "quantity": 1}]})).json()
-    assert order["tax_amount"] == 5.0 and order["bill_type"] == "tax_invoice"
+    assert order["tax_amount"] == 0.0 and order["bill_type"] == "bill_of_supply"
 
 @pytest.mark.asyncio
 async def test_staff_removals_are_kept_and_only_the_owner_sees_them(client, fresh_tenant):
