@@ -77,6 +77,15 @@ describe("tenant-scoped D1 writes", () => {
     expect(mock.bind).toHaveBeenCalledWith("p1", "Tea", TENANT);
   });
 
+  it("never permits an update to change the row primary key", async () => {
+    const mock = fakeWriteDb();
+    await updateTenantRow(mock.db, "products", "p1", { id: "attacker-chosen-id", name: "Coffee" }, TENANT);
+    expect(mock.prepare).toHaveBeenCalledWith(
+      'UPDATE "products" SET "name" = ? WHERE "id" = ? AND "tenant_id" = ?',
+    );
+    expect(mock.bind).toHaveBeenCalledWith("Coffee", "p1", TENANT);
+  });
+
   it("updates with both row id and authenticated tenant predicates", async () => {
     const mock = fakeWriteDb();
     await updateTenantRow(mock.db, "products", "p1", { name: "Coffee", tenant_id: "other" }, TENANT);
