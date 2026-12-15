@@ -72,3 +72,5 @@ This is a partial migration audit, not yet a complete schema specification. Actu
 - [x] Read auth/security, tenant routing, auth service, device sessions, offline sync, and POS settlement logic; document bcrypt compatibility, multi-business membership, session revocation, sync idempotency, and transactional stock/payment behavior.
 - [ ] Inspect initial table-creation migration bodies and complete the final ORM-to-Alembic field/constraint reconciliation.
 - [ ] Implement and test the Worker auth/session/repository layers; no feature route is considered ported yet.
+
+- [x] Inspect initial table-creation upgrade bodies 0002–0023 and document baseline global, tenant, catalog, sales, inventory and platform tables.
