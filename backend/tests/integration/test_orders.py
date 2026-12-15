@@ -149,7 +149,7 @@ async def test_manual_aggregator_order_with_commission(client, fresh_tenant):
     await client.put("/api/v1/channels/SWIGGY", headers=headers, json={"enabled": True, "commission_pct": 20, "price_adjust_pct": 10})
     p = await create_product(client, headers, "Biryani", 200, tax_rate=5)
     order = await _order(client, headers, [{"product_id": p["id"], "quantity": 1}], channel="swiggy", order_type="DELIVERY",
-                         external_order_id="SW-1001", payments=[{"method": "AGGREGATOR", "amount": 231}])
+                         external_order_id="SW-1001", payments=[{"method": "AGGREGATOR", "amount": 220}])
     assert order["channel"] == "SWIGGY"
     assert order["subtotal"] == 220.0  # +10% channel price
     assert order["total_amount"] == 220.0
