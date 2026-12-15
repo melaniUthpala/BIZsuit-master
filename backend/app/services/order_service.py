@@ -613,9 +613,12 @@ def tax_breakup(items) -> list[dict]:
     """Per GST rate: taxable value and CGST/SGST/IGST amounts, from the bill lines' own snapshots."""
     groups: dict[Decimal, dict] = {}
     for item in billable(items):
+        tax = Decimal(item.tax_amount or 0)
+        # Tax-free bills must not display zero-value tax rows; historical taxed lines remain intact.
+        if tax <= ZERO:
+            continue
         rate = Decimal(item.tax_rate or 0)
         g = groups.setdefault(rate, {"taxable": ZERO, "cgst": ZERO, "sgst": ZERO, "igst": ZERO, "tax": ZERO})
-        tax = Decimal(item.tax_amount or 0)
         g["tax"] += tax
         g["taxable"] += money(tax * 100 / rate) if rate else Decimal(item.subtotal or 0)
         components = item.tax_components or []
