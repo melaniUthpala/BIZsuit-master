@@ -1,9 +1,8 @@
 # BIZsuit Cloudflare Migration
 
-This is a separate migration workspace. The existing Python/FastAPI backend and the `main` branch remain unchanged.
+This is a separate migration workspace. The existing Python/FastAPI backend and the main branch remain unchanged.
 
 ## Target architecture
-
 - Cloudflare Workers + Hono: HTTP API runtime
 - Cloudflare D1: relational data
 - Cloudflare KV: short-lived cache and rate-limit support where appropriate
@@ -11,18 +10,34 @@ This is a separate migration workspace. The existing Python/FastAPI backend and 
 - Cloudflare Cron Triggers: scheduled jobs
 
 ## Important compatibility notes
-
 The current backend uses FastAPI, SQLAlchemy async sessions, PostgreSQL-specific row-level security, asyncpg, Redis, background asyncio workers, and local OCR libraries. These cannot be copied directly into a Worker. Each feature must be ported and tested deliberately.
 
 D1 is SQLite-compatible, not PostgreSQL. Tenant isolation must be enforced in every data-access path and tested before production use. The existing PostgreSQL RLS policy must not be assumed to carry over.
 
-## Status
+## Schema and migration investigation
+- The main branch contains 67 Alembic revision files, numbered 0001 through 0067.
+- The inspected latest chain is sequential: 0064 revises 0063, 0065 revises 0064, 0066 revises 0065, and 0067 revises 0066.
+- Revision 0064 creates tenant-scoped attendance_records and indexes (tenant_id, staff_id, work_date).
+- Revision 0065 creates tenant-scoped leave_requests and indexes (tenant_id, staff_id, start_date, end_date).
+- Revision 0066 creates tenant-scoped payroll_entries, including LKR currency default, decimal salary/overtime/bonus/deduction fields, and a unique key on (tenant_id, staff_id, period_start, period_end).
+- Revision 0067 adds the staff.self permission to the built-in cashier, waiter, and kitchen roles.
+- Sales models confirm order_items and payments are child records whose tenant scope is inherited through orders; a D1 port must validate the parent order tenant on every read/write.
+- Existing migration logic includes PostgreSQL-specific operations, including RLS, role grants/revokes, interval/date arithmetic, JSON casts, and PostgreSQL functions. The original migration scripts cannot simply be replayed against D1.
+- The inspected orders migration has a unique (tenant_id, code) constraint and a (tenant_id, created_at) index. order_items has a parent-order relationship and an order_id index.
+- backend/alembic/env.py builds migrations from Base.metadata and injects PostgreSQL RLS policy SQL for new tenant tables. That mechanism is PostgreSQL-specific and is not a D1 migration generator.
 
-- [x] Isolated `cloudflare-migration` branch created from `main`.
+This is a partial migration audit, not yet a complete schema specification. All 67 revisions and every model's columns, defaults, constraints, indexes, and foreign keys must be reconciled before filling migrations/0001_initial.sql.
+
+## Status
+- [x] Isolated cloudflare-migration branch created from main.
 - [x] Worker/Hono project scaffold added.
 - [x] D1, KV, and R2 binding placeholders added.
 - [x] Root and health endpoints added.
-- [ ] Inventory every existing API route, model, schema, permission, and migration.
+- [x] Model registry and model-module inventory recorded.
+- [x] Full Alembic revision directory enumerated (67 files).
+- [x] Inspected the latest attendance, leave, payroll, and staff-permission revisions.
+- [x] Inspected sales order and order-item schema details.
+- [ ] Reconcile all 67 migration bodies with every model column and constraint.
 - [ ] Design and review D1 schema before migrating any data.
 - [ ] Port authentication, password hashing, JWT, refresh tokens, and session revocation.
 - [ ] Port tenant isolation and authorization checks.
@@ -34,7 +49,6 @@ D1 is SQLite-compatible, not PostgreSQL. Tenant isolation must be enforced in ev
 - [ ] Deploy a staging Worker and verify before changing the app API URL.
 
 ## Safety rules
-
 - Do not delete or rewrite the existing backend during migration.
 - Do not point the production mobile app at this scaffold until all required routes and tests pass.
 - Never commit secrets, production credentials, or database contents.
