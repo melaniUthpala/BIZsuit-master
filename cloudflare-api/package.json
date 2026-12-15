@@ -7,7 +7,8 @@
     "dev": "wrangler dev",
     "deploy": "wrangler deploy",
     "typecheck": "tsc --noEmit",
-    "cfTypegen": "wrangler types"
+    "cfTypegen": "wrangler types",
+    "test": "vitest run"
   },
   "dependencies": {
     "hono": "^4.7.2"
@@ -15,6 +16,7 @@
   "devDependencies": {
     "@cloudflare/workers-types": "^4.20261216.0",
     "typescript": "^5.8.3",
-    "wrangler": "^4.5.0"
+    "wrangler": "^4.5.0",
+    "vitest": "^3.2.4"
   }
 }
