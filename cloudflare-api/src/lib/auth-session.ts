@@ -89,3 +89,30 @@ export async function authenticateBusinessSession(
     sessionVersion: row.session_version,
   };
 }
+
+
+export interface AuthD1WriteDatabase {
+  prepare(query: string): {
+    bind(...values: unknown[]): {
+      run(): Promise<{ success: boolean; meta?: { changes?: number } }>;
+    };
+  };
+}
+
+/** Revoke one device session only when it belongs to the authenticated global user. */
+export async function revokeOwnedSession(
+  db: AuthD1WriteDatabase,
+  sessionId: string,
+  userId: string,
+  reason: string,
+  nowIso = new Date().toISOString(),
+): Promise<boolean> {
+  if (!sessionId || !userId) throw new Error("Session and user identifiers are required");
+  const result = await db.prepare(`
+    UPDATE user_sessions
+    SET revoked_at = ?, revoked_reason = ?
+    WHERE id = ? AND user_id = ? AND revoked_at IS NULL
+  `).bind(nowIso, reason.slice(0, 120), sessionId, userId).run();
+  if (!result.success) throw new Error("Could not revoke session");
+  return (result.meta?.changes ?? 0) > 0;
+}
