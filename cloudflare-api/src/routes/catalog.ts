@@ -2,9 +2,9 @@ import { Hono } from "hono";
 import { requireBusinessAuth, requireBusinessRoles, type BusinessAuthEnv } from "../lib/business-auth";
 
 const catalog = new Hono<BusinessAuthEnv>();
-const canViewMenu = [requireBusinessAuth, requireBusinessRoles("owner", "manager", "cashier", "waiter", "kitchen")];
+catalog.use("*", requireBusinessAuth, requireBusinessRoles("owner", "manager", "cashier", "waiter", "kitchen"));
 
-catalog.get("/catalog/categories", ...canViewMenu, async (c) => {
+catalog.get("/catalog/categories", async (c) => {
   const tenantId = c.get("businessPrincipal").tenantId;
   const includeInactive = c.req.query("include_inactive") === "true";
   const sql = `SELECT id, name, sort_order, is_active
@@ -17,7 +17,7 @@ catalog.get("/catalog/categories", ...canViewMenu, async (c) => {
   return c.json(result.results.map((row) => ({ ...row, is_active: row.is_active === 1 })));
 });
 
-catalog.get("/catalog/products", ...canViewMenu, async (c) => {
+catalog.get("/catalog/products", async (c) => {
   const tenantId = c.get("businessPrincipal").tenantId;
   const q = (c.req.query("q") || "").trim().slice(0, 60);
   const categoryId = c.req.query("category_id");
@@ -85,7 +85,7 @@ catalog.get("/catalog/products", ...canViewMenu, async (c) => {
   })));
 });
 
-catalog.get("/catalog/products/by-barcode/:code", ...canViewMenu, async (c) => {
+catalog.get("/catalog/products/by-barcode/:code", async (c) => {
   const tenantId = c.get("businessPrincipal").tenantId;
   const code = (c.req.param("code") || "").trim().slice(0, 48);
   const product = await c.env.DB.prepare(`SELECT id, name, description, base_price, cost_price, tax_rate,
