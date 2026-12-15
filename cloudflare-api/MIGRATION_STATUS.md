@@ -74,3 +74,10 @@ This is a partial migration audit, not yet a complete schema specification. Actu
 - [ ] Implement and test the Worker auth/session/repository layers; no feature route is considered ported yet.
 
 - [x] Inspect initial table-creation upgrade bodies 0002–0023 and document baseline global, tenant, catalog, sales, inventory and platform tables.
+
+### Worker implementation progress
+- [x] Add BigInt-backed exact decimal helpers; reject excess precision and avoid JS Number arithmetic.
+- [x] Add Vitest runner and unit tests for decimal behavior.
+- [x] Add scaffold health, error response and trace-ID tests.
+- [ ] Install dependencies and execute `npm test` and `npm run typecheck` in a local/CI environment; no passing test claim until execution.
+- [ ] Implement D1 schema only after final field/constraint reconciliation; initial SQL remains a placeholder.
