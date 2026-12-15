@@ -68,10 +68,10 @@ async def sync_pull(data: SyncPullRequest, access: Access = Depends(get_access),
                    for t in tables],
         "brands": [{"id": str(b.id), "name": b.name, "is_active": b.is_active} for b in brands],
         "customers": [serialize_customer(c) for c in customers],
-        # Lets the device preview the right GST offline: product.tax_class_id → rate in effect now (server re-prices anyway)
+        # Legacy tax metadata is synchronized for compatibility with old records/settings only.
+        # New online and offline bills are always repriced tax-free by the server.
         "tax": {
-            # what bills actually do: "regular" only with a valid GSTIN
-            "registration": settings.gst_registration if charges_gst(settings.gst_registration, settings.gstin) or settings.gst_registration != "regular" else "unregistered",
+            "registration": settings.gst_registration,
             "default_tax_class_id": str(settings.default_tax_class_id) if settings.default_tax_class_id else None,
             "classes": [{"id": str(c.id), "name": c.name, "is_active": c.is_active,
                          "rates": [{"effective_from": r.effective_from.isoformat() + "Z", "total_rate": float(r.total_rate)} for r in c.rates]}
