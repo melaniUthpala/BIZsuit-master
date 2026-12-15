@@ -1,6 +1,6 @@
 import { Hono } from "hono";
 import { describe, expect, it, vi } from "vitest";
-import { requireBusinessAuth, requireBusinessRoles } from "./business-auth";
+import { requireBusinessAuth, requireBusinessRoles, requireBusinessPermission } from "./business-auth";
 import { signBizSuitToken, type BizSuitTokenClaims } from "./jwt";
 
 const SECRET = "business-auth-test-secret-at-least-32-characters";
@@ -151,5 +151,55 @@ describe("requireBusinessRoles middleware", () => {
       headers: { Authorization: `Bearer ${token}` },
     }, env);
     expect(response.status).toBe(403);
+  });
+});
+
+
+describe("requireBusinessPermission middleware", () => {
+  function permissionApp(first: ReturnType<typeof vi.fn>) {
+    const app = new Hono();
+    app.get("/menu", requireBusinessAuth, requireBusinessPermission("menu.view"), (c) => c.json({ success: true }));
+    const DB = { prepare: vi.fn(() => ({ bind: vi.fn(() => ({ first })) })) } as unknown as D1Database;
+    return { app, env: { DB, JWT_SECRET: SECRET } as never };
+  }
+
+  it("allows an owner without looking up a role row", async () => {
+    const first = vi.fn(async () => validRow);
+    const { app, env } = permissionApp(first);
+    const token = await signBizSuitToken(claims, SECRET);
+    const response = await app.request("/menu", { headers: { Authorization: `Bearer ${token}` } }, env);
+    expect(response.status).toBe(200);
+    expect(first).toHaveBeenCalledOnce();
+  });
+
+  it("allows a custom role only when its tenant role grants the permission", async () => {
+    const first = vi.fn()
+      .mockResolvedValueOnce({ ...validRow, membership_role: "menu_reader" })
+      .mockResolvedValueOnce({ permissions: JSON.stringify(["menu.view"]) });
+    const { app, env } = permissionApp(first);
+    const token = await signBizSuitToken({ ...claims, role: "menu_reader" }, SECRET);
+    const response = await app.request("/menu", { headers: { Authorization: `Bearer ${token}` } }, env);
+    expect(response.status).toBe(200);
+    expect(first).toHaveBeenCalledTimes(2);
+  });
+
+  it("denies a custom role without the requested permission", async () => {
+    const first = vi.fn()
+      .mockResolvedValueOnce({ ...validRow, membership_role: "menu_reader" })
+      .mockResolvedValueOnce({ permissions: JSON.stringify(["reports.view"]) });
+    const { app, env } = permissionApp(first);
+    const token = await signBizSuitToken({ ...claims, role: "menu_reader" }, SECRET);
+    const response = await app.request("/menu", { headers: { Authorization: `Bearer ${token}` } }, env);
+    expect(response.status).toBe(403);
+  });
+
+  it("fails closed when the role permission lookup is unavailable", async () => {
+    const first = vi.fn()
+      .mockResolvedValueOnce({ ...validRow, membership_role: "menu_reader" })
+      .mockRejectedValueOnce(new Error("D1 unavailable"));
+    const { app, env } = permissionApp(first);
+    const token = await signBizSuitToken({ ...claims, role: "menu_reader" }, SECRET);
+    const response = await app.request("/menu", { headers: { Authorization: `Bearer ${token}` } }, env);
+    expect(response.status).toBe(503);
   });
 });
