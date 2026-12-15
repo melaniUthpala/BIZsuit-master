@@ -1,5 +1,6 @@
 import { Hono } from "hono";
 import { cors } from "hono/cors";
+import catalogRoutes from "./routes/catalog";
 
 type Bindings = {
   DB: D1Database;
@@ -52,6 +53,8 @@ app.use("*", async (c, next) => {
   c.header("X-Frame-Options", "DENY");
   c.header("Referrer-Policy", "strict-origin-when-cross-origin");
 });
+
+app.route("/api/v1", catalogRoutes);
 
 app.get("/", (c) =>
   c.json({
