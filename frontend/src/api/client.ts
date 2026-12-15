@@ -236,5 +236,6 @@ export const api = {
   getWithMeta: <T = any>(path: string, opts?: RequestOptions) => requestWithMeta<T>('GET', path, opts),
   post: <T = any>(path: string, body?: unknown, opts?: RequestOptions) => request<T>('POST', path, { ...opts, body }),
   put: <T = any>(path: string, body?: unknown, opts?: RequestOptions) => request<T>('PUT', path, { ...opts, body }),
+  patch: <T = any>(path: string, body?: unknown, opts?: RequestOptions) => request<T>('PATCH', path, { ...opts, body }),
   delete: <T = any>(path: string, opts?: RequestOptions) => request<T>('DELETE', path, opts),
 };
