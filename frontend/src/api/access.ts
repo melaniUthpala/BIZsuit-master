@@ -200,3 +200,16 @@ export const leaveApi = {
   create: (body: { start_date: string; end_date: string; leave_type: string; reason?: string }) => api.post<LeaveRequest>('/leave', body),
   review: (id: string, status: 'approved' | 'rejected', review_note?: string) => api.patch<LeaveRequest>(`/leave/${encodeURIComponent(id)}`, { status, review_note }),
 };
+
+
+// --- Payroll and overtime -----------------------------------------------------------------------------------
+export interface PayrollEntry {
+  id: string; staff_id: string; period_start: string; period_end: string; base_salary: string;
+  overtime_hours: string; overtime_rate: string; overtime_pay: string; bonus: string; deductions: string;
+  net_pay: string; currency: string; note: string | null; status: 'draft' | 'approved' | 'paid'; paid_at: string | null;
+}
+export const payrollApi = {
+  list: (staff_id?: string) => api.get<PayrollEntry[]>('/payroll', { query: { staff_id } }),
+  create: (body: { staff_id: string; period_start: string; period_end: string; base_salary: string; overtime_hours: string; overtime_rate: string; bonus: string; deductions: string; currency: string; note?: string }) => api.post<PayrollEntry>('/payroll', body),
+  setStatus: (id: string, status: 'draft' | 'approved' | 'paid') => api.patch<PayrollEntry>(`/payroll/${encodeURIComponent(id)}`, { status }),
+};
