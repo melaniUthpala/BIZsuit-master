@@ -114,7 +114,7 @@ const DELETE_PROTECTED_TABLES = new Set([
   "orders", "payments", "kots", "customers", "products",
   "product_categories", "inventory_logs", "tables", "audit_logs", "product_versions",
 ]);
-const IDENTIFIER_COLUMNS = new Set(["tenant_id"]);
+const IDENTIFIER_COLUMNS = new Set(["id", "tenant_id"]);
 
 function assertWriteResult(result: { success: boolean }): void {
   if (!result.success) throw new Error("D1 write failed");
