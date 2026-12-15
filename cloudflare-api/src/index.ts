@@ -4,7 +4,6 @@ import { cors } from "hono/cors";
 type Bindings = {
   DB: D1Database;
   CACHE: KVNamespace;
-  FILES: R2Bucket;
   APP_NAME: string;
   APP_ENV: string;
   ALLOWED_ORIGINS?: string;
