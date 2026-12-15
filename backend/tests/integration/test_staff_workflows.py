@@ -24,6 +24,8 @@ async def test_attendance_clock_in_out_and_duplicate_protection(client, fresh_te
     staff = await create_staff(client, owner, "waiter")
     staff_rows = (await client.get("/api/v1/staff", headers=owner)).json()
     staff_id = _staff_id(staff_rows, staff["email"])
+    me = (await client.get("/api/v1/access/me", headers=staff["headers"])).json()
+    assert "staff.self" in me["permissions"]
 
     first = await client.post("/api/v1/attendance/punch-in", headers=staff["headers"])
     assert first.status_code == 200, first.text
@@ -133,7 +135,7 @@ async def test_payroll_calculation_ownership_and_one_way_status(client, fresh_te
 @pytest.mark.asyncio
 async def test_payroll_rejects_staff_from_another_business(client, fresh_tenant):
     owner_a = fresh_tenant["headers"]
-    staff_biz_a = await create_staff(client, owner_a, "cashier")
+    await create_staff(client, owner_a, "cashier")
     other_business = await create_tenant(client, "payroll_other_business", gst=False)
     staff_biz_b = await create_staff(client, other_business["headers"], "cashier")
     staff_rows_b = (await client.get("/api/v1/staff", headers=other_business["headers"])).json()
