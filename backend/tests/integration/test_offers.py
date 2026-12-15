@@ -22,7 +22,7 @@ async def test_auto_offer_applies_above_minimum_and_stops_when_switched_off(clie
     order = await _order(client, headers, [{"product_id": thali["id"], "quantity": 2}], payments=[{"method": "CASH", "amount": 500}])
     assert order["offer_name"] == "Lunch 10%"
     assert order["discount_amount"] == 30.0
-    assert order["total_amount"] == 284.0  # 270 + 13.50 GST, rounded
+    assert order["total_amount"] == 270.0  # tax-free subtotal after discount
 
     small = await _order(client, headers, [{"product_id": thali["id"], "quantity": 1}], payments=[{"method": "CASH", "amount": 200}])
     assert small["offer_name"] is None and small["discount_amount"] == 0.0
@@ -30,7 +30,7 @@ async def test_auto_offer_applies_above_minimum_and_stops_when_switched_off(clie
     resp = await client.put(f"/api/v1/offers/{offer['id']}/active", headers=headers, json={"is_active": False})
     assert resp.json()["state"] == "off"
     again = await _order(client, headers, [{"product_id": thali["id"], "quantity": 2}], payments=[{"method": "CASH", "amount": 500}])
-    assert again["offer_name"] is None and again["total_amount"] == 315.0
+    assert again["offer_name"] is None and again["total_amount"] == 300.0
 
     offers = (await client.get("/api/v1/offers", headers=headers)).json()
     assert offers[0]["redemptions"] == 1
