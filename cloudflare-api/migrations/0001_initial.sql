@@ -328,3 +328,17 @@ CREATE INDEX IF NOT EXISTS ix_products_tenant_active_sort
   ON products(tenant_id, is_active, sort_order);
 CREATE INDEX IF NOT EXISTS ix_orders_tenant_created
   ON orders(tenant_id, created_at);
+
+-- Additional indexes for the high-volume POS, catalog and staff lookup paths.
+CREATE INDEX IF NOT EXISTS ix_users_tenant_active ON users(tenant_id, is_active);
+CREATE INDEX IF NOT EXISTS ix_tables_tenant_location ON tables(tenant_id, location_id, is_active);
+CREATE INDEX IF NOT EXISTS ix_products_tenant_category ON products(tenant_id, category_id, is_active);
+CREATE INDEX IF NOT EXISTS ix_customers_tenant_name ON customers(tenant_id, name);
+CREATE INDEX IF NOT EXISTS ix_orders_tenant_status_created ON orders(tenant_id, status, created_at);
+CREATE INDEX IF NOT EXISTS ix_orders_tenant_location_created ON orders(tenant_id, location_id, created_at);
+CREATE INDEX IF NOT EXISTS ix_order_items_order ON order_items(order_id, created_at);
+CREATE INDEX IF NOT EXISTS ix_payments_order ON payments(order_id, created_at);
+CREATE INDEX IF NOT EXISTS ix_kots_order_created ON kots(order_id, created_at);
+CREATE INDEX IF NOT EXISTS ix_product_variants_product_active ON product_variants(product_id, is_active, sort_order);
+CREATE INDEX IF NOT EXISTS ix_tax_class_rates_class_effective ON tax_class_rates(tax_class_id, effective_from);
+CREATE INDEX IF NOT EXISTS ix_tax_preset_rates_preset_effective ON tax_preset_rates(preset_key, effective_from);
