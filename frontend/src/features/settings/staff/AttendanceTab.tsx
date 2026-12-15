@@ -56,7 +56,7 @@ export function AttendanceTab({ ctx, refreshKey }: { ctx: StaffCtx; refreshKey: 
         {busy ? <ActivityIndicator color={colors.primary} /> : null}
       </Card>
       <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
-        <Text variant="heading">Attendance history</Text>
+        <Text variant="h2">Attendance history</Text>
         <Pressable onPress={refresh} accessibilityRole="button" style={{ padding: 8 }}>
           <Ionicons name="refresh" size={18} color={colors.primary} />
         </Pressable>
