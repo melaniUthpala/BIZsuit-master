@@ -37,9 +37,16 @@ The existing service uses:
 9. Password reset codes must be single-use and consumed atomically. KV TTL alone does not prove single-use under concurrent requests; use a D1 conditional update/transaction or Durable Object coordination.
 10. Keep login response fields and error behavior compatible with the mobile client. Add contract tests from the actual client API usage before switching its base URL.
 
+## Implemented authentication primitives (not a complete auth service)
+
+- Added Worker WebCrypto HS256 JWT signing and verification with a fixed accepted algorithm, signature validation, expiry/future-issued checks, token-type separation, and the source token claim names.
+- Added access/refresh token pair issuance using the source defaults (12-hour access, 30-day refresh) and distinct jti values.
+- Added tests for successful verification, tampering, expiry, future-issued tokens, weak secrets, access/refresh confusion, and token lifetimes.
+- CI run 49642211163 for commit dc93d57346dc2fe0735b48679564b2bba7e755f0 passed typecheck and unit tests after correcting a TypeScript ArrayBuffer typing issue. A subsequent token-pair test addition is being verified separately.
+
 ## Not yet implemented
 
-- JWT signing/verification.
+- D1-backed login, registration, refresh rotation, logout, business switch, and session validation.
 - bcrypt verification or migration.
 - Login, registration, refresh, logout and business-switch endpoints.
 - D1 session tables and tenant-safe repository.
