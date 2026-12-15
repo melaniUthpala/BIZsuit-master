@@ -4,6 +4,7 @@ import catalogRoutes from "./routes/catalog";
 import inventoryRoutes from "./routes/inventory";
 import orderRoutes from "./routes/orders";
 import customerRoutes from "./routes/customers";
+import staffOpsRoutes from "./routes/staff-ops";
 
 type Bindings = {
   DB: D1Database;
@@ -61,6 +62,7 @@ app.route("/api/v1", catalogRoutes);
 app.route("/api/v1", inventoryRoutes);
 app.route("/api/v1", orderRoutes);
 app.route("/api/v1", customerRoutes);
+app.route("/api/v1", staffOpsRoutes);
 
 app.get("/", (c) =>
   c.json({
