@@ -115,7 +115,7 @@ app.add_middleware(CORSMiddleware, allow_origins=settings.cors_origins,
 app.add_middleware(TracingMiddleware)
 
 for module in (auth, catalog, orders, reports, kitchen, inventory, tables, crm, ai, sync, admin, public,
-    integrations, access, platform, offers, email, taxes, subscription, owner, attendance, leave):
+    integrations, access, platform, offers, email, taxes, subscription, owner, attendance, leave, payroll):
     app.include_router(module.router, prefix="/api/v1")
 
 if settings.ENVIRONMENT != "production":
