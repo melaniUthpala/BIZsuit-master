@@ -113,4 +113,205 @@ catalog.get("/catalog/products/by-barcode/:code", async (c) => {
   });
 });
 
+
+type CatalogWriteBody = {
+  name?: unknown; description?: unknown; base_price?: unknown; cost_price?: unknown;
+  tax_rate?: unknown; tax_class_id?: unknown; channel_prices?: unknown; category_id?: unknown;
+  brand_id?: unknown; barcode?: unknown; sku?: unknown; unit?: unknown; is_veg?: unknown;
+  is_active?: unknown; print_to_kitchen?: unknown; track_stock?: unknown;
+  low_stock_threshold?: unknown; sort_order?: unknown;
+  variants?: unknown;
+};
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value !== null && !Array.isArray(value);
+const validText = (value: unknown, max: number, required = false): value is string | null =>
+  value === null ? !required : typeof value === "string" && value.trim().length > (required ? 0 : -1) && value.length <= max;
+const validNumber = (value: unknown, min = 0, max = 1_000_000): value is number =>
+  typeof value === "number" && Number.isFinite(value) && value >= min && value <= max;
+const asFlag = (value: unknown): number => value === true ? 1 : 0;
+
+async function validateCatalogRefs(c: Parameters<Parameters<typeof catalog.get>[1]>[0], tenantId: string, body: CatalogWriteBody) {
+  for (const [field, table] of [["category_id", "product_categories"], ["brand_id", "brands"], ["tax_class_id", "tax_classes"]] as const) {
+    const value = body[field];
+    if (value === undefined || value === null) continue;
+    if (typeof value !== "string" || !UUID_RE.test(value)) return `${field} is invalid`;
+    const row = await c.env.DB.prepare(`SELECT id FROM ${table} WHERE id = ? AND tenant_id = ? LIMIT 1`).bind(value, tenantId).first<{id:string}>();
+    if (!row) return `${field} was not found in this business`;
+  }
+  return null;
+}
+
+function validateProductBody(body: CatalogWriteBody, creating: boolean): string | null {
+  if (!isRecord(body)) return "A JSON object is required";
+  if (creating && !validText(body.name, 120, true)) return "Product name is required (max 120 characters)";
+  if (creating && !validNumber(body.base_price)) return "A valid base_price is required";
+  if (body.name !== undefined && !validText(body.name, 120, true)) return "Product name is invalid";
+  if (body.description !== undefined && !validText(body.description, 500)) return "Description is invalid";
+  for (const key of ["base_price", "cost_price"] as const) if (body[key] !== undefined && body[key] !== null && !validNumber(body[key])) return `${key} is invalid`;
+  if (body.tax_rate !== undefined && body.tax_rate !== null && !validNumber(body.tax_rate, 0, 40)) return "tax_rate is invalid";
+  if (body.barcode !== undefined && body.barcode !== null && (typeof body.barcode !== "string" || body.barcode.length > 48 || !/^[0-9A-Za-z\\-. ]*$/.test(body.barcode))) return "barcode is invalid";
+  if (body.sku !== undefined && body.sku !== null && (typeof body.sku !== "string" || body.sku.length > 48)) return "sku is invalid";
+  if (body.unit !== undefined && body.unit !== null && (typeof body.unit !== "string" || body.unit.length > 12)) return "unit is invalid";
+  if (body.low_stock_threshold !== undefined && body.low_stock_threshold !== null && (!Number.isInteger(body.low_stock_threshold) || Number(body.low_stock_threshold) < 0 || Number(body.low_stock_threshold) > 1_000_000)) return "low_stock_threshold is invalid";
+  if (body.sort_order !== undefined && (!Number.isInteger(body.sort_order) || Number(body.sort_order) < 0 || Number(body.sort_order) > 100_000)) return "sort_order is invalid";
+  for (const key of ["is_veg", "is_active", "print_to_kitchen", "track_stock"] as const) if (body[key] !== undefined && body[key] !== null && typeof body[key] !== "boolean") return `${key} must be boolean`;
+  if (body.channel_prices !== undefined && body.channel_prices !== null && !isRecord(body.channel_prices)) return "channel_prices must be an object";
+  if (body.variants !== undefined) {
+    if (!Array.isArray(body.variants) || body.variants.length > 20) return "variants must contain at most 20 options";
+    for (const v of body.variants) {
+      if (!isRecord(v) || !validText(v.name, 40, true) || !validNumber(v.price)) return "Each variant needs a name and a valid absolute price";
+      if (v.id !== undefined && (typeof v.id !== "string" || !UUID_RE.test(v.id))) return "Variant id is invalid";
+    }
+  }
+  return null;
+}
+
+async function productSnapshot(c: Parameters<Parameters<typeof catalog.get>[1]>[0], tenantId: string, productId: string) {
+  const row = await c.env.DB.prepare("SELECT id, name, description, base_price, cost_price, tax_rate, tax_class_id, channel_prices, category_id, brand_id, barcode, sku, unit, is_veg, is_active, print_to_kitchen, track_stock, low_stock_threshold, sort_order FROM products WHERE id = ? AND tenant_id = ? LIMIT 1")
+    .bind(productId, tenantId).first<Record<string, unknown>>();
+  if (!row) return null;
+  const variants = await c.env.DB.prepare("SELECT id, variant_name AS name, price_modifier, sort_order FROM product_variants WHERE product_id = ? AND is_active = 1 ORDER BY sort_order")
+    .bind(productId).all<Record<string, unknown>>();
+  if (!variants.success) throw new Error("Could not load product variants");
+  return { ...row, channel_prices: row.channel_prices ? JSON.parse(String(row.channel_prices)) : {}, variants: variants.results };
+}
+
+async function appendProductVersion(c: Parameters<Parameters<typeof catalog.get>[1]>[0], tenantId: string, productId: string, change: string) {
+  const current = await productSnapshot(c, tenantId, productId);
+  if (!current) throw new Error("Product not found after write");
+  const latest = await c.env.DB.prepare("SELECT COALESCE(MAX(version), 0) AS version FROM product_versions WHERE tenant_id = ? AND product_id = ?")
+    .bind(tenantId, productId).first<{version:number}>();
+  const version = Number(latest?.version || 0) + 1;
+  const principal = c.get("businessPrincipal");
+  const result = await c.env.DB.prepare("INSERT INTO product_versions (id, tenant_id, product_id, version, snapshot, change, changed_by_staff_id, changed_by_name) VALUES (?, ?, ?, ?, ?, ?, ?, ?)")
+    .bind(crypto.randomUUID(), tenantId, productId, version, JSON.stringify(current), change, principal.staffId, null).run();
+  if (!result.success) throw new Error("Could not record product history");
+}
+
+catalog.post("/catalog/categories", requireBusinessPermission("menu.manage"), async (c) => {
+  const tenantId = c.get("businessPrincipal").tenantId;
+  const body = await c.req.json<unknown>().catch(() => null);
+  if (!isRecord(body) || !validText(body.name, 60, true) || (body.sort_order !== undefined && (!Number.isInteger(body.sort_order) || Number(body.sort_order) < 0 || Number(body.sort_order) > 100000))) {
+    return c.json({ success:false, error:{code:"VALIDATION_ERROR",message:"Category name and sort_order are invalid"} },400);
+  }
+  const name = String(body.name).trim();
+  const existing = await c.env.DB.prepare("SELECT id, name, sort_order, is_active FROM product_categories WHERE tenant_id = ? AND lower(name) = lower(?) LIMIT 1")
+    .bind(tenantId,name).first<{id:string;name:string;sort_order:number;is_active:number}>();
+  if (existing) {
+    if (existing.is_active !== 1) await c.env.DB.prepare("UPDATE product_categories SET is_active = 1, updated_at = CURRENT_TIMESTAMP WHERE id = ? AND tenant_id = ?").bind(existing.id,tenantId).run();
+    return c.json({ ...existing, is_active:true });
+  }
+  const id=crypto.randomUUID();
+  const result=await c.env.DB.prepare("INSERT INTO product_categories (id,tenant_id,name,sort_order) VALUES (?,?,?,?)")
+    .bind(id,tenantId,name,body.sort_order === undefined ? 0 : body.sort_order).run();
+  if(!result.success) return c.json({success:false,error:{code:"DATABASE_ERROR",message:"Could not create category"}},503);
+  return c.json({id,name,sort_order:body.sort_order === undefined ? 0 : body.sort_order,is_active:true},201);
+});
+
+catalog.put("/catalog/categories/:id", requireBusinessPermission("menu.manage"), async (c) => {
+  const tenantId=c.get("businessPrincipal").tenantId;
+  const id=c.req.param("id");
+  if(!UUID_RE.test(id)) return c.json({success:false,error:{code:"VALIDATION_ERROR",message:"Invalid category id"}},400);
+  const body=await c.req.json<unknown>().catch(()=>null);
+  if(!isRecord(body) || (!("name" in body) && !("sort_order" in body) && !("is_active" in body)) ||
+    (body.name !== undefined && !validText(body.name,60,true)) ||
+    (body.sort_order !== undefined && (!Number.isInteger(body.sort_order) || Number(body.sort_order)<0 || Number(body.sort_order)>100000)) ||
+    (body.is_active !== undefined && typeof body.is_active !== "boolean")) {
+    return c.json({success:false,error:{code:"VALIDATION_ERROR",message:"Invalid category update"}},400);
+  }
+  const current=await c.env.DB.prepare("SELECT id FROM product_categories WHERE id = ? AND tenant_id = ?").bind(id,tenantId).first();
+  if(!current) return c.json({success:false,error:{code:"NOT_FOUND",message:"Category not found"}},404);
+  const sets:string[]=[]; const values:unknown[]=[];
+  if(body.name !== undefined){sets.push("name = ?");values.push(String(body.name).trim());}
+  if(body.sort_order !== undefined){sets.push("sort_order = ?");values.push(body.sort_order);}
+  if(body.is_active !== undefined){sets.push("is_active = ?");values.push(asFlag(body.is_active));}
+  sets.push("updated_at = CURRENT_TIMESTAMP");
+  const result=await c.env.DB.prepare(`UPDATE product_categories SET ${sets.join(", ")} WHERE id = ? AND tenant_id = ?`).bind(...values,id,tenantId).run();
+  if(!result.success) return c.json({success:false,error:{code:"DATABASE_ERROR",message:"Could not update category"}},503);
+  const updated=await c.env.DB.prepare("SELECT id,name,sort_order,is_active FROM product_categories WHERE id = ? AND tenant_id = ?").bind(id,tenantId).first<Record<string,unknown>>();
+  return c.json(updated ? {...updated,is_active:updated.is_active===1} : {success:false,error:{code:"NOT_FOUND",message:"Category not found"}}, updated ? 200 : 404);
+});
+
+catalog.post("/catalog/products", requireBusinessPermission("menu.manage"), async (c) => {
+  const tenantId=c.get("businessPrincipal").tenantId;
+  const body=await c.req.json<CatalogWriteBody>().catch(()=>null);
+  const invalid=validateProductBody(body || {},true);
+  if(invalid) return c.json({success:false,error:{code:"VALIDATION_ERROR",message:invalid}},400);
+  const refs=await validateCatalogRefs(c,tenantId,body!);
+  if(refs) return c.json({success:false,error:{code:"VALIDATION_ERROR",message:refs}},400);
+  const barcode=typeof body!.barcode==="string" ? body!.barcode.trim() : null;
+  if(barcode){
+    const duplicate=await c.env.DB.prepare("SELECT id FROM products WHERE tenant_id = ? AND barcode = ? AND is_active = 1 LIMIT 1").bind(tenantId,barcode).first();
+    if(duplicate) return c.json({success:false,error:{code:"BARCODE_CONFLICT",message:"Another active product already uses this barcode"}},409);
+  }
+  const id=crypto.randomUUID();
+  const base=Number(body!.base_price);
+  const variants=Array.isArray(body!.variants)?body!.variants as Array<Record<string,unknown>>:[];
+  const fields:Record<string,unknown>={
+    id,tenant_id:tenantId,name:String(body!.name).trim(),description:body!.description ?? null,base_price:base,
+    cost_price:body!.cost_price ?? null,tax_rate:body!.tax_rate ?? null,tax_class_id:body!.tax_class_id ?? null,
+    channel_prices:body!.channel_prices ? JSON.stringify(body!.channel_prices) : null,
+    category_id:body!.category_id ?? null,brand_id:body!.brand_id ?? null,barcode,sku:body!.sku ?? null,
+    unit:body!.unit || "pcs",is_veg:body!.is_veg === null || body!.is_veg === undefined ? null : asFlag(body!.is_veg),
+    is_active:body!.is_active === false ? 0 : 1,print_to_kitchen:body!.print_to_kitchen === true ? 1 : 0,
+    track_stock:body!.track_stock === true ? 1 : 0,low_stock_threshold:body!.low_stock_threshold ?? null,
+    sort_order:body!.sort_order ?? 0
+  };
+  const cols=Object.keys(fields);const vals=Object.values(fields);
+  const statements=[c.env.DB.prepare(`INSERT INTO products (${cols.join(",")}) VALUES (${cols.map(()=>"?").join(",")})`).bind(...vals)];
+  for(let i=0;i<variants.length;i++){
+    const v=variants[i]; statements.push(c.env.DB.prepare("INSERT INTO product_variants (id,product_id,variant_name,price_modifier,sort_order,is_active) VALUES (?,?,?,?,?,1)")
+      .bind(crypto.randomUUID(),id,String(v.name).trim(),Number(v.price)-base,i));
+  }
+  const results=await c.env.DB.batch(statements);
+  if(results.some(r=>!r.success)) return c.json({success:false,error:{code:"DATABASE_ERROR",message:"Could not create product"}},503);
+  await appendProductVersion(c,tenantId,id,"Created");
+  const created=await productSnapshot(c,tenantId,id);
+  return c.json(created,201);
+});
+
+catalog.put("/catalog/products/:id", requireBusinessPermission("menu.manage"), async (c) => {
+  const tenantId=c.get("businessPrincipal").tenantId; const id=c.req.param("id");
+  if(!UUID_RE.test(id)) return c.json({success:false,error:{code:"VALIDATION_ERROR",message:"Invalid product id"}},400);
+  const body=await c.req.json<CatalogWriteBody>().catch(()=>null);
+  if(!isRecord(body) || !Object.keys(body).length) return c.json({success:false,error:{code:"VALIDATION_ERROR",message:"A product update is required"}},400);
+  const invalid=validateProductBody(body,false); if(invalid) return c.json({success:false,error:{code:"VALIDATION_ERROR",message:invalid}},400);
+  const current=await c.env.DB.prepare("SELECT id,base_price,barcode FROM products WHERE id = ? AND tenant_id = ?").bind(id,tenantId).first<{id:string;base_price:number;barcode:string|null}>();
+  if(!current) return c.json({success:false,error:{code:"NOT_FOUND",message:"Product not found"}},404);
+  const refs=await validateCatalogRefs(c,tenantId,body); if(refs) return c.json({success:false,error:{code:"VALIDATION_ERROR",message:refs}},400);
+  const nextBarcode=body.barcode === undefined ? current.barcode : (typeof body.barcode==="string" ? body.barcode.trim() : null);
+  if(nextBarcode){
+    const duplicate=await c.env.DB.prepare("SELECT id FROM products WHERE tenant_id = ? AND barcode = ? AND is_active = 1 AND id != ? LIMIT 1").bind(tenantId,nextBarcode,id).first();
+    if(duplicate) return c.json({success:false,error:{code:"BARCODE_CONFLICT",message:"Another active product already uses this barcode"}},409);
+  }
+  const columns:Record<string,string>={name:"name",description:"description",base_price:"base_price",cost_price:"cost_price",tax_rate:"tax_rate",tax_class_id:"tax_class_id",category_id:"category_id",brand_id:"brand_id",barcode:"barcode",sku:"sku",unit:"unit",low_stock_threshold:"low_stock_threshold",sort_order:"sort_order"};
+  const sets:string[]=[];const values:unknown[]=[];
+  for(const [key,col] of Object.entries(columns)) if(body[key]!==undefined){sets.push(`${col} = ?`);values.push(key==="name"||key==="barcode"||key==="sku"||key==="unit" ? (body[key]===null?null:String(body[key]).trim()) : body[key]);}
+  for(const key of ["is_veg","is_active","print_to_kitchen","track_stock"] as const) if(body[key]!==undefined){sets.push(`${key} = ?`);values.push(body[key]===null?null:asFlag(body[key]));}
+  if(body.channel_prices!==undefined){sets.push("channel_prices = ?");values.push(body.channel_prices===null?null:JSON.stringify(body.channel_prices));}
+  sets.push("updated_at = CURRENT_TIMESTAMP");
+  const statements=[c.env.DB.prepare(`UPDATE products SET ${sets.join(", ")} WHERE id = ? AND tenant_id = ?`).bind(...values,id,tenantId)];
+  if(Array.isArray(body.variants)){
+    statements.push(c.env.DB.prepare("UPDATE product_variants SET is_active = 0 WHERE product_id = ?").bind(id));
+    for(let i=0;i<body.variants.length;i++){
+      const v=body.variants[i] as Record<string,unknown>;
+      const variantId=typeof v.id==="string"?v.id:crypto.randomUUID();
+      const exists=typeof v.id==="string" ? await c.env.DB.prepare("SELECT id FROM product_variants WHERE id = ? AND product_id = ?").bind(v.id,id).first() : null;
+      if(exists){
+        statements.push(c.env.DB.prepare("UPDATE product_variants SET variant_name=?,price_modifier=?,sort_order=?,is_active=1 WHERE id=? AND product_id=?")
+          .bind(String(v.name).trim(),Number(v.price)-Number(body.base_price ?? current.base_price),i,variantId,id));
+      } else {
+        statements.push(c.env.DB.prepare("INSERT INTO product_variants (id,product_id,variant_name,price_modifier,sort_order,is_active) VALUES (?,?,?,?,?,1)")
+          .bind(variantId,id,String(v.name).trim(),Number(v.price)-Number(body.base_price ?? current.base_price),i));
+      }
+    }
+  }
+  const results=await c.env.DB.batch(statements);
+  if(results.some(r=>!r.success)) return c.json({success:false,error:{code:"DATABASE_ERROR",message:"Could not update product"}},503);
+  await appendProductVersion(c,tenantId,id,"Updated");
+  const updated=await productSnapshot(c,tenantId,id);
+  return c.json(updated);
+});
+
 export default catalog;
