@@ -141,3 +141,28 @@ The following modules were fetched and read directly from `backend/app/models`: 
 ### Review boundary
 
 This was a direct ORM source review, not yet a complete line-by-line comparison against all 67 migration upgrade bodies and the runtime services. The initial table creation revisions and all field/index/default/constraint differences still need to be reconciled before generating D1 SQL. The existing Python source has not been edited.
+
+
+## Initial table-creation migration review (0002–0023)
+
+Direct upgrade bodies inspected for all initial revisions 0002 through 0023. These establish the baseline tables and relationships; later revisions add the fields documented above.
+
+- **Global/control plane:** global_vendors (UUID id, name, plan_type, optional business_type, created_at); tenant_configs (vendor_id PK/FK to global_vendors, nullable db_url, required status); subscriptions (UUID id, vendor_id FK, JSON entitlement snapshot, start/end dates); global_users (UUID id, unique indexed email, unique indexed nullable phone, optional full_name, password_hash, active default true, created_at); plans (string key PK, name, description, monthly Numeric(10,2), JSON features/limits, active/sort defaults, timestamps); platform_audit_logs (UUID id, optional actor/target tenant, action, JSON details, created_at, target_tenant_id index).
+- **Tenant setup:** locations (UUID id, name/address, tenant_id, tenant index/RLS); users (UUID id, username/full_name/role/password_hash/active/created_at, tenant_id, tenant index/RLS); business_settings (tenant_id PK, business identity/receipt/tax/loyalty/store/QR fields, updated_at, tenant RLS); tenant_counters (composite PK tenant_id + name, integer value, tenant RLS); brands (UUID id, name/active/timestamps/tenant_id, tenant index/RLS); sales_channels (UUID id, code/name/enabled, commission/price adjustment Numeric(5,2), external store/webhook/auto_accept, tenant_id, unique tenant+code, tenant index/RLS).
+- **Catalog:** product_categories (UUID id, name, sort_order, active, updated_at, tenant_id, tenant index/RLS); products (UUID id, optional category/brand FKs, name/description, base/cost Numeric(10,2), optional tax_rate Numeric(5,2), barcode/SKU/unit/is_veg/print_to_kitchen/stock fields, timestamps, tenant_id, barcode and tenant indexes, RLS); product_variants (UUID id, product FK, variant_name, price_modifier Numeric(10,2), sort_order/active; child RLS through product).
+- **Sales:** tables (UUID id, required location FK, table_number, optional section, capacity, status, optional current_order_id, active/updated_at, tenant_id, tenant index/RLS); customers (UUID id, name/phone, optional email/notes, points, total_spent Numeric(12,2), visits, last_visit_at, timestamps, tenant_id, tenant and tenant+phone indexes, RLS); orders (UUID id, required location FK, optional table/customer/brand FKs, code/invoice/token/type/channel/status/payment status, customer/delivery/notes fields, Numeric(10,2) totals, loyalty/stock/cancel/creator fields, timestamps, tenant_id, unique tenant+code, tenant+created index, RLS); KOTs (UUID id, order FK, optional kot_no, status/timestamps, tenant_id, tenant index/RLS); order_items (UUID id, order/product FKs, optional variant/KOT FKs, line snapshot/quantity/price/tax/subtotal/notes, created_at, order index, child RLS through order); payments (UUID id, order FK, method, Numeric(10,2) amount, reference, created_at, order index, child RLS through order).
+- **Inventory:** inventory_logs (UUID id, product/location FKs, quantity_change, reason/note, optional unit_cost Numeric(10,2) and order_id, created_at, tenant_id, tenant index/RLS). The migration does not declare order_id as a foreign key.
+
+### Baseline ORM/migration drift already visible
+
+- **global_users:** ORM declares unique email and phone (phone nullable) and later profile_photo/platform_role fields. The migration initially creates unique indexes for both email and phone, matching the ORM intent.
+- **business_settings:** baseline migration contains the legacy business fields; later migrations add disabled_modules/email configuration, GST registration/default class, QR payment mode and ops thresholds. ORM also defines these fields. This table must be built from the complete final definition.
+- **users:** revision 0028 later adds nullable location_id; ORM includes it.
+- **products:** revision 0041 adds tax_class_id and 0055 adds channel_prices; ORM includes both.
+- **tables:** revision 0030 adds assigned_staff_id; ORM includes it.
+- **customers:** revision 0034 adds marketing_opt_in; ORM includes it.
+- **orders/order_items:** later revisions add the bill, offer, payment claim, archive and kitchen/void/comp fields. ORM includes these later fields.
+- **orders.status / users.role / customers.points / products.print_to_kitchen and products.is_active:** initial migrations mark some as NOT NULL without server defaults, while ORM uses Python-side defaults for several. Worker inserts must set these explicitly rather than relying on SQLite defaults.
+- **product_variants, order_items, payments:** initial migrations use parent-based RLS, not their own tenant_id. D1 must add tenant_id and enforce same-tenant parent/child relationships.
+
+This inspection covers the initial create bodies but does not yet prove full parity: revisions 0024–0067 and the final ORM need a single table-by-table reconciliation matrix, including constraints/indexes/defaults and service-level assumptions. The D1 SQL remains intentionally ungenerated.
