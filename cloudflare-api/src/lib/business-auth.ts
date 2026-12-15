@@ -116,10 +116,10 @@ export function requireBusinessRoles(
 
 const BUILTIN_ROLE_PERMISSIONS: Record<string, readonly string[]> = {
   owner: ["*"],
-  manager: ["menu.view", "menu.manage", "inventory.view", "inventory.manage", "orders.view", "orders.manage", "payments.manage", "kot.manage", "customers.view", "customers.manage"],
-  cashier: ["menu.view", "inventory.view", "orders.view", "orders.manage", "payments.manage", "customers.view", "customers.manage"],
-  waiter: ["menu.view", "orders.view", "orders.manage", "customers.view"],
-  kitchen: ["menu.view", "inventory.view", "orders.view", "kot.manage"],
+  manager: ["menu.view", "menu.manage", "inventory.view", "inventory.manage", "orders.view", "orders.manage", "payments.manage", "kot.manage", "customers.view", "customers.manage", "staff.view", "attendance.view", "attendance.clock", "leave.view", "leave.request", "leave.manage", "payroll.view", "payroll.manage"],
+  cashier: ["menu.view", "inventory.view", "orders.view", "orders.manage", "payments.manage", "customers.view", "customers.manage", "attendance.clock", "leave.request"],
+  waiter: ["menu.view", "orders.view", "orders.manage", "customers.view", "attendance.clock", "leave.request"],
+  kitchen: ["menu.view", "inventory.view", "orders.view", "kot.manage", "attendance.clock", "leave.request"],
 };
 
 /**
