@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - cloudflare-migration
+      - main
     paths:
       - "cloudflare-api/**"
       - ".github/workflows/cloudflare-api.yml"
