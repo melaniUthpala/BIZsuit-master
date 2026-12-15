@@ -46,7 +46,7 @@ This is a partial migration audit, not yet a complete schema specification. Actu
 - [x] Inspect actual Alembic upgrade bodies for revisions 0024–0025, 0028–0030, 0033–0034, 0041–0046, and 0048–0059; document added columns, foreign keys, defaults, data backfills, permission changes, and record-immutability rules (partial; remaining revisions and final ORM comparison still pending).
 - [x] Inspect actual upgrade bodies for revisions 0026–0027, 0031–0032, 0035–0040, 0047, 0056, and 0060–0067; record table columns, defaults, constraints, indexes, and RLS behavior. Initial create revisions and final ORM-vs-migration comparison are still outstanding.
 - [ ] Design and review D1 schema before migrating any data.
-- [ ] Port authentication, password hashing, JWT, refresh tokens, and session revocation.
+- [ ] Port authentication, password hashing, JWT, refresh tokens, and session revocation; see AUTH_PORT_DESIGN.md for verified compatibility constraints.
 - [ ] Port tenant isolation and authorization checks.
 - [ ] Port POS, inventory, orders, catalog, reports, kitchen, tables, CRM, taxes, offers, subscriptions, attendance, leave, payroll, and offline sync.
 - [ ] Replace Redis-dependent flows with KV/Durable Objects/D1 as appropriate.
@@ -79,5 +79,5 @@ This is a partial migration audit, not yet a complete schema specification. Actu
 - [x] Add BigInt-backed exact decimal helpers; reject excess precision and avoid JS Number arithmetic.
 - [x] Add Vitest runner and unit tests for decimal behavior.
 - [x] Add scaffold health, error response and trace-ID tests.
-- [ ] Install dependencies and execute `npm test` and `npm run typecheck` in a local/CI environment; no passing test claim until execution.
+- [x] GitHub Actions run 49639661925 (commit deff5100dcbef7ef7eb3b26095b10c6726dc6280) completed successfully: dependency install, TypeScript typecheck, and scaffold/unit tests passed. This validates the scaffold only, not feature/API parity.
 - [ ] Implement D1 schema only after final field/constraint reconciliation; initial SQL remains a placeholder.
