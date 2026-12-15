@@ -168,3 +168,22 @@ export const teamApi = {
   tables: () => api.get<AssignableTable[]>('/tables'),
   assignTable: (tableId: string, staffId: string | null) => api.put<AssignableTable>(`/tables/${enc(tableId)}`, { assigned_staff_id: staffId }),
 };
+
+
+// --- Attendance ---------------------------------------------------------------------------------------------
+export interface AttendanceRecord {
+  id: string;
+  staff_id: string;
+  work_date: string;
+  clock_in: string;
+  clock_out: string | null;
+  status: string;
+  note: string | null;
+}
+
+export const attendanceApi = {
+  history: (date_from?: string, date_to?: string, staff_id?: string) =>
+    api.get<AttendanceRecord[]>('/attendance', { query: { date_from, date_to, staff_id, limit: 200 } }),
+  punchIn: () => api.post<AttendanceRecord>('/attendance/punch-in'),
+  punchOut: () => api.post<AttendanceRecord>('/attendance/punch-out'),
+};
