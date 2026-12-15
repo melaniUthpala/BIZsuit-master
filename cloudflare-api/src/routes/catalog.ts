@@ -45,9 +45,8 @@ catalog.get("/catalog/products", ...canViewMenu, async (c) => {
   const values: unknown[] = [tenantId];
   if (categoryId) { filters.push("category_id = ?"); values.push(categoryId); }
   if (q) {
-    filters.push("(name LIKE ? ESCAPE '\\\\' COLLATE NOCASE OR barcode = ? OR sku LIKE ? ESCAPE '\\\\' COLLATE NOCASE)");
-    const escaped = q.replace(/[\\%_]/g, "\\\\$&");
-    values.push(`%${escaped}%`, q, `%${escaped}%`);
+    filters.push("(instr(lower(name), lower(?)) > 0 OR barcode = ? OR instr(lower(sku), lower(?)) > 0)");
+    values.push(q, q, q);
   }
   const where = filters.join(" AND ");
   const count = await c.env.DB.prepare(`SELECT COUNT(*) AS total FROM products WHERE ${where}`)
