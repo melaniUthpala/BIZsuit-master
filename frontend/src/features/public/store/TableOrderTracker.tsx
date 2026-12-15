@@ -1,7 +1,6 @@
 /**
  * Live view of a table-QR bill: waiting for the staff → in the kitchen (per-item status) → paid.
- * Polls every 10 s while the bill is open (and the tab is visible), and handles paying: at the counter, or by UPI
- * (deep link on phones, QR code on desktop) followed by "I've paid", which staff confirm in their app.
+ * Polls every 10 s while the bill is open (and the tab is visible). QR orders currently settle at the counter.
  */
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Linking, Platform, Pressable, StyleSheet, View } from 'react-native';
