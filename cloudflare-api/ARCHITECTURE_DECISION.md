@@ -83,3 +83,13 @@ No production data migration, DNS cutover, mobile API URL change, or main-branch
 ## Current scope boundary
 
 This ADR records the proposed architecture; it does not claim that the schema, authentication, route port, OCR, email, or deployment is implemented. The empty initial SQL migration remains intentionally empty until schema reconciliation is complete.
+
+
+## Implemented shared utilities and initial scaffold tests
+
+- Added `src/lib/decimal.ts` with BigInt-backed scaled-decimal parsing, formatting, addition and comparison. It rejects excess precision rather than silently rounding. Callers must pass the scale defined by the specific field/currency contract.
+- Added Vitest as a development dependency and a `test` script.
+- Added unit tests for decimal exactness, negative values, large values, malformed input and precision rejection.
+- Added Hono scaffold tests for D1 health success/degradation, structured 404 trace IDs and preservation of a valid supplied trace ID.
+
+These are source additions only. The repository's CI/runtime has not yet installed dependencies or executed typecheck/tests in this environment; do not describe the tests as passing until they are run.
