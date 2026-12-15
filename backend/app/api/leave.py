@@ -139,10 +139,18 @@ async def review_leave(
     ))).scalars().first()
     if row is None:
         raise HTTPException(status_code=404, detail="Leave request not found")
+
+    await _lock_staff(db, access.tenant_id, str(row.staff_id))
+    # Refresh after taking the per-staff lock so concurrent reviews cannot both act on stale "pending" state.
+    row = (await db.execute(select(LeaveRequest).where(
+        LeaveRequest.tenant_id == access.tenant_id,
+        LeaveRequest.id == request_id,
+    ).with_for_update().execution_options(populate_existing=True))).scalars().first()
+    if row is None:
+        raise HTTPException(status_code=404, detail="Leave request not found")
     if row.status != "pending":
         raise HTTPException(status_code=409, detail="This leave request has already been reviewed")
 
-    await _lock_staff(db, access.tenant_id, str(row.staff_id))
     if data.status == "approved":
         overlap = (await db.execute(select(LeaveRequest.id).where(
             LeaveRequest.tenant_id == access.tenant_id,
