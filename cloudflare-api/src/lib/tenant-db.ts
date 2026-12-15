@@ -60,6 +60,8 @@ export async function selectTenantRows<T>(
 
   const sql = `SELECT ${selected} FROM ${identifier(table)} WHERE ${clauses.join(" AND ")}`;
   const result = await db.prepare(sql).bind(...values).all<T>();
+  if (!result.success) throw new Error("D1 read failed");
+  if (!result.success) throw new Error("D1 read failed");
   return result.results;
 }
 
@@ -105,7 +107,13 @@ export interface D1WriteDatabase {
 }
 
 // These records are append-only in the source system's normal application role.
-const APPEND_ONLY_TABLES = new Set(["orders", "payments", "audit_logs", "product_versions"]);
+// Source DB grants: only audit logs and product versions deny UPDATE.
+const UPDATE_PROTECTED_TABLES = new Set(["audit_logs", "product_versions"]);
+// Source DB grants deny DELETE for these business records.
+const DELETE_PROTECTED_TABLES = new Set([
+  "orders", "payments", "kots", "customers", "products",
+  "product_categories", "inventory_logs", "tables", "audit_logs", "product_versions",
+]);
 const IDENTIFIER_COLUMNS = new Set(["tenant_id"]);
 
 function assertWriteResult(result: { success: boolean }): void {
@@ -139,12 +147,30 @@ export async function updateTenantRow(
   tenantId: string,
 ): Promise<boolean> {
   assertTenantId(tenantId);
-  if (APPEND_ONLY_TABLES.has(table)) throw new Error("This record type is append-only");
+  if (UPDATE_PROTECTED_TABLES.has(table)) throw new Error("This record type cannot be updated");
   const entries = Object.entries(values).filter(([key]) => !IDENTIFIER_COLUMNS.has(key));
   if (entries.length === 0) throw new Error("At least one mutable row value is required");
   const assignments = entries.map(([key]) => `${identifier(key)} = ?`).join(", ");
   const sql = `UPDATE ${identifier(table)} SET ${assignments} WHERE "id" = ? AND "tenant_id" = ?`;
   const result = await db.prepare(sql).bind(...entries.map(([, value]) => value), rowId, tenantId).run();
+  assertWriteResult(result);
+  return (result.meta?.changes ?? 0) > 0;
+}
+
+
+/** Delete only a tenant-owned row, respecting source database immutability grants. */
+export async function deleteTenantRow(
+  db: D1WriteDatabase,
+  table: string,
+  rowId: string,
+  tenantId: string,
+): Promise<boolean> {
+  assertTenantId(tenantId);
+  if (DELETE_PROTECTED_TABLES.has(table)) {
+    throw new Error("This record type cannot be deleted");
+  }
+  const sql = `DELETE FROM ${identifier(table)} WHERE "id" = ? AND "tenant_id" = ?`;
+  const result = await db.prepare(sql).bind(rowId, tenantId).run();
   assertWriteResult(result);
   return (result.meta?.changes ?? 0) > 0;
 }
