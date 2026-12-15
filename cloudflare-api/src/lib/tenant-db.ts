@@ -94,3 +94,57 @@ export async function selectTenantChildren<T>(
   const result = await db.prepare(sql).bind(...values).all<T>();
   return result.results;
 }
+
+
+export interface D1WriteDatabase {
+  prepare(query: string): {
+    bind(...values: unknown[]): {
+      run(): Promise<{ success: boolean; meta?: { changes?: number } }>;
+    };
+  };
+}
+
+// These records are append-only in the source system's normal application role.
+const APPEND_ONLY_TABLES = new Set(["orders", "payments", "audit_logs", "product_versions"]);
+const IDENTIFIER_COLUMNS = new Set(["tenant_id"]);
+
+function assertWriteResult(result: { success: boolean }): void {
+  if (!result.success) throw new Error("D1 write failed");
+}
+
+/** Insert a tenant-owned row. The authenticated tenant always overrides input data. */
+export async function insertTenantRow(
+  db: D1WriteDatabase,
+  table: string,
+  values: Readonly<Record<string, unknown>>,
+  tenantId: string,
+): Promise<boolean> {
+  assertTenantId(tenantId);
+  const entries = Object.entries(values).filter(([key]) => key !== "tenant_id");
+  if (entries.length === 0) throw new Error("At least one row value is required");
+  const columns = [...entries.map(([key]) => key), "tenant_id"];
+  const placeholders = columns.map(() => "?").join(", ");
+  const sql = `INSERT INTO ${identifier(table)} (${columns.map(identifier).join(", ")}) VALUES (${placeholders})`;
+  const result = await db.prepare(sql).bind(...entries.map(([, value]) => value), tenantId).run();
+  assertWriteResult(result);
+  return (result.meta?.changes ?? 0) > 0;
+}
+
+/** Update only a row owned by the authenticated tenant; append-only records cannot be edited. */
+export async function updateTenantRow(
+  db: D1WriteDatabase,
+  table: string,
+  rowId: string,
+  values: Readonly<Record<string, unknown>>,
+  tenantId: string,
+): Promise<boolean> {
+  assertTenantId(tenantId);
+  if (APPEND_ONLY_TABLES.has(table)) throw new Error("This record type is append-only");
+  const entries = Object.entries(values).filter(([key]) => !IDENTIFIER_COLUMNS.has(key));
+  if (entries.length === 0) throw new Error("At least one mutable row value is required");
+  const assignments = entries.map(([key]) => `${identifier(key)} = ?`).join(", ");
+  const sql = `UPDATE ${identifier(table)} SET ${assignments} WHERE "id" = ? AND "tenant_id" = ?`;
+  const result = await db.prepare(sql).bind(...entries.map(([, value]) => value), rowId, tenantId).run();
+  assertWriteResult(result);
+  return (result.meta?.changes ?? 0) > 0;
+}
