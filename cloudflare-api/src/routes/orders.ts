@@ -138,7 +138,13 @@ orders.post("/orders", requireBusinessPermission("orders.manage"), async (c) => 
   const results = await c.env.DB.batch(statements);
   if (results.some((result) => !result.success)) return c.json({ success: false, error: { code: "DATABASE_ERROR", message: "Could not create order" } }, 503);
   if (tableId && (results[results.length - 1].meta?.changes ?? 0) !== 1) {
-    await c.env.DB.prepare("DELETE FROM orders WHERE id = ? AND tenant_id = ?").bind(orderId, principal.tenantId).run();
+    // D1 batch commits successful statements even when a conditional UPDATE affects zero
+    // rows. Explicitly remove the just-created children before returning the conflict.
+    await c.env.DB.batch([
+      c.env.DB.prepare("DELETE FROM order_items WHERE order_id = ?").bind(orderId),
+      c.env.DB.prepare("DELETE FROM kots WHERE order_id = ? AND tenant_id = ?").bind(orderId, principal.tenantId),
+      c.env.DB.prepare("DELETE FROM orders WHERE id = ? AND tenant_id = ?").bind(orderId, principal.tenantId),
+    ]);
     return c.json({ success: false, error: { code: "TABLE_UNAVAILABLE", message: "Table is no longer available" } }, 409);
   }
   return c.json({ success: true, order: { id: orderId, code, location_id: locationId, table_id: tableId, customer_id: customerId, type, status: "pending", payment_status: "unpaid", subtotal, discount_amount: totalDiscount, tax_amount: taxAmount, total_amount: total, item_count: normalized.length, kot_id: kotId } }, 201);
