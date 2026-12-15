@@ -116,9 +116,9 @@ CREATE TABLE IF NOT EXISTS product_variants (
 CREATE TABLE IF NOT EXISTS customers (
   id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL REFERENCES global_vendors(id),
   name TEXT NOT NULL, phone TEXT NOT NULL, email TEXT, notes TEXT,
-  marketing_opt_in INTEGER NOT NULL DEFAULT 0, loyalty_points INTEGER NOT NULL DEFAULT 0,
-  total_spent NUMERIC NOT NULL DEFAULT 0, visits INTEGER NOT NULL DEFAULT 0,
-  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+  marketing_opt_in INTEGER NOT NULL DEFAULT 0, points INTEGER NOT NULL DEFAULT 0,
+  total_spent NUMERIC(12,2) NOT NULL DEFAULT 0, visits INTEGER NOT NULL DEFAULT 0,
+  last_visit_at TEXT, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 CREATE INDEX IF NOT EXISTS ix_customers_tenant_phone ON customers(tenant_id, phone);
 CREATE TABLE IF NOT EXISTS tables (
@@ -130,28 +130,47 @@ CREATE TABLE IF NOT EXISTS tables (
 );
 CREATE TABLE IF NOT EXISTS orders (
   id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL REFERENCES global_vendors(id),
-  code TEXT NOT NULL, invoice_no TEXT, type TEXT NOT NULL, channel TEXT NOT NULL DEFAULT 'POS',
-  status TEXT NOT NULL, table_id TEXT REFERENCES tables(id), customer_id TEXT REFERENCES customers(id),
-  customer_name TEXT, customer_phone TEXT, subtotal NUMERIC NOT NULL DEFAULT 0,
-  discount_amount NUMERIC NOT NULL DEFAULT 0, tax_amount NUMERIC NOT NULL DEFAULT 0,
-  total_amount NUMERIC NOT NULL DEFAULT 0, amount_paid NUMERIC NOT NULL DEFAULT 0,
-  change_amount NUMERIC NOT NULL DEFAULT 0, notes TEXT, created_by_staff_id TEXT,
-  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  location_id TEXT NOT NULL REFERENCES locations(id), table_id TEXT REFERENCES tables(id),
+  customer_id TEXT REFERENCES customers(id), brand_id TEXT REFERENCES brands(id),
+  code TEXT, invoice_no TEXT, token_no INTEGER, type TEXT NOT NULL,
+  channel TEXT NOT NULL DEFAULT 'POS', external_order_id TEXT,
+  status TEXT NOT NULL DEFAULT 'pending', payment_status TEXT NOT NULL DEFAULT 'unpaid',
+  customer_name TEXT, customer_phone TEXT, delivery_address TEXT, notes TEXT,
+  subtotal NUMERIC(10,2) NOT NULL DEFAULT 0, discount_amount NUMERIC(10,2) NOT NULL DEFAULT 0,
+  tax_amount NUMERIC(10,2) NOT NULL DEFAULT 0, round_off NUMERIC(10,2) NOT NULL DEFAULT 0,
+  total_amount NUMERIC(10,2) NOT NULL, commission_amount NUMERIC(10,2) NOT NULL DEFAULT 0,
+  loyalty_points_earned INTEGER NOT NULL DEFAULT 0, loyalty_points_redeemed INTEGER NOT NULL DEFAULT 0,
+  stock_deducted INTEGER NOT NULL DEFAULT 0, cancel_reason TEXT, created_by TEXT,
+  waiter_id TEXT REFERENCES users(id), settled_by TEXT REFERENCES users(id),
+  offer_id TEXT REFERENCES offers(id), offer_name TEXT,
+  offer_discount NUMERIC(10,2) NOT NULL DEFAULT 0,
+  bill_type TEXT NOT NULL DEFAULT 'tax_invoice', supply_type TEXT NOT NULL DEFAULT 'intra',
+  bill_label TEXT, archived_at TEXT, archived_reason TEXT, payment_claim TEXT, guests INTEGER,
+  created_at TEXT NOT NULL, completed_at TEXT, updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
   UNIQUE(tenant_id, code)
 );
 CREATE INDEX IF NOT EXISTS ix_orders_tenant_created ON orders(tenant_id, created_at);
+CREATE TABLE IF NOT EXISTS kots (
+  id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL REFERENCES global_vendors(id),
+  order_id TEXT NOT NULL REFERENCES orders(id), kot_no INTEGER,
+  status TEXT NOT NULL DEFAULT 'pending', created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
 CREATE TABLE IF NOT EXISTS order_items (
   id TEXT PRIMARY KEY, order_id TEXT NOT NULL REFERENCES orders(id),
-  product_id TEXT, variant_id TEXT, product_name TEXT NOT NULL,
-  variant_name TEXT, quantity NUMERIC NOT NULL, unit_price NUMERIC NOT NULL,
-  discount_amount NUMERIC NOT NULL DEFAULT 0, tax_amount NUMERIC NOT NULL DEFAULT 0,
-  line_total NUMERIC NOT NULL, notes TEXT, status TEXT NOT NULL DEFAULT 'active',
+  product_id TEXT NOT NULL REFERENCES products(id),
+  variant_id TEXT REFERENCES product_variants(id), kot_id TEXT REFERENCES kots(id),
+  name TEXT, variant_name TEXT, quantity INTEGER NOT NULL DEFAULT 1,
+  unit_price NUMERIC(10,2) NOT NULL, tax_rate NUMERIC(5,2) NOT NULL DEFAULT 0,
+  tax_amount NUMERIC(10,2) NOT NULL DEFAULT 0, tax_components TEXT, hsn_sac TEXT,
+  subtotal NUMERIC(10,2) NOT NULL, notes TEXT, kitchen_status TEXT, status_at TEXT,
+  void_reason TEXT, voided_by TEXT, comp_reason TEXT, comp_value NUMERIC(10,2),
   created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 CREATE TABLE IF NOT EXISTS payments (
   id TEXT PRIMARY KEY, order_id TEXT NOT NULL REFERENCES orders(id),
-  method TEXT NOT NULL, amount NUMERIC NOT NULL, reference TEXT,
-  status TEXT NOT NULL DEFAULT 'paid', created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+  method TEXT NOT NULL, amount NUMERIC(10,2) NOT NULL, reference TEXT,
+  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 CREATE TABLE IF NOT EXISTS inventory_logs (
   id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL REFERENCES global_vendors(id),
