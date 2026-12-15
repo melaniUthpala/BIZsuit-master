@@ -81,3 +81,22 @@ The earlier field inventory omitted `global_users.platform_role` and `business_s
 ### Remaining migration bodies
 
 Revisions 0060–0067 still require direct body inspection in this pass. Revisions 0026–0027, 0031–0032, 0035–0040, and 0047 were previously inventoried but their full bodies and constraints must also be included in the final schema audit.
+
+
+## Additional verified revisions (0026–0027, 0031–0032, 0060–0063, 0067)
+
+- **0026 roles:** tenant-owned roles table with UUID PK, key/name, optional description, JSON permissions, system-role flag default false, created/updated timestamps, tenant_id, unique (tenant_id, key), tenant index and PostgreSQL RLS.
+- **0027 audit_logs:** tenant-owned audit log with actor, action, entity, summary, JSON details and created_at; indexes (tenant_id, created_at) and tenant_id; PostgreSQL RLS. Revision 0059 later makes this append-only for the normal app role.
+- **0031 offers:** tenant-owned offers table with discount/benefit settings, optional free product FK, JSON targeting filters, schedule windows, activation/priority/use limits, notification flag, creator and timestamps; unique (tenant_id, code), tenant index and RLS. Numeric benefit, max-discount and minimum-order values use Numeric(10,2).
+- **0032 offer_redemptions:** tenant-owned redemption rows with offer/order/customer FKs, discount amount Numeric(10,2) default 0, created_at, unique order_id, indexes on (offer_id, customer_id) and tenant_id, plus RLS. D1 must additionally enforce that offer, order and customer all belong to the same authenticated tenant.
+- **0060:** business_settings.qr_payment_mode is non-null string default 'both'.
+- **0061:** orders.payment_claim is nullable JSON.
+- **0062:** business_settings.ops_thresholds is nullable JSON.
+- **0063:** global_users.profile_photo is nullable text.
+- **0067:** updates existing built-in cashier, waiter and kitchen role permission JSON to include staff.self. This is a data migration, not a new column.
+
+The roles and audit_logs creation migrations include PostgreSQL role grants and RLS SQL. These database policies cannot be copied into D1; equivalent tenant authorization and append-only controls must be enforced in Worker code and tested.
+
+## Audit coverage update
+
+All 67 revision files have now been enumerated. Direct upgrade-body inspection has been performed for revisions 0024–0034, 0041–0046, 0048–0063, and 0067 in this pass. This does **not** yet mean the schema audit is complete: initial table-creation revisions, revisions 0035–0040 and 0047, and the final ORM definitions still need a complete column/constraint/index/default reconciliation before SQL generation.
