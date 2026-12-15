@@ -8,7 +8,6 @@ import { printKot, printReceipt, PrinterError } from '@/lib/print/printers';
 import { usePrefs } from '@/store/prefs';
 import { useAuth } from '@/store/auth';
 import { useData } from '@/store/data';
-import { resolveTaxRate } from '@/lib/tax';
 import { ORDER_TYPE_LABEL, CHANNEL_LABEL, round2 } from './format';
 
 export interface CartLine {
