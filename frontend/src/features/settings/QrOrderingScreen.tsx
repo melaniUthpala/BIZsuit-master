@@ -1,7 +1,6 @@
 /**
- * Settings → QR table ordering. Owner/manager turn table ordering on or off, choose how guests pay
- * (counter / UPI / both), whether staff confirm each order before it reaches the kitchen (the QR channel's
- * auto-accept, inverted), and print the table QR codes.
+ * Settings → QR table ordering. Public QR checkout currently supports counter payment only.
+ * Owners/managers can enable ordering, choose staff acceptance, preview and print table QR codes.
  */
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Linking, Platform, View } from 'react-native';
@@ -9,7 +8,7 @@ import { router, type Href } from 'expo-router';
 import { api, errorMessage, ApiError } from '@/api/client';
 import { adminApi, tablesApi } from '@/api/endpoints';
 import type { BusinessSettings, SalesChannel, TableInfo } from '@/api/types';
-import { Button, Chip, EmptyState, ErrorState, Input, Loading, Text, toast } from '@/components/ui';
+import { Button, Chip, EmptyState, ErrorState, Loading, Text, toast } from '@/components/ui';
 import { useApi } from '@/hooks/useApi';
 import { can, useAuth } from '@/store/auth';
 import { hasAccess, useAccessInfo } from '@/store/access';
@@ -18,7 +17,7 @@ import { useTheme } from '@/theme/ThemeProvider';
 import { printTableQrs } from '@/features/ops/tableQr';
 import { tableOrderUrl } from '@/features/ops/common';
 import { SettingsFrame, confirmDiscard } from './SettingsFrame';
-import { Callout, ChoiceChips, FormSection, Hairline, SaveBar, SettingSwitch, copyText, monoFont } from './components';
+import { Callout, FormSection, Hairline, SaveBar, SettingSwitch, copyText, monoFont } from './components';
 import { validateUpi } from './validation';
 
 type PaymentMode = 'counter' | 'upi' | 'both';
@@ -41,9 +40,7 @@ const MODE_HELP: Record<PaymentMode, string> = {
 function formOf(s: QrSettings, qr: SalesChannel | undefined): Form {
   return {
     enabled: !!s.qr_ordering_enabled,
-    mode: s.qr_payment_mode ?? 'both',
-    upiId: s.upi_id ?? '',
-    staffConfirm: qr ? !qr.auto_accept : true,
+     staffConfirm: qr ? !qr.auto_accept : true,
   };
 }
 
@@ -77,9 +74,7 @@ function QrOrderingSettings() {
   const [form, setForm] = useState<Form | null>(null);
   const [saving, setSaving] = useState(false);
   const [printing, setPrinting] = useState(false);
-  const [upiTouched, setUpiTouched] = useState(false);
-  const [serverError, setServerError] = useState<string | null>(null);
-  const [previewId, setPreviewId] = useState<string | null>(null);
+   const [previewId, setPreviewId] = useState<string | null>(null);
 
   // Follow fresh server data unless the user is in the middle of editing
   const lastInitial = useRef<string | null>(null);
@@ -107,30 +102,20 @@ function QrOrderingSettings() {
   }
 
   const dirty = JSON.stringify(form) !== JSON.stringify(initial);
-  const needsUpi = form.mode !== 'counter';
-  const upiFormatError = validateUpi(form.upiId);
-  const upiError = upiFormatError ?? (needsUpi && !form.upiId.trim() ? 'Add your UPI ID so guests can pay by UPI.' : undefined);
-  const set = <K extends keyof Form>(key: K, value: Form[K]) => {
+   const set = <K extends keyof Form>(key: K, value: Form[K]) => {
     setServerError(null);
     setForm((f) => (f ? { ...f, [key]: value } : f));
   };
 
   const save = async () => {
-    if (upiError) {
-      setUpiTouched(true);
-      toast.error(upiError);
-      return;
-    }
-    if (form.enabled && !initial.enabled && !inPlan) {
+     if (form.enabled && !initial.enabled && !inPlan) {
       toast.error('QR table ordering isn’t included in your plan.');
       return;
     }
     setSaving(true);
     setServerError(null);
     try {
-      const body: Record<string, unknown> = { qr_ordering_enabled: form.enabled, qr_payment_mode: form.mode };
-      if (form.upiId.trim() !== initial.upiId.trim()) body.upi_id = form.upiId.trim();
-      const settings = await api.put<QrSettings>('/settings', body);
+      const settings = await api.put<QrSettings>('/settings', { qr_ordering_enabled: form.enabled });
       let qr = data.qr;
       if (qr && form.staffConfirm !== initial.staffConfirm) {
         qr = await adminApi.updateChannel('QR', { auto_accept: !form.staffConfirm });
@@ -141,8 +126,7 @@ function QrOrderingSettings() {
       if (savedQr) useData.setState((s) => ({ channels: s.channels.map((c) => (c.code === 'QR' ? { ...c, ...savedQr } : c)) }));
       setData({ settings, qr: savedQr });
       setForm(formOf(settings, savedQr));
-      setUpiTouched(false);
-      toast.success(settings.qr_ordering_enabled ? 'QR table ordering is on' : 'QR table ordering saved');
+       toast.success(settings.qr_ordering_enabled ? 'QR table ordering is on' : 'QR table ordering saved');
     } catch (e) {
       const message = e instanceof ApiError && (e.status === 403 || e.status === 422) ? e.message : errorMessage(e);
       setServerError(message);
@@ -154,9 +138,7 @@ function QrOrderingSettings() {
 
   const discard = () => {
     setForm(initial);
-    setUpiTouched(false);
-    setServerError(null);
-  };
+   };
 
   const print = async () => {
     if (!activeTables.length) return;
@@ -188,7 +170,7 @@ function QrOrderingSettings() {
     <SettingsFrame active="qr" title="QR table ordering"
       subtitle="Guests scan the QR code on their table, see your menu, order and pay — without waiting for a waiter."
       dirty={dirty} refreshing={refreshing} onRefresh={reload}
-      footer={<SaveBar visible={dirty} saving={saving} onSave={save} onDiscard={discard} disabled={!!upiError && upiTouched} />}>
+      footer={<SaveBar visible={dirty} saving={saving} onSave={save} onDiscard={discard} />}>
 
       {!inPlan ? (
         <Callout tone="warning" icon="lock-closed" title="Not in your plan"
@@ -217,22 +199,10 @@ function QrOrderingSettings() {
         </Text>
       </FormSection>
 
-      <FormSection title="How guests pay" description="UPI payments go straight to your own UPI ID — no payment gateway, no fees.">
-        <ChoiceChips value={form.mode} options={MODE_OPTIONS} onChange={(v) => set('mode', v)} accessibilityLabel="How guests pay" />
-        <Text variant="small" tone="muted">{MODE_HELP[form.mode]}</Text>
-        {needsUpi || form.upiId ? (
-          <Input label="Your UPI ID" required={needsUpi} value={form.upiId} placeholder="yourshop@okaxis" icon="qr-code-outline"
-            autoCapitalize="none" autoCorrect={false} keyboardType="email-address" maxLength={100}
-            onChangeText={(v) => set('upiId', v.trim())} onBlur={() => setUpiTouched(true)}
-            error={upiTouched || form.upiId ? upiError : undefined}
-            hint="The same UPI ID is printed on your bills (Settings → Business)." />
-        ) : null}
-        {needsUpi ? (
-          <Callout tone="neutral" icon="shield-checkmark-outline">
-            After paying, guests tap “I’ve paid”. Check the money arrived in your UPI app, then confirm it on the bill in Orders — the bill closes only then.
-          </Callout>
-        ) : null}
-        {serverError ? <Callout tone="danger">{serverError}</Callout> : null}
+      <FormSection title="Payment" description="QR orders currently support payment at the counter only.">
+        <Callout tone="neutral" icon="information-circle-outline">
+          Guests place their order from the table QR code, then pay the cashier or waiter. Staff record the payment in the BIZsuit app. Online UPI payment confirmation is not enabled in this release.
+        </Callout>
       </FormSection>
 
       <FormSection title="QR menu & prices" description="What guests see after scanning.">
