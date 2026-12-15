@@ -86,9 +86,9 @@ Provides business reporting features available in the application.
 
 ## Billing and Payment Behaviour
 
-- New bills are calculated without tax.
+- **BIZSUIT billing is tax-free:** new bills never add GST, VAT, or another tax amount.
 - Item prices, discounts and rounding determine the amount due.
-- Historical tax information and previously issued invoice snapshots are retained for compatibility and historical records.
+- Legacy tax settings, tax classes, and previously issued invoice snapshots are retained for historical compatibility only; they do not affect new bills.
 - Public QR orders are counter-payment only.
 - Cash, Card, Other, Credit and configured aggregator payment recording options remain subject to the existing workflows.
 - Recording a Card payment does not mean that a live bank payment gateway is connected.
@@ -121,9 +121,9 @@ The API address is configured through the frontend environment configuration.
 
 ## Important Notes and Limitations
 
-- The current billing calculation does not implement Sri Lankan VAT or tax compliance.
-- Historical tax fields, migrations and invoice snapshots remain available for compatibility and historical records.
-- Legacy tax administration code and schema fields remain in the repository.
+- New bills are tax-free and do not calculate or collect Sri Lankan VAT, GST, or other taxes.
+- Historical tax fields, migrations, tax-class metadata and invoice snapshots remain available for compatibility; they do not affect new bills.
+- Tax-free billing is not a statement of tax compliance. Businesses must confirm their legal invoicing obligations before live use.
 - Card payment recording does not establish a live card gateway integration.
 - Menu Scan / photo OCR is a separate workflow. End-to-end device testing is required.
 - The application should undergo backend testing, frontend checks and Android device testing before live business deployment.
