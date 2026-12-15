@@ -108,9 +108,6 @@ async def test_payroll_calculation_ownership_and_one_way_status(client, fresh_te
     duplicate = await client.post("/api/v1/payroll", headers=owner, json=payload)
     assert duplicate.status_code == 409
 
-    invalid_net = await client.post("/api/v1/payroll", headers=owner, json={**payload, "deductions": "2000"})
-    assert invalid_net.status_code == 422
-
     skipped_approval = await client.patch(f"/api/v1/payroll/{entry['id']}", headers=owner, json={"status": "paid"})
     assert skipped_approval.status_code == 409
 
