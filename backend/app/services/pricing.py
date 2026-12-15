@@ -1,7 +1,8 @@
-"""Order pricing with tax disabled: discounts, totals and rounding.
+"""Tax-free order pricing: discounts, totals and rounding.
 
-All money is Decimal and rounded half-up to two decimal places. Prices always come from
-the server-side catalog, never from the client. Historical tax snapshots remain readable.
+Tax rates on catalog items are retained for legacy/history compatibility but are never
+charged on new bills. All money uses Decimal and half-up rounding. Prices always come
+from the server-side catalog, never from the client.
 """
 from dataclasses import dataclass, field
 from decimal import Decimal, ROUND_HALF_UP
@@ -90,9 +91,11 @@ def tax_breakup_from_items(items) -> list[dict]:
     """Rebuild the GST breakup from stored order items (for receipts/reprints)."""
     breakup: dict[Decimal, dict] = {}
     for item in items:
+        tax = Decimal(item.tax_amount or 0)
+        if tax <= ZERO:
+            continue
         rate = Decimal(item.tax_rate or 0)
         b = breakup.setdefault(rate, {"taxable": ZERO, "tax": ZERO})
-        tax = Decimal(item.tax_amount or 0)
         b["tax"] += tax
         b["taxable"] += money(tax * 100 / rate) if rate else Decimal(item.subtotal or 0)
     result = []

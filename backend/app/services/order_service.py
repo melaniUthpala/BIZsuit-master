@@ -333,7 +333,7 @@ async def create_order(db: AsyncSession, tenant_id: str, data: OrderCreate, user
         delivery_address=data.delivery_address, notes=data.notes, total_amount=ZERO,
         bill_label=(data.bill_label or "").strip() or None, guests=data.guests,
         created_by=user_id, waiter_id=waiter_id, created_at=created_at,
-        bill_type="tax_invoice" if taxes.charges_tax else "bill_of_supply", supply_type=data.supply_type,
+        bill_type="bill_of_supply", supply_type=data.supply_type,
     )
     db.add(order)
     await db.flush()
@@ -613,9 +613,12 @@ def tax_breakup(items) -> list[dict]:
     """Per GST rate: taxable value and CGST/SGST/IGST amounts, from the bill lines' own snapshots."""
     groups: dict[Decimal, dict] = {}
     for item in billable(items):
+        tax = Decimal(item.tax_amount or 0)
+        # Tax-free bills must not display zero-value tax rows; historical taxed lines remain intact.
+        if tax <= ZERO:
+            continue
         rate = Decimal(item.tax_rate or 0)
         g = groups.setdefault(rate, {"taxable": ZERO, "cgst": ZERO, "sgst": ZERO, "igst": ZERO, "tax": ZERO})
-        tax = Decimal(item.tax_amount or 0)
         g["tax"] += tax
         g["taxable"] += money(tax * 100 / rate) if rate else Decimal(item.subtotal or 0)
         components = item.tax_components or []

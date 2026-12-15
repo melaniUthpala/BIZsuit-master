@@ -258,7 +258,7 @@ _ADDRESS_WORD_RE = re.compile(
 _ADDRESS_STRONG_RE = re.compile(r"^\s*(near|opp|opposite|address|add)\b|\b\d{6}\b", re.I)
 
 _THOUSANDS_RE = re.compile(r"(?<![\d,.])(\d),(\d{3})(?![\d,])")
-_CURRENCY_PREFIX_RE = re.compile(r"(?:Rs.|\b(?:rs|inr)(?![a-z]))[\s.:\-]*(?=[\dOoIl])", re.I)
+_CURRENCY_PREFIX_RE = re.compile(r"(?:Rs\.|\b(?:rs|inr)(?![a-z]))[\s.:\-]*(?=[\dOoIl])", re.I)
 _CURRENCY_SUFFIX_RE = re.compile(r"(?<=\d)\s*(?:/\s*[-=]|(?:rs|inr)\b\.?)", re.I)
 # "160/280", "160 | 280", "160, 280" and unspaced "160-280" separate variant prices. A spaced dash
 # ("Chicken 65 - 220") is treated as a leader instead, so dish numbers stay in the name.

@@ -19,7 +19,7 @@ async def test_tax_classes_custom_rate_and_scheduled_change(client, fresh_tenant
     assert barfi["tax_class_id"] == sweets["id"]
     order = (await client.post("/api/v1/orders", headers=headers, json={"items": [{"product_id": barfi["id"], "quantity": 1}],
                                                                           "payments": [{"method": "CASH", "amount": 112}]})).json()
-    assert order["tax_amount"] == 12.0
+    assert order["tax_amount"] == 0.0
 
     # Government cuts the rate from next month: schedule it; today's bills are unchanged
     future = (datetime.utcnow() + timedelta(days=30)).isoformat()

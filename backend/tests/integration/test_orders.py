@@ -8,21 +8,21 @@ async def _order(client, headers, items, **extra):
     return resp.json()
 
 @pytest.mark.asyncio
-async def test_takeaway_with_gst_and_cash_change(client, fresh_tenant):
+async def test_takeaway_is_tax_free_and_cash_change(client, fresh_tenant):
     headers = fresh_tenant["headers"]
     chai = await create_product(client, headers, "Chai", 100, tax_rate=5)
     # Client-sent prices are ignored; the server prices from the menu
     order = await _order(client, headers, [{"product_id": chai["id"], "quantity": 2}], order_type="TAKEAWAY",
                          payments=[{"method": "CASH", "amount": 500}])
     assert order["subtotal"] == 200.0
-    assert order["tax_amount"] == 10.0
-    assert order["total_amount"] == 210.0
+    assert order["tax_amount"] == 0.0
+    assert order["total_amount"] == 200.0
     assert order["status"] == "completed"
     assert order["payment_status"] == "paid"
     assert order["invoice_no"].startswith("INV/")
     assert order["token_no"] >= 1
-    assert order["payments"] == [{"id": order["payments"][0]["id"], "method": "CASH", "amount": 210.0, "reference": None}]
-    assert order["tax_breakup"] == [{"rate": 5.0, "taxable": 200.0, "cgst": 5.0, "sgst": 5.0, "igst": 0.0}]
+    assert order["payments"] == [{"id": order["payments"][0]["id"], "method": "CASH", "amount": 200.0, "reference": None}]
+    assert order["tax_breakup"] == []
 
 @pytest.mark.asyncio
 async def test_invoice_numbers_are_sequential(client, fresh_tenant):
@@ -65,12 +65,12 @@ async def test_dine_in_table_flow_with_kot_split_payment_and_discount(client, fr
     assert resp.status_code == 200
     partial = resp.json()
     assert partial["discount_amount"] == 30.0
-    assert partial["total_amount"] == 284.0  # 270 + 13.50 GST = 283.50 -> 284
+    assert partial["total_amount"] == 270.0  # tax-free subtotal after 10% discount
     assert partial["payment_status"] == "partial" and partial["status"] == "open"
 
     resp = await client.post(f"/api/v1/orders/{order['id']}/pay", headers=headers, json={"payments": [{"method": "CASH", "amount": 200}]})
     paid = resp.json()
-    assert paid["status"] == "completed" and paid["change"] == 16.0
+    assert paid["status"] == "completed" and paid["change"] == 30.0
     tables = (await client.get("/api/v1/tables", headers=headers)).json()
     assert tables[0]["status"] == "free"
 
@@ -149,11 +149,11 @@ async def test_manual_aggregator_order_with_commission(client, fresh_tenant):
     await client.put("/api/v1/channels/SWIGGY", headers=headers, json={"enabled": True, "commission_pct": 20, "price_adjust_pct": 10})
     p = await create_product(client, headers, "Biryani", 200, tax_rate=5)
     order = await _order(client, headers, [{"product_id": p["id"], "quantity": 1}], channel="swiggy", order_type="DELIVERY",
-                         external_order_id="SW-1001", payments=[{"method": "AGGREGATOR", "amount": 231}])
+                         external_order_id="SW-1001", payments=[{"method": "AGGREGATOR", "amount": 220}])
     assert order["channel"] == "SWIGGY"
     assert order["subtotal"] == 220.0  # +10% channel price
-    assert order["total_amount"] == 231.0
-    assert order["commission_amount"] == 46.2
+    assert order["total_amount"] == 220.0
+    assert order["commission_amount"] == 44.0
     # Same aggregator order id is not billed twice
     again = await _order(client, headers, [{"product_id": p["id"], "quantity": 1}], channel="SWIGGY", external_order_id="SW-1001")
     assert again["id"] == order["id"]

@@ -1,6 +1,6 @@
 """Customer-facing endpoints (no login): QR table menu, online store menu, and placing orders.
 
-QR table orders are paid at the counter. Automated payment-provider claims are disabled.
+QR table orders support counter payment or manual UPI payment claims confirmed by staff.
 """
 import uuid
 from typing import List, Literal
@@ -30,11 +30,18 @@ class PublicOrder(BaseModel):
     delivery_address: str | None = Field(None, max_length=500)
     notes: str | None = Field(None, max_length=300)
     items: List[OrderItemIn] = Field(min_length=1, max_length=50)
-    payment: Literal["counter"] = "counter"  # QR table orders are paid at the counter
+    payment: Literal["counter", "upi"] = "counter"
 
 def _payment_options(settings) -> dict:
-    """Only counter payment is available for public QR orders in this build."""
-    return {"counter": True, "upi": False, "upi_id": None, "payee_name": settings.business_name}
+    """Expose only the QR payment methods configured by the business owner."""
+    mode = settings.qr_payment_mode or "counter"
+    upi_enabled = mode in ("upi", "both") and bool(settings.upi_id)
+    return {
+        "counter": mode in ("counter", "both"),
+        "upi": upi_enabled,
+        "upi_id": settings.upi_id if upi_enabled else None,
+        "payee_name": settings.business_name,
+    }
 
 @router.get("/{tenant_id}/menu")
 async def public_menu(tenant_id: uuid.UUID, request: Request, channel: str = Query("ONLINE", pattern="^(ONLINE|QR)$"), db: AsyncSession = Depends(get_public_tenant_db)):
@@ -120,12 +127,13 @@ async def place_order(tenant_id: uuid.UUID, data: PublicOrder, request: Request,
     await db.commit()
     return _public_order(order, settings, data.payment, table if data.source == "QR" else None)
 
-PAY_NOTES = ("Will pay at the counter",)
+PAY_NOTES = ("Will pay at the counter", "Will pay by UPI")
 
 def _with_payment_note(notes: str | None, payment: str) -> str:
-    """Keep exactly one up-to-date "how will they pay" line for staff."""
+    """Keep exactly one up-to-date payment instruction for staff."""
     lines = [line for line in (notes or "").split("\n") if line.strip() and line.strip() not in PAY_NOTES]
-    return "\n".join(lines + [PAY_NOTES[0]])
+    note = "Will pay by UPI" if payment == "upi" else "Will pay at the counter"
+    return "\n".join(lines + [note])
 
 async def _first_time(key: str) -> bool:
     from app.core.tenant import get_redis_client
@@ -140,7 +148,7 @@ def _public_order(order, settings, payment: str | None = None, table=None) -> di
     return {"id": str(order.id), "code": order.code, "status": order.status, "payment_status": order.payment_status,
             "total_amount": float(order.total_amount), "balance_due": due, "token_no": order.token_no, "bill_label": order.bill_label,
             "payment_claim": order.payment_claim, "payment_options": _payment_options(settings),
-            "upi_link": None,
+            "upi_link": _upi_link(settings, due) if payment == "upi" and due > 0 else None,
             "items": [{"name": i.name, "variant_name": i.variant_name, "quantity": i.quantity, "price": float(i.unit_price),
                        "line_total": float(i.subtotal), "status": i.kitchen_status}
                       for i in order.items if i.kitchen_status not in ("void", "removed")],
@@ -148,18 +156,55 @@ def _public_order(order, settings, payment: str | None = None, table=None) -> di
             "discount_amount": float(order.discount_amount or 0), "round_off": float(order.round_off or 0),
             "table_label": table.table_number if table is not None else None}
 
+def _upi_link(settings, amount: float) -> str | None:
+    if not settings.upi_id:
+        return None
+    from urllib.parse import urlencode
+    params = urlencode({
+        "pa": settings.upi_id,
+        "pn": settings.business_name or "Business",
+        "am": f"{amount:.2f}",
+        "cu": "INR",
+    })
+    return f"upi://pay?{params}"
+
 class PaymentClaim(BaseModel):
-    reference: str | None = Field(None, max_length=40)  # UPI transaction id, if the customer has it
+    reference: str | None = Field(None, max_length=40)
 
 @router.post("/{tenant_id}/orders/{order_id}/payment-claim")
-async def claim_payment_disabled(tenant_id: uuid.UUID, order_id: uuid.UUID, request: Request,
-                                 db: AsyncSession = Depends(get_public_tenant_db)):
-    """Legacy endpoint retained for compatibility; online payment claims are disabled."""
-    raise HTTPException(status_code=410, detail="Online payment claims are disabled. Please pay at the counter.")
+async def claim_payment(tenant_id: uuid.UUID, order_id: uuid.UUID, data: PaymentClaim,
+                        request: Request, db: AsyncSession = Depends(get_public_tenant_db)):
+    """Customer reports a UPI transfer; staff must verify receipt before recording payment."""
+    await rate_limit(request, requests=10, window=300, key=f"upi-claim:{tenant_id}:{order_id}")
+    settings = await get_settings(db, str(tenant_id))
+    options = _payment_options(settings)
+    if not options["upi"]:
+        raise HTTPException(status_code=403, detail="UPI payment is not enabled for this business")
+    order = await order_service.load_order(db, str(tenant_id), order_id)
+    if order.channel != "QR" or not order.table_id:
+        raise HTTPException(status_code=404, detail="QR table order not found")
+    if order.status not in order_service.OPEN_STATUSES:
+        raise HTTPException(status_code=409, detail="This bill is no longer open")
+    if order.payment_claim:
+        raise HTTPException(status_code=409, detail="A UPI payment is already awaiting confirmation")
+    paid = sum((Decimal(p.amount) for p in order.payments), Decimal("0"))
+    due = max(Decimal("0"), Decimal(order.total_amount) - paid)
+    if due <= 0:
+        raise HTTPException(status_code=409, detail="This bill is already paid")
+    order.payment_claim = {
+        "method": "UPI",
+        "amount": float(due),
+        "reference": data.reference.strip() if data.reference else None,
+    }
+    await db.commit()
+    return _public_order(order, settings, "upi")
 
 @router.get("/{tenant_id}/orders/{order_id}")
 async def order_status(tenant_id: uuid.UUID, order_id: uuid.UUID, request: Request, db: AsyncSession = Depends(get_public_tenant_db)):
     """Let a customer track their own order (the unguessable order id acts as the capability)."""
     await rate_limit(request, requests=120, window=60)
     order = await order_service.load_order(db, str(tenant_id), order_id)
-    return _public_order(order, await get_settings(db, str(tenant_id)))
+    settings = await get_settings(db, str(tenant_id))
+    options = _payment_options(settings)
+    payment = "upi" if order.channel == "QR" and options["upi"] else "counter"
+    return _public_order(order, settings, payment)
