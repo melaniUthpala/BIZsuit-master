@@ -74,10 +74,8 @@ class TaxResolver:
 
     @property
     def charges_tax(self) -> bool:
-        # Only a regular GST registration with a valid GSTIN may collect GST; composition dealers and unregistered
-        # businesses (or a missing / mistyped GSTIN) issue a Bill of Supply without GST
-        from app.core.gstin import charges_gst
-        return charges_gst(self.registration, self.gstin)
+        # Current BIZSUIT billing policy is tax-free. Keep registration metadata for history only.
+        return False
 
     def _from_class(self, class_id) -> TaxRule | None:
         tax_class = self.classes.get(class_id)
@@ -91,7 +89,7 @@ class TaxResolver:
                        str(tax_class.id), tax_class.name)
 
     def for_product(self, product) -> TaxRule:
-        # New bills in this build do not add a separate tax amount.
+        # Retain tax-class metadata, but never charge tax on new bills.
         return NO_TAX
 
 def component_amounts(rule_components, tax_amount: Decimal) -> list[dict]:
