@@ -7,20 +7,52 @@ type Bindings = {
   FILES: R2Bucket;
   APP_NAME: string;
   APP_ENV: string;
+  ALLOWED_ORIGINS?: string;
 };
 
-const app = new Hono<{ Bindings: Bindings }>();
+type Variables = {
+  traceId: string;
+};
 
+const app = new Hono<{ Bindings: Bindings; Variables: Variables }>();
+
+// Never use wildcard CORS with authenticated business data. Configure a comma-separated
+// allowlist in Worker vars/secrets for each environment.
 app.use(
   "*",
   cors({
-    origin: "*",
+    origin: (origin, c) => {
+      if (!origin) return "";
+      const configured = (c.env.ALLOWED_ORIGINS || "")
+        .split(",")
+        .map((value) => value.trim())
+        .filter(Boolean);
+      const developmentOrigins =
+        c.env.APP_ENV === "development"
+          ? ["http://localhost:8081", "http://localhost:19006", "http://localhost:5173"]
+          : [];
+      return [...configured, ...developmentOrigins].includes(origin) ? origin : "";
+    },
     allowMethods: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
     allowHeaders: ["Authorization", "Content-Type", "X-Trace-ID"],
     exposeHeaders: ["X-Trace-ID"],
     maxAge: 86400,
   }),
 );
+
+app.use("*", async (c, next) => {
+  const supplied = c.req.header("X-Trace-ID");
+  const traceId =
+    supplied && /^[a-zA-Z0-9._:-]{1,64}$/.test(supplied)
+      ? supplied
+      : crypto.randomUUID();
+  c.set("traceId", traceId);
+  await next();
+  c.header("X-Trace-ID", traceId);
+  c.header("X-Content-Type-Options", "nosniff");
+  c.header("X-Frame-Options", "DENY");
+  c.header("Referrer-Policy", "strict-origin-when-cross-origin");
+});
 
 app.get("/", (c) =>
   c.json({
@@ -57,18 +89,30 @@ app.notFound((c) =>
   c.json(
     {
       success: false,
-      error: { code: "NOT_FOUND", message: "API route not found" },
+      error: {
+        code: "NOT_FOUND",
+        message: "API route not found",
+        trace_id: c.get("traceId"),
+      },
     },
     404,
   ),
 );
 
 app.onError((error, c) => {
-  console.error("BIZsuit API error", error);
+  // Keep internal exception details out of API responses.
+  console.error("BIZsuit API error", {
+    traceId: c.get("traceId"),
+    message: error.message,
+  });
   return c.json(
     {
       success: false,
-      error: { code: "INTERNAL_SERVER_ERROR", message: "Something went wrong." },
+      error: {
+        code: "INTERNAL_SERVER_ERROR",
+        message: "Something went wrong. Please try again.",
+        trace_id: c.get("traceId"),
+      },
     },
     500,
   );
