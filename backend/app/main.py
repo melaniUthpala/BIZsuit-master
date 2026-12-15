@@ -79,7 +79,7 @@ async def lifespan(app: FastAPI):
     if tasks:
         await asyncio.wait(tasks, timeout=10)
 
-from app.api import auth, catalog, orders, reports, kitchen, inventory, tables, crm, ai, sync, admin, public, integrations, access, platform, offers, email, taxes, subscription, owner, attendance, leave
+from app.api import auth, catalog, orders, reports, kitchen, inventory, tables, crm, ai, sync, admin, public, integrations, access, platform, offers, email, taxes, subscription, owner, attendance, leave, payroll
 
 app = FastAPI(title="BIZsuit POS API", version=settings.APP_VERSION,
     description="Multi-tenant POS backend for BIZsuit", lifespan=lifespan,

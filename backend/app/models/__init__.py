@@ -8,6 +8,7 @@ from app.models.inventory import InventoryLog
 from app.models.access import Role, AuditLog
 from app.models.attendance import AttendanceRecord
 from app.models.leave import LeaveRequest
+from app.models.payroll import PayrollEntry
 from app.models.marketing import Offer, OfferRedemption, EmailTemplate, EmailLog
 from app.models.platform import OwnerRequest, Plan, PlatformAuditLog, PlatformSetting, SubscriptionOffer, SubscriptionRequest
 from app.models.tax import TaxPreset, TaxPresetRate, TaxClass, TaxClassRate
@@ -18,6 +19,6 @@ __all__ = [
     "PlatformSetting", "SubscriptionOffer", "SubscriptionRequest", "OwnerRequest", "ProductVersion",
     "Location", "TenantUser", "BusinessSettings", "TenantCounter", "Brand", "SalesChannel",
     "ProductCategory", "Product", "ProductVariant", "TableEntity", "Customer", "Order", "KOT", "OrderItem", "Payment",
-    "InventoryLog", "Role", "AuditLog", "AttendanceRecord", "LeaveRequest", "Offer", "OfferRedemption", "EmailTemplate", "EmailLog",
+    "InventoryLog", "Role", "AuditLog", "AttendanceRecord", "LeaveRequest", "PayrollEntry", "Offer", "OfferRedemption", "EmailTemplate", "EmailLog",
     "Plan", "PlatformAuditLog", "TaxPreset", "TaxPresetRate", "TaxClass", "TaxClassRate",
 ]
