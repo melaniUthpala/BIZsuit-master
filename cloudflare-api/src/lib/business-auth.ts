@@ -14,7 +14,7 @@ export type BusinessAuthVariables = {
   businessPrincipal: AuthenticatedBusinessPrincipal;
 };
 
-type BusinessAuthEnv = {
+export type BusinessAuthEnv = {
   Bindings: BusinessAuthBindings;
   Variables: BusinessAuthVariables;
 };
