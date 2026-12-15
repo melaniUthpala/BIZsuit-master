@@ -25,7 +25,7 @@ app.use(
       if (!origin) return "";
       const configured = (c.env.ALLOWED_ORIGINS || "")
         .split(",")
-        .map((value) => value.trim())
+        .map((value: string) => value.trim())
         .filter(Boolean);
       const developmentOrigins =
         c.env.APP_ENV === "development"
