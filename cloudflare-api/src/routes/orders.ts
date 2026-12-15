@@ -1,0 +1,198 @@
+import { Hono } from "hono";
+import { requireBusinessAuth, requireBusinessPermission, type BusinessAuthEnv } from "../lib/business-auth";
+
+const orders = new Hono<BusinessAuthEnv>();
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+const money = (n: number) => Math.round((n + Number.EPSILON) * 100) / 100;
+
+orders.use("*", requireBusinessAuth);
+
+orders.get("/orders", requireBusinessPermission("orders.view"), async (c) => {
+  const tenantId = c.get("businessPrincipal").tenantId;
+  const status = c.req.query("status");
+  const locationId = c.req.query("location_id");
+  const limit = Number(c.req.query("limit") || 50);
+  if ((status && !["pending", "preparing", "ready", "completed", "cancelled"].includes(status)) ||
+      (locationId && !UUID_RE.test(locationId)) || !Number.isInteger(limit) || limit < 1 || limit > 100) {
+    return c.json({ success: false, error: { code: "VALIDATION_ERROR", message: "Invalid order filters" } }, 400);
+  }
+  const where = ["o.tenant_id = ?"];
+  const values: unknown[] = [tenantId];
+  if (status) { where.push("o.status = ?"); values.push(status); }
+  if (locationId) { where.push("o.location_id = ?"); values.push(locationId); }
+  values.push(limit);
+  const result = await c.env.DB.prepare(`
+    SELECT o.id, o.code, o.location_id, o.table_id, o.customer_id, o.type, o.channel,
+      o.status, o.payment_status, o.customer_name, o.customer_phone, o.subtotal,
+      o.discount_amount, o.tax_amount, o.total_amount, o.created_at, o.completed_at,
+      COUNT(oi.id) AS item_count
+    FROM orders o LEFT JOIN order_items oi ON oi.order_id = o.id
+    WHERE ${where.join(" AND ")}
+    GROUP BY o.id ORDER BY o.created_at DESC LIMIT ?
+  `).bind(...values).all<Record<string, unknown>>();
+  if (!result.success) return c.json({ success: false, error: { code: "DATABASE_ERROR", message: "Could not load orders" } }, 503);
+  return c.json({ success: true, items: result.results });
+});
+
+orders.get("/orders/:id", requireBusinessPermission("orders.view"), async (c) => {
+  const tenantId = c.get("businessPrincipal").tenantId;
+  const id = c.req.param("id");
+  if (!UUID_RE.test(id)) return c.json({ success: false, error: { code: "VALIDATION_ERROR", message: "Invalid order id" } }, 400);
+  const order = await c.env.DB.prepare("SELECT * FROM orders WHERE id = ? AND tenant_id = ? LIMIT 1")
+    .bind(id, tenantId).first<Record<string, unknown>>();
+  if (!order) return c.json({ success: false, error: { code: "NOT_FOUND", message: "Order not found" } }, 404);
+  const [items, payments, kots] = await Promise.all([
+    c.env.DB.prepare("SELECT * FROM order_items WHERE order_id = ? ORDER BY created_at, id").bind(id).all(),
+    c.env.DB.prepare("SELECT id, method, amount, reference, created_at FROM payments WHERE order_id = ? ORDER BY created_at, id").bind(id).all(),
+    c.env.DB.prepare("SELECT id, kot_no, status, created_at, updated_at FROM kots WHERE order_id = ? AND tenant_id = ? ORDER BY created_at, id").bind(id, tenantId).all(),
+  ]);
+  if (!items.success || !payments.success || !kots.success) return c.json({ success: false, error: { code: "DATABASE_ERROR", message: "Could not load order details" } }, 503);
+  return c.json({ success: true, order, items: items.results, payments: payments.results, kots: kots.results });
+});
+
+orders.post("/orders", requireBusinessPermission("orders.manage"), async (c) => {
+  const principal = c.get("businessPrincipal");
+  const body = await c.req.json<unknown>().catch(() => null);
+  if (!body || typeof body !== "object" || Array.isArray(body)) return c.json({ success: false, error: { code: "VALIDATION_ERROR", message: "A JSON object is required" } }, 400);
+  const input = body as Record<string, unknown>;
+  const locationId = input.location_id;
+  const type = input.type;
+  const items = input.items;
+  const discount = input.discount_amount === undefined ? 0 : input.discount_amount;
+  const notes = input.notes;
+  if (typeof locationId !== "string" || !UUID_RE.test(locationId) ||
+      typeof type !== "string" || !["dine_in", "takeaway", "delivery", "pickup"].includes(type) ||
+      !Array.isArray(items) || items.length < 1 || items.length > 100 ||
+      typeof discount !== "number" || !Number.isFinite(discount) || discount < 0 ||
+      (notes !== undefined && notes !== null && (typeof notes !== "string" || notes.length > 1000))) {
+    return c.json({ success: false, error: { code: "VALIDATION_ERROR", message: "Invalid location, order type, items or discount" } }, 400);
+  }
+  const location = await c.env.DB.prepare("SELECT id FROM locations WHERE id = ? AND tenant_id = ?").bind(locationId, principal.tenantId).first();
+  if (!location) return c.json({ success: false, error: { code: "NOT_FOUND", message: "Location not found in this business" } }, 404);
+  const customerId = input.customer_id ?? null;
+  if (customerId !== null && (typeof customerId !== "string" || !UUID_RE.test(customerId))) return c.json({ success: false, error: { code: "VALIDATION_ERROR", message: "Invalid customer_id" } }, 400);
+  if (customerId) {
+    const customer = await c.env.DB.prepare("SELECT id FROM customers WHERE id = ? AND tenant_id = ?").bind(customerId, principal.tenantId).first();
+    if (!customer) return c.json({ success: false, error: { code: "NOT_FOUND", message: "Customer not found in this business" } }, 404);
+  }
+  const tableId = input.table_id ?? null;
+  if (tableId !== null && (typeof tableId !== "string" || !UUID_RE.test(tableId))) return c.json({ success: false, error: { code: "VALIDATION_ERROR", message: "Invalid table_id" } }, 400);
+  if (tableId) {
+    const table = await c.env.DB.prepare("SELECT id FROM tables WHERE id = ? AND tenant_id = ? AND location_id = ? AND is_active = 1")
+      .bind(tableId, principal.tenantId, locationId).first();
+    if (!table) return c.json({ success: false, error: { code: "NOT_FOUND", message: "Table not found at this location" } }, 404);
+  }
+  const normalized: Array<{ productId: string; variantId: string | null; name: string; variantName: string | null; quantity: number; unitPrice: number; taxRate: number; taxAmount: number; subtotal: number; notes: string | null; kitchen: boolean }> = [];
+  let subtotal = 0;
+  let taxAmount = 0;
+  let kitchen = false;
+  for (const raw of items) {
+    if (!raw || typeof raw !== "object" || Array.isArray(raw)) return c.json({ success: false, error: { code: "VALIDATION_ERROR", message: "Invalid order item" } }, 400);
+    const item = raw as Record<string, unknown>;
+    if (typeof item.product_id !== "string" || !UUID_RE.test(item.product_id) ||
+        !Number.isSafeInteger(item.quantity) || Number(item.quantity) < 1 || Number(item.quantity) > 10000 ||
+        (item.variant_id !== undefined && item.variant_id !== null && (typeof item.variant_id !== "string" || !UUID_RE.test(item.variant_id))) ||
+        (item.notes !== undefined && item.notes !== null && (typeof item.notes !== "string" || item.notes.length > 300))) {
+      return c.json({ success: false, error: { code: "VALIDATION_ERROR", message: "Invalid product, variant, quantity or item note" } }, 400);
+    }
+    const product = await c.env.DB.prepare("SELECT id,name,base_price,tax_rate,print_to_kitchen,is_active FROM products WHERE id = ? AND tenant_id = ?")
+      .bind(item.product_id, principal.tenantId).first<{id:string;name:string;base_price:number;tax_rate:number|null;print_to_kitchen:number;is_active:number}>();
+    if (!product || product.is_active !== 1) return c.json({ success: false, error: { code: "NOT_FOUND", message: "An active product was not found in this business" } }, 404);
+    let variantId: string | null = null;
+    let variantName: string | null = null;
+    let unitPrice = Number(product.base_price);
+    if (item.variant_id) {
+      const variant = await c.env.DB.prepare("SELECT id,variant_name,price_modifier FROM product_variants WHERE id = ? AND product_id = ? AND is_active = 1")
+        .bind(item.variant_id, product.id).first<{id:string;variant_name:string;price_modifier:number}>();
+      if (!variant) return c.json({ success: false, error: { code: "NOT_FOUND", message: "Product variant not found" } }, 404);
+      variantId = variant.id; variantName = variant.variant_name; unitPrice += Number(variant.price_modifier);
+    }
+    const quantity = Number(item.quantity);
+    const lineSubtotal = money(unitPrice * quantity);
+    const rate = Number(product.tax_rate || 0);
+    const lineTax = money(lineSubtotal * rate / 100);
+    subtotal = money(subtotal + lineSubtotal);
+    taxAmount = money(taxAmount + lineTax);
+    kitchen ||= product.print_to_kitchen === 1;
+    normalized.push({ productId: product.id, variantId, name: product.name, variantName, quantity, unitPrice, taxRate: rate, taxAmount: lineTax, subtotal: lineSubtotal, notes: (item.notes as string | null) ?? null, kitchen: product.print_to_kitchen === 1 });
+  }
+  const totalDiscount = money(discount);
+  if (totalDiscount > subtotal) return c.json({ success: false, error: { code: "VALIDATION_ERROR", message: "Discount cannot exceed subtotal" } }, 400);
+  const total = money(subtotal - totalDiscount + taxAmount);
+  const orderId = crypto.randomUUID();
+  const code = `BS-${Date.now().toString(36).toUpperCase()}-${crypto.randomUUID().slice(0, 6).toUpperCase()}`;
+  const now = new Date().toISOString();
+  const kotId = kitchen ? crypto.randomUUID() : null;
+  const statements = [
+    c.env.DB.prepare(`INSERT INTO orders (id,tenant_id,location_id,table_id,customer_id,code,type,channel,status,payment_status,notes,subtotal,discount_amount,tax_amount,total_amount,created_by,waiter_id,created_at)
+      VALUES (?,?,?,?,?,?,?,'POS','pending','unpaid',?,?,?,?,?,?,?,?)`)
+      .bind(orderId, principal.tenantId, locationId, tableId, customerId, code, type, notes ?? null, subtotal, totalDiscount, taxAmount, total, principal.staffId, principal.staffId, now),
+  ];
+  if (kotId) statements.push(c.env.DB.prepare("INSERT INTO kots (id,tenant_id,order_id,status,created_at) VALUES (?,?,?,'pending',?)").bind(kotId, principal.tenantId, orderId, now));
+  for (const item of normalized) {
+    statements.push(c.env.DB.prepare(`INSERT INTO order_items (id,order_id,product_id,variant_id,kot_id,name,variant_name,quantity,unit_price,tax_rate,tax_amount,subtotal,notes,kitchen_status)
+      VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)`).bind(crypto.randomUUID(), orderId, item.productId, item.variantId, item.kitchen ? kotId : null, item.name, item.variantName, item.quantity, item.unitPrice, item.taxRate, item.taxAmount, item.subtotal, item.notes, item.kitchen ? "pending" : null));
+  }
+  if (tableId) statements.push(c.env.DB.prepare("UPDATE tables SET status='occupied',current_order_id=?,updated_at=CURRENT_TIMESTAMP WHERE id=? AND tenant_id=? AND location_id=? AND status='free'")
+    .bind(orderId, tableId, principal.tenantId, locationId));
+  const results = await c.env.DB.batch(statements);
+  if (results.some((result) => !result.success)) return c.json({ success: false, error: { code: "DATABASE_ERROR", message: "Could not create order" } }, 503);
+  if (tableId && (results[results.length - 1].meta?.changes ?? 0) !== 1) {
+    await c.env.DB.prepare("DELETE FROM orders WHERE id = ? AND tenant_id = ?").bind(orderId, principal.tenantId).run();
+    return c.json({ success: false, error: { code: "TABLE_UNAVAILABLE", message: "Table is no longer available" } }, 409);
+  }
+  return c.json({ success: true, order: { id: orderId, code, location_id: locationId, table_id: tableId, customer_id: customerId, type, status: "pending", payment_status: "unpaid", subtotal, discount_amount: totalDiscount, tax_amount: taxAmount, total_amount: total, item_count: normalized.length, kot_id: kotId } }, 201);
+});
+
+orders.post("/orders/:id/payments", requireBusinessPermission("payments.manage"), async (c) => {
+  const tenantId = c.get("businessPrincipal").tenantId;
+  const id = c.req.param("id");
+  const body = await c.req.json<unknown>().catch(() => null);
+  if (!UUID_RE.test(id) || !body || typeof body !== "object" || Array.isArray(body)) return c.json({ success: false, error: { code: "VALIDATION_ERROR", message: "Invalid order or payment body" } }, 400);
+  const input = body as Record<string, unknown>;
+  const method = input.method;
+  const amount = input.amount;
+  const reference = input.reference;
+  if (typeof method !== "string" || !["cash", "card", "bank_transfer", "mobile", "other"].includes(method) ||
+      typeof amount !== "number" || !Number.isFinite(amount) || amount <= 0 || amount > 100000000 ||
+      (reference !== undefined && reference !== null && (typeof reference !== "string" || reference.length > 120))) {
+    return c.json({ success: false, error: { code: "VALIDATION_ERROR", message: "Invalid payment method, amount or reference" } }, 400);
+  }
+  const order = await c.env.DB.prepare("SELECT id,total_amount,status FROM orders WHERE id=? AND tenant_id=?")
+    .bind(id, tenantId).first<{id:string;total_amount:number;status:string}>();
+  if (!order) return c.json({ success: false, error: { code: "NOT_FOUND", message: "Order not found" } }, 404);
+  if (order.status === "cancelled") return c.json({ success: false, error: { code: "ORDER_CANCELLED", message: "Cancelled orders cannot receive payments" } }, 409);
+  const paymentId = crypto.randomUUID();
+  const result = await c.env.DB.prepare(`INSERT INTO payments (id,order_id,method,amount,reference)
+    SELECT ?,o.id,?,?,? FROM orders o
+    WHERE o.id=? AND o.tenant_id=? AND
+      COALESCE((SELECT SUM(p.amount) FROM payments p WHERE p.order_id=o.id),0)+? <= o.total_amount`)
+    .bind(paymentId, method, money(amount), reference ?? null, id, tenantId, money(amount)).run();
+  if (!result.success) return c.json({ success: false, error: { code: "DATABASE_ERROR", message: "Could not record payment" } }, 503);
+  if ((result.meta?.changes ?? 0) !== 1) return c.json({ success: false, error: { code: "PAYMENT_EXCEEDS_BALANCE", message: "Payment exceeds the remaining order balance" } }, 409);
+  const totals = await c.env.DB.prepare("SELECT total_amount,COALESCE((SELECT SUM(amount) FROM payments WHERE order_id=?),0) AS paid FROM orders WHERE id=? AND tenant_id=?")
+    .bind(id, id, tenantId).first<{total_amount:number;paid:number}>();
+  if (!totals) return c.json({ success: false, error: { code: "DATABASE_ERROR", message: "Payment saved but balance could not be loaded" } }, 503);
+  const status = Number(totals.paid) >= Number(totals.total_amount) ? "paid" : "partial";
+  await c.env.DB.prepare("UPDATE orders SET payment_status=?,settled_by=?,updated_at=CURRENT_TIMESTAMP WHERE id=? AND tenant_id=?")
+    .bind(status, c.get("businessPrincipal").staffId, id, tenantId).run();
+  return c.json({ success: true, payment_id: paymentId, paid_amount: Number(totals.paid), balance: money(Number(totals.total_amount)-Number(totals.paid)), payment_status: status }, 201);
+});
+
+orders.patch("/kots/:id/status", requireBusinessPermission("kot.manage"), async (c) => {
+  const tenantId = c.get("businessPrincipal").tenantId;
+  const id = c.req.param("id");
+  const body = await c.req.json<unknown>().catch(() => null);
+  if (!UUID_RE.test(id) || !body || typeof body !== "object" || Array.isArray(body) ||
+      !["preparing", "ready", "served", "cancelled"].includes(String((body as Record<string, unknown>).status))) {
+    return c.json({ success: false, error: { code: "VALIDATION_ERROR", message: "Invalid KOT id or status" } }, 400);
+  }
+  const status = String((body as Record<string, unknown>).status);
+  const result = await c.env.DB.prepare("UPDATE kots SET status=?,updated_at=CURRENT_TIMESTAMP WHERE id=? AND tenant_id=?")
+    .bind(status, id, tenantId).run();
+  if (!result.success) return c.json({ success: false, error: { code: "DATABASE_ERROR", message: "Could not update KOT" } }, 503);
+  if ((result.meta?.changes ?? 0) !== 1) return c.json({ success: false, error: { code: "NOT_FOUND", message: "KOT not found" } }, 404);
+  return c.json({ success: true, kot_id: id, status });
+});
+
+export default orders;
