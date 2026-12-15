@@ -1,5 +1,5 @@
 import { beforeAll, describe, expect, it } from "vitest";
-import { signBizSuitToken, verifyBizSuitToken, type BizSuitTokenClaims } from "./jwt";
+import { issueBizSuitTokenPair, signBizSuitToken, verifyBizSuitToken, type BizSuitTokenClaims } from "./jwt";
 
 const SECRET = "test-secret-that-is-at-least-32-characters-long";
 const NOW = 1_800_000_000;
@@ -50,5 +50,25 @@ describe("Worker HS256 JWT", () => {
   it("rejects weak signing secrets and malformed tokens", async () => {
     await expect(signBizSuitToken(claims, "short")).rejects.toThrow("at least 32");
     await expect(verifyBizSuitToken("not.a.valid.token", SECRET, "access", NOW)).rejects.toThrow();
+  });
+});
+
+
+describe("BIZsuit token pair", () => {
+  it("uses the source service's 12-hour access and 30-day refresh lifetimes", async () => {
+    const pair = await issueBizSuitTokenPair({
+      sub: "user-1",
+      tenant_id: claims.tenant_id,
+      role: "owner",
+      staff_id: null,
+      sid: "session-2",
+      sv: 3,
+    }, SECRET, NOW);
+    const access = await verifyBizSuitToken(pair.accessToken, SECRET, "access", NOW);
+    const refresh = await verifyBizSuitToken(pair.refreshToken, SECRET, "refresh", NOW);
+    expect(access.exp - access.iat).toBe(12 * 60 * 60);
+    expect(refresh.exp - refresh.iat).toBe(30 * 24 * 60 * 60);
+    expect(access.jti).not.toBe(refresh.jti);
+    expect(access.sid).toBe(refresh.sid);
   });
 });
