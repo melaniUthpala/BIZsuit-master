@@ -44,7 +44,7 @@ describe("Cloudflare API scaffold", () => {
   it("returns a structured 404 and trace id", async () => {
     const { env } = envWithDatabase();
     const response = await app.request("/missing", {}, env);
-    const body = await response.json();
+    const body = (await response.json()) as { error: { trace_id: string } };
 
     expect(response.status).toBe(404);
     expect(body).toMatchObject({
