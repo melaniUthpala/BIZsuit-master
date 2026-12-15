@@ -116,9 +116,9 @@ export function requireBusinessRoles(
 
 const BUILTIN_ROLE_PERMISSIONS: Record<string, readonly string[]> = {
   owner: ["*"],
-  manager: ["menu.view", "menu.manage", "inventory.view", "inventory.manage", "orders.view", "orders.manage", "payments.manage", "kot.manage"],
-  cashier: ["menu.view", "inventory.view", "orders.view", "orders.manage", "payments.manage"],
-  waiter: ["menu.view", "orders.view", "orders.manage"],
+  manager: ["menu.view", "menu.manage", "inventory.view", "inventory.manage", "orders.view", "orders.manage", "payments.manage", "kot.manage", "customers.view", "customers.manage"],
+  cashier: ["menu.view", "inventory.view", "orders.view", "orders.manage", "payments.manage", "customers.view", "customers.manage"],
+  waiter: ["menu.view", "orders.view", "orders.manage", "customers.view"],
   kitchen: ["menu.view", "inventory.view", "orders.view", "kot.manage"],
 };
 
