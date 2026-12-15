@@ -65,3 +65,10 @@ This is a partial migration audit, not yet a complete schema specification. Actu
 - [x] Directly inspect and document email templates/logs, global tax presets/rates, tenant tax classes/rates, global subscription offers, product version history, attendance, leave, and payroll migration bodies.
 - [x] Record payroll exact decimal precision, currency default, and unique staff-period key.
 - [ ] Complete initial table-creation revision review and compare every final ORM model field against the full migration chain.
+
+
+### Latest source review (additional)
+- [x] Read all 13 ORM model modules directly and record the attendance updated_at schema drift for resolution.
+- [x] Read auth/security, tenant routing, auth service, device sessions, offline sync, and POS settlement logic; document bcrypt compatibility, multi-business membership, session revocation, sync idempotency, and transactional stock/payment behavior.
+- [ ] Inspect initial table-creation migration bodies and complete the final ORM-to-Alembic field/constraint reconciliation.
+- [ ] Implement and test the Worker auth/session/repository layers; no feature route is considered ported yet.
