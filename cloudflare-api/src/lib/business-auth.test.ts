@@ -1,0 +1,110 @@
+import { Hono } from "hono";
+import { describe, expect, it, vi } from "vitest";
+import { requireBusinessAuth } from "./business-auth";
+import { signBizSuitToken, type BizSuitTokenClaims } from "./jwt";
+
+const SECRET = "business-auth-test-secret-at-least-32-characters";
+const claims: BizSuitTokenClaims = {
+  sub: "global-user-1",
+  tenant_id: "11111111-1111-4111-8111-111111111111",
+  role: "owner",
+  staff_id: "staff-1",
+  sid: "session-1",
+  sv: 4,
+  iat: Math.floor(Date.now() / 1000) - 5,
+  exp: Math.floor(Date.now() / 1000) + 3600,
+  type: "access",
+  jti: "access-1",
+};
+
+const validRow = {
+  session_id: "session-1",
+  user_id: "global-user-1",
+  tenant_id: claims.tenant_id,
+  staff_id: "staff-1",
+  session_kind: "business",
+  revoked_at: null,
+  global_user_active: 1,
+  tenant_status: "active",
+  session_version: 4,
+  membership_role: "owner",
+  membership_active: 1,
+};
+
+function appWith(first: ReturnType<typeof vi.fn>) {
+  const app = new Hono();
+  app.get("/private", requireBusinessAuth, (c) =>
+    c.json({ success: true, principal: c.get("businessPrincipal") }),
+  );
+  const DB = {
+    prepare: vi.fn(() => ({ bind: vi.fn(() => ({ first })) })),
+  } as unknown as D1Database;
+  return { app, env: { DB, JWT_SECRET: SECRET } as never };
+}
+
+describe("requireBusinessAuth middleware", () => {
+  it("rejects missing bearer credentials", async () => {
+    const { app, env } = appWith(vi.fn());
+    const response = await app.request("/private", {}, env);
+    expect(response.status).toBe(401);
+    expect(await response.json()).toMatchObject({
+      error: { code: "UNAUTHENTICATED" },
+    });
+  });
+
+  it("rejects malformed or expired tokens before querying D1", async () => {
+    const first = vi.fn();
+    const { app, env } = appWith(first);
+    const response = await app.request("/private", {
+      headers: { Authorization: "Bearer not.a.valid.token" },
+    }, env);
+    expect(response.status).toBe(401);
+    expect(first).not.toHaveBeenCalled();
+  });
+
+  it("sets the principal only after authoritative D1 validation", async () => {
+    const first = vi.fn(async () => validRow);
+    const { app, env } = appWith(first);
+    const token = await signBizSuitToken(claims, SECRET);
+    const response = await app.request("/private", {
+      headers: { Authorization: `Bearer ${token}` },
+    }, env);
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({
+      success: true,
+      principal: {
+        userId: "global-user-1",
+        tenantId: claims.tenant_id,
+        staffId: "staff-1",
+        role: "owner",
+      },
+    });
+    expect(first).toHaveBeenCalledOnce();
+  });
+
+  it("rejects a revoked session", async () => {
+    const first = vi.fn(async () => ({ ...validRow, revoked_at: "2026-12-16T00:00:00Z" }));
+    const { app, env } = appWith(first);
+    const token = await signBizSuitToken(claims, SECRET);
+    const response = await app.request("/private", {
+      headers: { Authorization: `Bearer ${token}` },
+    }, env);
+    expect(response.status).toBe(401);
+    expect(await response.json()).toMatchObject({
+      error: { code: "SESSION_INVALID" },
+    });
+  });
+
+  it("fails closed with 503 when authoritative D1 is unavailable", async () => {
+    const first = vi.fn(async () => { throw new Error("D1 unavailable"); });
+    const { app, env } = appWith(first);
+    const token = await signBizSuitToken(claims, SECRET);
+    const response = await app.request("/private", {
+      headers: { Authorization: `Bearer ${token}` },
+    }, env);
+    expect(response.status).toBe(503);
+    expect(await response.json()).toMatchObject({
+      error: { code: "AUTH_UNAVAILABLE" },
+    });
+  });
+});
