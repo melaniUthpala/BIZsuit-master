@@ -183,3 +183,113 @@ CREATE TABLE IF NOT EXISTS payroll_entries (
   created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
   UNIQUE(tenant_id, staff_id, period_start, period_end)
 );
+
+-- Tax configuration and append-only menu/audit history.
+CREATE TABLE IF NOT EXISTS tax_presets (
+  key TEXT PRIMARY KEY, name TEXT NOT NULL, hsn_sac TEXT, description TEXT,
+  is_active INTEGER NOT NULL DEFAULT 1, sort_order INTEGER NOT NULL DEFAULT 0,
+  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE TABLE IF NOT EXISTS tax_preset_rates (
+  id TEXT PRIMARY KEY, preset_key TEXT NOT NULL REFERENCES tax_presets(key),
+  effective_from TEXT NOT NULL, components TEXT NOT NULL, total_rate NUMERIC NOT NULL,
+  note TEXT, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  UNIQUE(preset_key, effective_from)
+);
+CREATE TABLE IF NOT EXISTS tax_classes (
+  id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL REFERENCES global_vendors(id),
+  name TEXT NOT NULL, code TEXT NOT NULL, hsn_sac TEXT, preset_key TEXT,
+  follow_preset INTEGER NOT NULL DEFAULT 1, is_active INTEGER NOT NULL DEFAULT 1,
+  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  UNIQUE(tenant_id, code)
+);
+CREATE TABLE IF NOT EXISTS tax_class_rates (
+  id TEXT PRIMARY KEY, tax_class_id TEXT NOT NULL REFERENCES tax_classes(id),
+  effective_from TEXT NOT NULL, components TEXT NOT NULL, total_rate NUMERIC NOT NULL,
+  note TEXT, source TEXT NOT NULL DEFAULT 'manual',
+  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  UNIQUE(tax_class_id, effective_from)
+);
+CREATE TABLE IF NOT EXISTS product_versions (
+  id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL REFERENCES global_vendors(id),
+  product_id TEXT NOT NULL REFERENCES products(id), version INTEGER NOT NULL,
+  snapshot TEXT NOT NULL, change TEXT NOT NULL,
+  changed_by_staff_id TEXT, changed_by_name TEXT,
+  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  UNIQUE(product_id, version)
+);
+CREATE TABLE IF NOT EXISTS audit_logs (
+  id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL REFERENCES global_vendors(id),
+  actor_staff_id TEXT, actor_name TEXT, action TEXT NOT NULL,
+  entity_type TEXT, entity_id TEXT, summary TEXT, details TEXT,
+  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE INDEX IF NOT EXISTS ix_audit_logs_tenant_created ON audit_logs(tenant_id, created_at);
+CREATE TABLE IF NOT EXISTS offers (
+  id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL REFERENCES global_vendors(id),
+  name TEXT NOT NULL, description TEXT, code TEXT, kind TEXT NOT NULL DEFAULT 'bill',
+  benefit_type TEXT NOT NULL, benefit_value NUMERIC NOT NULL DEFAULT 0,
+  max_discount NUMERIC, free_product_id TEXT REFERENCES products(id),
+  free_quantity INTEGER NOT NULL DEFAULT 1, min_order_amount NUMERIC NOT NULL DEFAULT 0,
+  product_ids TEXT, category_ids TEXT, min_visits INTEGER, visits_window_days INTEGER,
+  channels TEXT, order_types TEXT, days_of_week TEXT, start_time TEXT, end_time TEXT,
+  starts_at TEXT, ends_at TEXT, auto_apply INTEGER NOT NULL DEFAULT 0,
+  is_active INTEGER NOT NULL DEFAULT 1, priority INTEGER NOT NULL DEFAULT 0,
+  max_uses_total INTEGER, max_uses_per_customer INTEGER,
+  uses_count INTEGER NOT NULL DEFAULT 0, notify_email INTEGER NOT NULL DEFAULT 0,
+  created_by TEXT, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  UNIQUE(tenant_id, code)
+);
+CREATE TABLE IF NOT EXISTS offer_redemptions (
+  id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL REFERENCES global_vendors(id),
+  offer_id TEXT NOT NULL REFERENCES offers(id), order_id TEXT NOT NULL REFERENCES orders(id),
+  customer_id TEXT REFERENCES customers(id), discount_amount NUMERIC NOT NULL DEFAULT 0,
+  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, UNIQUE(order_id)
+);
+CREATE TABLE IF NOT EXISTS email_templates (
+  id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL REFERENCES global_vendors(id),
+  key TEXT NOT NULL, subject TEXT NOT NULL, heading TEXT NOT NULL, body TEXT NOT NULL,
+  button_text TEXT, button_url TEXT, accent_color TEXT,
+  enabled INTEGER NOT NULL DEFAULT 1, updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  UNIQUE(tenant_id, key)
+);
+CREATE TABLE IF NOT EXISTS email_logs (
+  id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL REFERENCES global_vendors(id),
+  to_email TEXT NOT NULL, template_key TEXT NOT NULL, subject TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'queued', error TEXT, customer_id TEXT,
+  order_id TEXT, offer_id TEXT, context TEXT,
+  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, sent_at TEXT
+);
+CREATE INDEX IF NOT EXISTS ix_email_logs_tenant_created ON email_logs(tenant_id, created_at);
+CREATE TABLE IF NOT EXISTS platform_audit_logs (
+  id TEXT PRIMARY KEY, actor_user_id TEXT, actor_email TEXT, action TEXT NOT NULL,
+  target_tenant_id TEXT, details TEXT, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE TABLE IF NOT EXISTS subscription_offers (
+  id TEXT PRIMARY KEY, code TEXT UNIQUE, name TEXT NOT NULL, description TEXT,
+  discount_type TEXT NOT NULL DEFAULT 'percent', discount_value NUMERIC NOT NULL DEFAULT 0,
+  extra_days INTEGER NOT NULL DEFAULT 0, plan_keys TEXT, min_months INTEGER NOT NULL DEFAULT 1,
+  starts_at TEXT, ends_at TEXT, max_redemptions INTEGER, redemptions INTEGER NOT NULL DEFAULT 0,
+  new_businesses_only INTEGER NOT NULL DEFAULT 0, show_to_owners INTEGER NOT NULL DEFAULT 1,
+  is_active INTEGER NOT NULL DEFAULT 1, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE TABLE IF NOT EXISTS subscription_requests (
+  id TEXT PRIMARY KEY, vendor_id TEXT NOT NULL REFERENCES global_vendors(id),
+  plan_key TEXT NOT NULL REFERENCES plans(key), months INTEGER NOT NULL,
+  offer_code TEXT, amount NUMERIC NOT NULL, method TEXT NOT NULL, reference TEXT,
+  note TEXT, status TEXT NOT NULL DEFAULT 'pending', requested_by TEXT,
+  reviewed_by TEXT, review_note TEXT, reviewed_at TEXT,
+  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE TABLE IF NOT EXISTS platform_settings (
+  key TEXT PRIMARY KEY, value TEXT, updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE TABLE IF NOT EXISTS owner_requests (
+  id TEXT PRIMARY KEY, vendor_id TEXT NOT NULL REFERENCES global_vendors(id),
+  kind TEXT NOT NULL, order_ids TEXT, message TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'pending', requested_by TEXT, handled_by TEXT,
+  action_taken TEXT, response TEXT, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  handled_at TEXT
+);
