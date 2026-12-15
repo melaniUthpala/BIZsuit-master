@@ -1,0 +1,90 @@
+# BIZsuit Cloudflare Migration
+
+This is a separate migration workspace. The existing Python/FastAPI backend and the main branch remain unchanged.
+
+## Target architecture
+
+Architecture decision recorded in [ARCHITECTURE_DECISION.md](./ARCHITECTURE_DECISION.md): proposed single shared D1 database with explicit tenant_id on every tenant-owned row. This replaces per-tenant PostgreSQL database routing and PostgreSQL RLS; it is a deliberate architecture change, not a drop-in backend swap.
+- Cloudflare Workers + Hono: HTTP API runtime
+- Cloudflare D1: relational data
+- Cloudflare KV: short-lived cache and rate-limit support where appropriate
+- Cloudflare R2: uploaded files and images
+- Cloudflare Cron Triggers: scheduled jobs
+
+## Important compatibility notes
+The current backend uses FastAPI, SQLAlchemy async sessions, PostgreSQL-specific row-level security, asyncpg, Redis, background asyncio workers, and local OCR libraries. These cannot be copied directly into a Worker. Each feature must be ported and tested deliberately.
+
+D1 is SQLite-compatible, not PostgreSQL. Tenant isolation must be enforced in every data-access path and tested before production use. The existing PostgreSQL RLS policy must not be assumed to carry over.
+
+## Schema and migration investigation
+- The main branch contains 67 Alembic revision files, numbered 0001 through 0067.
+- The inspected latest chain is sequential: 0064 revises 0063, 0065 revises 0064, 0066 revises 0065, and 0067 revises 0066.
+- Revision 0064 creates tenant-scoped attendance_records and indexes (tenant_id, staff_id, work_date).
+- Revision 0065 creates tenant-scoped leave_requests and indexes (tenant_id, staff_id, start_date, end_date).
+- Revision 0066 creates tenant-scoped payroll_entries, including LKR currency default, decimal salary/overtime/bonus/deduction fields, and a unique key on (tenant_id, staff_id, period_start, period_end).
+- Revision 0067 adds the staff.self permission to the built-in cashier, waiter, and kitchen roles.
+- Sales models confirm order_items and payments are child records whose tenant scope is inherited through orders; a D1 port must validate the parent order tenant on every read/write.
+- Existing migration logic includes PostgreSQL-specific operations, including RLS, role grants/revokes, interval/date arithmetic, JSON casts, and PostgreSQL functions. The original migration scripts cannot simply be replayed against D1.
+- The inspected orders migration has a unique (tenant_id, code) constraint and a (tenant_id, created_at) index. order_items has a parent-order relationship and an order_id index.
+- backend/alembic/env.py builds migrations from Base.metadata and injects PostgreSQL RLS policy SQL for new tenant tables. That mechanism is PostgreSQL-specific and is not a D1 migration generator.
+
+This is a partial migration audit, not yet a complete schema specification. Actual upgrade bodies have now been inspected for 0024–0047, 0048–0067 with gaps noted in the audit file; initial table-creation revisions and final ORM-vs-migration reconciliation remain. Do not fill migrations/0001_initial.sql until that work is complete.
+
+## Status
+- [x] Isolated cloudflare-migration branch created from main.
+- [x] Worker/Hono project scaffold added.
+- [x] D1, KV, and R2 binding placeholders added.
+- [x] Root and health endpoints added.
+- [x] Model registry and model-module inventory recorded.
+- [x] Full Alembic revision directory enumerated (67 files).
+- [x] Inspected the latest attendance, leave, payroll, and staff-permission revisions.
+- [x] Inspected sales order and order-item schema details.
+- [x] Enumerate and classify all 67 Alembic revisions in ALEMBIC_AUDIT.md.
+- [x] Inventory route decorators across 23 backend API modules in API_ROUTE_INVENTORY.md.
+- [x] Inspect all registered ORM model modules and record the proposed D1 tenant-isolation architecture in ARCHITECTURE_DECISION.md.
+- [x] Replace scaffold wildcard CORS with an origin allowlist and add trace IDs/security response headers; runtime/typecheck verification is still pending.
+- [x] Inspect actual Alembic upgrade bodies for revisions 0024–0025, 0028–0030, 0033–0034, 0041–0046, and 0048–0059; document added columns, foreign keys, defaults, data backfills, permission changes, and record-immutability rules (partial; remaining revisions and final ORM comparison still pending).
+- [x] Inspect actual upgrade bodies for revisions 0026–0027, 0031–0032, 0035–0040, 0047, 0056, and 0060–0067; record table columns, defaults, constraints, indexes, and RLS behavior. Initial create revisions and final ORM-vs-migration comparison are still outstanding.
+- [ ] Design and review D1 schema before migrating any data.
+- [ ] Port authentication, password hashing, JWT, refresh tokens, and session revocation; see AUTH_PORT_DESIGN.md for verified compatibility constraints.
+- [ ] Port tenant isolation and authorization checks.
+- [x] Add initial read-only D1 tenant-scoped query primitives for tables with explicit tenant_id and child rows scoped through tenant-owned parents; add tests for bound tenant predicates, invalid tenant IDs, SQL identifier injection, tenant override rejection, and parent-tenant scoping. These helpers are not yet wired into auth middleware or feature routes.
+- [ ] Port POS, inventory, orders, catalog, reports, kitchen, tables, CRM, taxes, offers, subscriptions, attendance, leave, payroll, and offline sync.
+- [ ] Replace Redis-dependent flows with KV/Durable Objects/D1 as appropriate.
+- [ ] Move file storage to R2.
+- [ ] Replace or redesign OCR and background email workflows.
+- [ ] Add automated tests and mobile integration tests.
+- [ ] Deploy a staging Worker and verify before changing the app API URL.
+
+## Safety rules
+- Do not delete or rewrite the existing backend during migration.
+- Do not point the production mobile app at this scaffold until all required routes and tests pass.
+- Never commit secrets, production credentials, or database contents.
+- Do not migrate or overwrite production data without a verified backup and reconciliation plan.
+
+### Latest verified progress
+- [x] Directly inspect and document email templates/logs, global tax presets/rates, tenant tax classes/rates, global subscription offers, product version history, attendance, leave, and payroll migration bodies.
+- [x] Record payroll exact decimal precision, currency default, and unique staff-period key.
+- [ ] Complete initial table-creation revision review and compare every final ORM model field against the full migration chain.
+
+
+### Latest source review (additional)
+- [x] Read all 13 ORM model modules directly and record the attendance updated_at schema drift for resolution.
+- [x] Read auth/security, tenant routing, auth service, device sessions, offline sync, and POS settlement logic; document bcrypt compatibility, multi-business membership, session revocation, sync idempotency, and transactional stock/payment behavior.
+- [ ] Inspect initial table-creation migration bodies and complete the final ORM-to-Alembic field/constraint reconciliation.
+- [ ] Implement and test the Worker auth/session/repository layers; no feature route is considered ported yet.
+
+- [x] Inspect initial table-creation upgrade bodies 0002–0023 and document baseline global, tenant, catalog, sales, inventory and platform tables.
+
+### Worker implementation progress
+- [x] Add BigInt-backed exact decimal helpers; reject excess precision and avoid JS Number arithmetic.
+- [x] Add Vitest runner and unit tests for decimal behavior.
+- [x] Add scaffold health, error response and trace-ID tests.
+- [x] GitHub Actions run 49639661925 (commit deff5100dcbef7ef7eb3b26095b10c6726dc6280) completed successfully: dependency install, TypeScript typecheck, and scaffold/unit tests passed. This validates the scaffold only, not feature/API parity.
+- [ ] Implement D1 schema only after final field/constraint reconciliation; initial SQL remains a placeholder.
+
+
+### Latest verification (tenant query primitives)
+- [x] Commit 0c677774b6fd7f35e02e6a2bcc1436bc9ceaf813 passed GitHub Actions run 49640660041: dependency installation, production dependency audit, TypeScript typecheck, and unit tests all succeeded.
+- [x] Initial tenant-scoped D1 read helpers and their unit tests are present under src/lib/tenant-db.ts and src/lib/tenant-db.test.ts.
+- [ ] Integrate these primitives only after verified authentication middleware supplies tenantId from the validated session; add tenant-safe write/update/delete helpers and cross-tenant mutation tests before any business route is considered ported.

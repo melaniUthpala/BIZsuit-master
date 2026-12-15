@@ -1,0 +1,36 @@
+name: Cloudflare API checks
+
+on:
+  push:
+    branches:
+      - cloudflare-migration
+    paths:
+      - "cloudflare-api/**"
+      - ".github/workflows/cloudflare-api.yml"
+  pull_request:
+    paths:
+      - "cloudflare-api/**"
+      - ".github/workflows/cloudflare-api.yml"
+  workflow_dispatch:
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: cloudflare-api
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install dependencies
+        run: npm install
+      - name: Audit production dependencies
+        run: npm audit --omit=dev --audit-level=high
+      - name: Typecheck
+        run: npm run typecheck
+      - name: Unit tests
+        run: npm test

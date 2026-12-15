@@ -1,0 +1,3 @@
+-- Intentionally empty scaffold migration.
+-- Do not add production tables until the existing SQLAlchemy models,
+-- Alembic migrations, foreign keys, indexes, and tenant rules are inventoried.
