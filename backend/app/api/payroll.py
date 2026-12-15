@@ -72,7 +72,7 @@ def _item(r):
 async def list_payroll(
     staff_id: uuid.UUID | None = None,
     period_start: date | None = None,
-    access: Access = Depends(require("staff.view", feature="staff")),
+    access: Access = Depends(require("staff.self", feature="staff")),
     db: AsyncSession = Depends(get_tenant_db),
 ):
     query = select(PayrollEntry).where(PayrollEntry.tenant_id == access.tenant_id)
