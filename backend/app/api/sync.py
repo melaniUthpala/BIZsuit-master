@@ -19,7 +19,6 @@ from app.services.settings_service import get_settings, ensure_channels
 from app.api.catalog import serialize_product
 from app.api.admin import serialize_settings, serialize_channel
 from app.api.crm import serialize_customer
-from app.core.gstin import charges_gst
 import logging
 
 logger = logging.getLogger("bizsuit")
