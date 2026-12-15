@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { authenticateBusinessSession, type AuthD1Database } from "./auth-session";
+import { authenticateBusinessSession, revokeOwnedSession, type AuthD1Database, type AuthD1WriteDatabase } from "./auth-session";
 import type { BizSuitTokenClaims } from "./jwt";
 
 const claims: BizSuitTokenClaims = {
@@ -72,5 +72,32 @@ describe("D1 business session authentication", () => {
     const mock = dbWith(null);
     mock.first.mockRejectedValue(new Error("D1 unavailable"));
     await expect(authenticateBusinessSession(mock.db, claims)).rejects.toThrow("D1 unavailable");
+  });
+});
+
+
+describe("owned device session revocation", () => {
+  it("revokes only the requested session belonging to the user", async () => {
+    const run = vi.fn(async () => ({ success: true, meta: { changes: 1 } }));
+    const bind = vi.fn(() => ({ run }));
+    const prepare = vi.fn(() => ({ bind }));
+    const db = { prepare } as unknown as AuthD1WriteDatabase;
+    await expect(revokeOwnedSession(db, "session-1", "user-1", "Signed out", "2026-12-16T00:00:00.000Z"))
+      .resolves.toBe(true);
+    expect(prepare).toHaveBeenCalledWith(expect.stringContaining("WHERE id = ? AND user_id = ? AND revoked_at IS NULL"));
+    expect(bind).toHaveBeenCalledWith("2026-12-16T00:00:00.000Z", "Signed out", "session-1", "user-1");
+  });
+
+  it("returns false when no owned active session was changed", async () => {
+    const run = vi.fn(async () => ({ success: true, meta: { changes: 0 } }));
+    const db = { prepare: () => ({ bind: () => ({ run }) }) } as unknown as AuthD1WriteDatabase;
+    await expect(revokeOwnedSession(db, "other-session", "user-1", "Signed out")).resolves.toBe(false);
+  });
+
+  it("rejects database write failures", async () => {
+    const run = vi.fn(async () => ({ success: false }));
+    const db = { prepare: () => ({ bind: () => ({ run }) }) } as unknown as AuthD1WriteDatabase;
+    await expect(revokeOwnedSession(db, "session-1", "user-1", "Signed out"))
+      .rejects.toThrow("Could not revoke session");
   });
 });
