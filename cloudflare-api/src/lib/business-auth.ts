@@ -83,3 +83,32 @@ export const requireBusinessAuth: MiddlewareHandler<BusinessAuthEnv> = async (
   c.set("businessPrincipal", principal);
   await next();
 };
+
+
+const BUSINESS_ROLES = new Set(["owner", "manager", "cashier", "waiter", "kitchen"]);
+
+/**
+ * Restrict a protected business route to one or more verified membership roles.
+ * Must be mounted after requireBusinessAuth; it never reads role data from the request.
+ */
+export function requireBusinessRoles(
+  ...allowedRoles: Array<"owner" | "manager" | "cashier" | "waiter" | "kitchen">
+): MiddlewareHandler<BusinessAuthEnv> {
+  const allowed = new Set(allowedRoles);
+  return async (c, next) => {
+    const principal = c.get("businessPrincipal");
+    if (!principal || !BUSINESS_ROLES.has(principal.role)) {
+      return c.json({
+        success: false,
+        error: { code: "FORBIDDEN", message: "This account role is not permitted" },
+      }, 403);
+    }
+    if (!allowed.has(principal.role as "owner" | "manager" | "cashier" | "waiter" | "kitchen")) {
+      return c.json({
+        success: false,
+        error: { code: "FORBIDDEN", message: "You do not have permission to perform this action" },
+      }, 403);
+    }
+    await next();
+  };
+}
