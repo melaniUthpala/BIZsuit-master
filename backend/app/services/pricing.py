@@ -91,9 +91,11 @@ def tax_breakup_from_items(items) -> list[dict]:
     """Rebuild the GST breakup from stored order items (for receipts/reprints)."""
     breakup: dict[Decimal, dict] = {}
     for item in items:
+        tax = Decimal(item.tax_amount or 0)
+        if tax <= ZERO:
+            continue
         rate = Decimal(item.tax_rate or 0)
         b = breakup.setdefault(rate, {"taxable": ZERO, "tax": ZERO})
-        tax = Decimal(item.tax_amount or 0)
         b["tax"] += tax
         b["taxable"] += money(tax * 100 / rate) if rate else Decimal(item.subtotal or 0)
     result = []
