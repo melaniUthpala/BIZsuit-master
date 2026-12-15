@@ -29,6 +29,8 @@ jobs:
           node-version: 22
       - name: Install dependencies
         run: npm install
+      - name: Validate D1 migration against local SQLite
+        run: npx wrangler d1 execute bizsuit-db --local --file=migrations/0001_initial.sql
       - name: Audit production dependencies
         run: npm audit --omit=dev --audit-level=high
       - name: Typecheck
