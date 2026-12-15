@@ -79,7 +79,7 @@ async def lifespan(app: FastAPI):
     if tasks:
         await asyncio.wait(tasks, timeout=10)
 
-from app.api import auth, catalog, orders, reports, kitchen, inventory, tables, crm, ai, sync, admin, public, integrations, access, platform, offers, email, taxes, subscription, owner, attendance
+from app.api import auth, catalog, orders, reports, kitchen, inventory, tables, crm, ai, sync, admin, public, integrations, access, platform, offers, email, taxes, subscription, owner, attendance, leave
 
 app = FastAPI(title="BIZsuit POS API", version=settings.APP_VERSION,
     description="Multi-tenant POS backend for BIZsuit", lifespan=lifespan,
@@ -115,7 +115,7 @@ app.add_middleware(CORSMiddleware, allow_origins=settings.cors_origins,
 app.add_middleware(TracingMiddleware)
 
 for module in (auth, catalog, orders, reports, kitchen, inventory, tables, crm, ai, sync, admin, public,
-    integrations, access, platform, offers, email, taxes, subscription, owner, attendance):
+    integrations, access, platform, offers, email, taxes, subscription, owner, attendance, leave):
     app.include_router(module.router, prefix="/api/v1")
 
 if settings.ENVIRONMENT != "production":
