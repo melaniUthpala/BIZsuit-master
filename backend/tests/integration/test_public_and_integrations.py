@@ -73,7 +73,7 @@ async def test_aggregator_webhook(client, fresh_tenant):
     assert resp.json()["created"] is False and resp.json()["id"] == created["id"]
 
     order = (await client.get(f"/api/v1/orders/{created['id']}", headers=headers)).json()
-    assert order["payment_status"] == "paid" and order["commission_amount"] == 131.25  # 25% of 525
+    assert order["payment_status"] == "paid" and order["commission_amount"] == 125.0  # 25% of tax-free Rs.500
     accepted = (await client.post(f"/api/v1/orders/{created['id']}/accept", headers=headers)).json()
     assert accepted["status"] == "completed" and accepted["invoice_no"]
 
