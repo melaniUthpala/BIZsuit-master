@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { selectTenantChildren, selectTenantRows } from "./tenant-db";
+import { insertTenantRow, selectTenantChildren, selectTenantRows, updateTenantRow } from "./tenant-db";
 
 const TENANT = "11111111-1111-4111-8111-111111111111";
 
@@ -53,5 +53,50 @@ describe("tenant-scoped D1 reads", () => {
     expect(rows).toEqual([{ id: "item-1" }]);
     expect(mock.prepare).toHaveBeenCalledWith(expect.stringContaining('WHERE p."tenant_id" = ? AND p."id" = ?'));
     expect(mock.bind).toHaveBeenCalledWith(TENANT, "order-1");
+  });
+});
+
+
+describe("tenant-scoped D1 writes", () => {
+  function fakeWriteDb(changes = 1) {
+    const run = vi.fn(async () => ({ success: true, meta: { changes } }));
+    const bind = vi.fn(() => ({ run }));
+    const prepare = vi.fn(() => ({ bind }));
+    return { db: { prepare } as never, prepare, bind, run };
+  }
+
+  it("inserts with the authenticated tenant, ignoring a supplied tenant_id", async () => {
+    const mock = fakeWriteDb();
+    const ok = await insertTenantRow(mock.db, "products", {
+      id: "p1", name: "Tea", tenant_id: "99999999-9999-4999-8999-999999999999",
+    }, TENANT);
+    expect(ok).toBe(true);
+    expect(mock.prepare).toHaveBeenCalledWith(
+      'INSERT INTO "products" ("id", "name", "tenant_id") VALUES (?, ?, ?)',
+    );
+    expect(mock.bind).toHaveBeenCalledWith("p1", "Tea", TENANT);
+  });
+
+  it("updates with both row id and authenticated tenant predicates", async () => {
+    const mock = fakeWriteDb();
+    await updateTenantRow(mock.db, "products", "p1", { name: "Coffee", tenant_id: "other" }, TENANT);
+    expect(mock.prepare).toHaveBeenCalledWith(
+      'UPDATE "products" SET "name" = ? WHERE "id" = ? AND "tenant_id" = ?',
+    );
+    expect(mock.bind).toHaveBeenCalledWith("Coffee", "p1", TENANT);
+  });
+
+  it("rejects updates to append-only business records", async () => {
+    const mock = fakeWriteDb();
+    await expect(updateTenantRow(mock.db, "orders", "o1", { status: "cancelled" }, TENANT))
+      .rejects.toThrow("append-only");
+    expect(mock.prepare).not.toHaveBeenCalled();
+  });
+
+  it("rejects malformed tenant ids before writing", async () => {
+    const mock = fakeWriteDb();
+    await expect(insertTenantRow(mock.db, "products", { name: "Tea" }, "not-a-uuid"))
+      .rejects.toThrow("Invalid authenticated tenant id");
+    expect(mock.prepare).not.toHaveBeenCalled();
   });
 });
