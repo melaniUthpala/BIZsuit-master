@@ -37,7 +37,9 @@ This is a partial migration audit, not yet a complete schema specification. All 
 - [x] Full Alembic revision directory enumerated (67 files).
 - [x] Inspected the latest attendance, leave, payroll, and staff-permission revisions.
 - [x] Inspected sales order and order-item schema details.
-- [ ] Reconcile all 67 migration bodies with every model column and constraint.
+- [x] Enumerate and classify all 67 Alembic revisions in ALEMBIC_AUDIT.md.
+- [x] Inventory route decorators across 23 backend API modules in API_ROUTE_INVENTORY.md.
+- [ ] Reconcile cumulative migration definitions with every final model column, type, default, index, constraint, and foreign key.
 - [ ] Design and review D1 schema before migrating any data.
 - [ ] Port authentication, password hashing, JWT, refresh tokens, and session revocation.
 - [ ] Port tenant isolation and authorization checks.
