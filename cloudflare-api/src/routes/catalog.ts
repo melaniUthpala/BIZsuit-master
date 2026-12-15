@@ -1,14 +1,7 @@
 import { Hono } from "hono";
-import { requireBusinessAuth, requireBusinessRoles } from "../lib/business-auth";
+import { requireBusinessAuth, requireBusinessRoles, type BusinessAuthEnv } from "../lib/business-auth";
 
-type Bindings = { DB: D1Database; JWT_SECRET: string };
-type Variables = {
-  businessPrincipal: {
-    userId: string; tenantId: string; staffId: string; role: string;
-    sessionId: string; sessionVersion: number;
-  };
-};
-const catalog = new Hono<{ Bindings: Bindings; Variables: Variables }>();
+const catalog = new Hono<BusinessAuthEnv>();
 const canViewMenu = [requireBusinessAuth, requireBusinessRoles("owner", "manager", "cashier", "waiter", "kitchen")];
 
 catalog.get("/catalog/categories", ...canViewMenu, async (c) => {
@@ -94,7 +87,7 @@ catalog.get("/catalog/products", ...canViewMenu, async (c) => {
 
 catalog.get("/catalog/products/by-barcode/:code", ...canViewMenu, async (c) => {
   const tenantId = c.get("businessPrincipal").tenantId;
-  const code = c.req.param("code").trim().slice(0, 48);
+  const code = (c.req.param("code") || "").trim().slice(0, 48);
   const product = await c.env.DB.prepare(`SELECT id, name, description, base_price, cost_price, tax_rate,
     tax_class_id, channel_prices, category_id, brand_id, barcode, sku, unit, is_veg, is_active,
     print_to_kitchen, track_stock, low_stock_threshold, sort_order
