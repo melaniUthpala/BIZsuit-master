@@ -1,6 +1,6 @@
 import { Hono } from "hono";
 import { describe, expect, it, vi } from "vitest";
-import { requireBusinessAuth } from "./business-auth";
+import { requireBusinessAuth, requireBusinessRoles } from "./business-auth";
 import { signBizSuitToken, type BizSuitTokenClaims } from "./jwt";
 
 const SECRET = "business-auth-test-secret-at-least-32-characters";
@@ -106,5 +106,50 @@ describe("requireBusinessAuth middleware", () => {
     expect(await response.json()).toMatchObject({
       error: { code: "AUTH_UNAVAILABLE" },
     });
+  });
+});
+
+
+describe("requireBusinessRoles middleware", () => {
+  it("allows only a verified owner on owner-only routes", async () => {
+    const first = vi.fn(async () => validRow);
+    const { app, env } = appWith(first);
+    app.get("/owner-only", requireBusinessAuth, requireBusinessRoles("owner"), (c) =>
+      c.json({ success: true }),
+    );
+    const token = await signBizSuitToken(claims, SECRET);
+    const response = await app.request("/owner-only", {
+      headers: { Authorization: `Bearer ${token}` },
+    }, env);
+    expect(response.status).toBe(200);
+  });
+
+  it("denies a valid but insufficient membership role", async () => {
+    const first = vi.fn(async () => ({ ...validRow, membership_role: "cashier" }));
+    const { app, env } = appWith(first);
+    app.get("/owner-only", requireBusinessAuth, requireBusinessRoles("owner"), (c) =>
+      c.json({ success: true }),
+    );
+    const token = await signBizSuitToken({ ...claims, role: "cashier" }, SECRET);
+    const response = await app.request("/owner-only", {
+      headers: { Authorization: `Bearer ${token}` },
+    }, env);
+    expect(response.status).toBe(403);
+    expect(await response.json()).toMatchObject({
+      error: { code: "FORBIDDEN" },
+    });
+  });
+
+  it("does not accept unknown roles even if requested by the route", async () => {
+    const first = vi.fn(async () => ({ ...validRow, membership_role: "platform_admin" }));
+    const { app, env } = appWith(first);
+    app.get("/any-role", requireBusinessAuth, requireBusinessRoles("owner"), (c) =>
+      c.json({ success: true }),
+    );
+    const token = await signBizSuitToken({ ...claims, role: "platform_admin" }, SECRET);
+    const response = await app.request("/any-role", {
+      headers: { Authorization: `Bearer ${token}` },
+    }, env);
+    expect(response.status).toBe(403);
   });
 });
