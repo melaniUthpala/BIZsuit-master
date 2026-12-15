@@ -1,60 +1,65 @@
-# 17. Deploying BIZsuit for free
+# 17. Deploying BIZsuit
 
-Everything here is **permanently free** (no trials): open-source software plus free tiers that don't expire.
-The whole system is one Docker Compose file (`docker-compose.prod.yml`): PostgreSQL, Redis, the API, and Caddy
-(serves the web app + API and gets free HTTPS certificates from Let's Encrypt). The email worker and the daily
-subscription check run inside the API container; there are no other services. Diagram: [18_deployment](./diagrams/mermaid/18_deployment.mmd)
-(draw.io: [`BIZsuit_Docker_Deployment.drawio`](./diagrams/BIZsuit_Docker_Deployment.drawio)).
+BIZsuit can run on a shop-owned always-on PC or on a public cloud VM. The application stack is packaged in `docker-compose.prod.yml`: PostgreSQL, Redis, FastAPI, and Caddy (web app + API + automatic HTTPS).
 
-## Option A — Shop PC on the local Wi-Fi (simplest, works without internet)
+> **Important availability note:** the software stack is free/open-source, but a reliable public server that stays online is not guaranteed to be free or available without account verification. A shop PC is reachable only while it is powered on and connected. Do not promise remote access while that PC is off.
 
-Best for a single shop. Billing keeps working when the internet is down because every device talks to the PC.
+## Option A — Shop PC on the local Wi-Fi
 
-1. Any always-on Windows/Linux PC or mini-PC with 4 GB+ RAM. Install Docker Desktop (Windows) or Docker Engine (Linux).
+1. Use an always-on Windows/Linux PC or mini-PC with 4 GB+ RAM. Install Docker Desktop (Windows) or Docker Engine (Linux).
 2. Copy the project, then:
    ```bash
    cp .env.example .env
-   # edit .env: DOMAIN=:80, set JWT_SECRET (openssl rand -hex 32) and POSTGRES_PASSWORD
+   # Set DOMAIN=:80, JWT_SECRET (openssl rand -hex 32), and POSTGRES_PASSWORD.
    docker compose -f docker-compose.prod.yml up -d --build
    ```
-3. Give the PC a fixed IP in your router (e.g. `192.168.1.20`). Tablets/phones on the same Wi-Fi open `http://192.168.1.20`.
-   In the Android/iOS app, tap *Server* on the sign-in screen and enter `192.168.1.20`.
-4. Backups: `scripts/backup_db.sh` (or `.ps1`) nightly to a USB drive or cloud folder.
+3. Give the PC a fixed IP in the router. Devices on the same Wi-Fi open `http://<server-ip>`. In the mobile app, use **Server** on the sign-in screen and enter that server address.
+4. Back up the database regularly with `scripts/backup_db.sh` (or `.ps1`) and test restoring a backup.
 
-Plain HTTP is acceptable only inside the shop LAN. Web Bluetooth and "Install app" need HTTPS — use Option B or a tunnel for those.
+This option is not remotely available when the PC is off. Plain HTTP is for the shop LAN only.
 
-## Option B — Free cloud server with your own HTTPS address
+## Option B — Public cloud VM
 
-**Oracle Cloud "Always Free"** gives a permanently free ARM VM (up to 4 CPUs / 24 GB RAM in the Ampere A1 shape) — far more than BIZsuit needs. Sign-up asks for a card for identity verification; Always Free resources are not charged. Capacity in a region is sometimes temporarily unavailable — retry or pick another home region.
+A public VM needs a provider account, public IP, DNS, and inbound TCP 80/443. Oracle Cloud Always Free has offered eligible free VM capacity, but account signup can require card-based identity verification and capacity is not guaranteed. If no eligible VM/account is available, this option cannot be deployed yet.
 
-1. Create an Ubuntu VM (Ampere A1, 1–2 OCPU / 6–12 GB is plenty). In the VCN security list allow inbound TCP 80 and 443 (and UDP 443). On the VM: `sudo iptables -I INPUT -p tcp -m multiport --dports 80,443 -j ACCEPT` (Oracle images block them by default).
+1. Create an Ubuntu VM and allow inbound TCP 80 and 443.
 2. Install Docker: `curl -fsSL https://get.docker.com | sh`.
-3. Free domain name: **DuckDNS** (free, permanent subdomains like `mydhaba.duckdns.org`) — point it at the VM's public IP. Or use a domain you own.
-4. Deploy:
+3. Point a domain/subdomain (for example, a DuckDNS subdomain) to the VM's public IP.
+4. Clone the repository, set `.env` values (`DOMAIN`, `ACME_EMAIL`, a random `JWT_SECRET`, and a strong `POSTGRES_PASSWORD`), then run:
    ```bash
-   git clone <your repo> bizsuit && cd bizsuit
-   cp .env.example .env
-   # edit .env: DOMAIN=mydhaba.duckdns.org, ACME_EMAIL, JWT_SECRET, POSTGRES_PASSWORD
    docker compose -f docker-compose.prod.yml up -d --build
    ```
-   Caddy obtains the HTTPS certificate automatically within a minute. Open `https://mydhaba.duckdns.org`.
-5. Updates: `git pull && docker compose -f docker-compose.prod.yml up -d --build` (migrations run automatically on start; they are forward-only so old app versions keep working during the switch).
-6. Backups: cron `scripts/backup_db.sh` and copy the dump off the VM (e.g. to Google Drive with rclone — free).
+5. Caddy obtains HTTPS automatically. Open `https://<your-domain>`. Configure backups and SMTP before real customer use.
 
-All images used are multi-arch, so they run on Oracle's ARM VMs. The OCR engine (onnxruntime) ships ARM64 wheels too.
+## Build the Android APK for the actual server
 
-## Mobile apps pointing at your server
+The APK must use a reachable API URL. **Never ship the old Tailscale preview address or the example `pos.example.com` URL as if it were a live server.**
 
-Set `APK_API_URL=https://mydhaba.duckdns.org/api/v1` in `.env` and build the APK (`docker compose --profile android run --rm android-build`). Users can still change the server on the sign-in screen.
+For an EAS preview APK, set the environment variable in the build environment before running EAS:
+```powershell
+$env:EXPO_PUBLIC_API_URL="https://<your-domain>/api/v1"
+eas build --platform android --profile preview
+```
 
-## Checklist before going live
+For a production Android App Bundle:
+```powershell
+$env:EXPO_PUBLIC_API_URL="https://<your-domain>/api/v1"
+eas build --platform android --profile production
+```
 
-- `JWT_SECRET` is random and ≥32 chars (the API refuses to start in production otherwise), database password changed.
-- `/docs` is disabled automatically in production.
-- Fill in the company name and contact email placeholders in the privacy policy (`frontend/src/app/privacy.tsx`).
-- Set up backups and test a restore once.
-- Customer emails: set `SMTP_HOST`, `SMTP_PORT`, `SMTP_USERNAME`, `SMTP_PASSWORD` and `SMTP_FROM_EMAIL` in `.env`. The production compose passes them to
-  the backend; `PUBLIC_APP_URL` defaults to `https://$DOMAIN`. Without `SMTP_HOST`, emails are logged as `skipped`.
-  Any SMTP works (Gmail app password, Brevo or Zoho free tiers).
-- Create the first platform admin: `docker compose -f docker-compose.prod.yml exec backend python manage.py create:superadmin you@company.com`.
-- Store submissions: follow [18_App_Store_And_Play_Compliance.md](./18_App_Store_And_Play_Compliance.md).
+The same variable can be set in the EAS environment used by the build. Users can still change the server from the sign-in screen. Do not build a public-demo APK until the server URL is real and reachable.
+
+For the Docker-based Android build documented in `.env.example`, set `APK_API_URL=https://<your-domain>/api/v1` in the root `.env` before running the Android build profile.
+
+## Go-live checklist
+
+- Use unique production secrets; `JWT_SECRET` must be random and at least 32 characters.
+- Change the database password; never commit `.env` or secrets.
+- Verify database migrations complete and check `/health`.
+- Create the first platform admin using the command documented in the deployment guide.
+- Configure SMTP if customer emails are required.
+- Set company/contact details in the privacy policy.
+- Back up the database and test a restore.
+- Test owner/staff roles, attendance, leave, payroll, QR ordering, and customer order flow against the deployed server before inviting real users.
+
+Payroll in this release is an owner-managed salary ledger with configurable OT, bonus, and deductions; it is not statutory tax or legal payroll calculation.
