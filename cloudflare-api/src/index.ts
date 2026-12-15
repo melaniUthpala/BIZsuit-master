@@ -1,6 +1,7 @@
 import { Hono } from "hono";
 import { cors } from "hono/cors";
 import catalogRoutes from "./routes/catalog";
+import inventoryRoutes from "./routes/inventory";
 
 type Bindings = {
   DB: D1Database;
@@ -55,6 +56,7 @@ app.use("*", async (c, next) => {
 });
 
 app.route("/api/v1", catalogRoutes);
+app.route("/api/v1", inventoryRoutes);
 
 app.get("/", (c) =>
   c.json({
