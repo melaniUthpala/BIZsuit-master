@@ -32,9 +32,6 @@ class PayrollCreate(BaseModel):
     def valid_period_and_net_pay(self):
         if self.period_end < self.period_start:
             raise ValueError("period_end must be on or after period_start")
-        gross = self.base_salary + self.overtime_hours * self.overtime_rate + self.bonus
-        if self.deductions > gross:
-            raise ValueError("deductions cannot exceed gross pay")
         if not self.currency.strip():
             raise ValueError("currency is required")
         self.currency = self.currency.strip().upper()
@@ -104,7 +101,7 @@ async def create_payroll(
         TenantUser.tenant_id == access.tenant_id,
         TenantUser.id == data.staff_id,
         TenantUser.is_active.is_(True),
-    ))).scalars().first()
+    ).with_for_update())).scalars().first()
     if staff is None:
         raise HTTPException(status_code=404, detail="Active staff member not found in this business")
 
@@ -137,7 +134,7 @@ async def update_payroll_status(
     row = (await db.execute(select(PayrollEntry).where(
         PayrollEntry.tenant_id == access.tenant_id,
         PayrollEntry.id == entry_id,
-    ))).scalars().first()
+    ).with_for_update())).scalars().first()
     if not row:
         raise HTTPException(status_code=404, detail="Payroll entry not found")
 
