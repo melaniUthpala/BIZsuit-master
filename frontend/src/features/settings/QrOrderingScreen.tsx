@@ -18,24 +18,9 @@ import { printTableQrs } from '@/features/ops/tableQr';
 import { tableOrderUrl } from '@/features/ops/common';
 import { SettingsFrame, confirmDiscard } from './SettingsFrame';
 import { Callout, FormSection, Hairline, SaveBar, SettingSwitch, copyText, monoFont } from './components';
-import { validateUpi } from './validation';
+type QrSettings = BusinessSettings;
 
-type PaymentMode = 'counter' | 'upi' | 'both';
-type QrSettings = BusinessSettings & { qr_payment_mode?: PaymentMode | null };
-
-interface Form { enabled: boolean; mode: PaymentMode; upiId: string; staffConfirm: boolean }
-
-const MODE_OPTIONS: { value: PaymentMode; label: string }[] = [
-  { value: 'counter', label: 'At the counter' },
-  { value: 'upi', label: 'UPI only' },
-  { value: 'both', label: 'Counter or UPI' },
-];
-
-const MODE_HELP: Record<PaymentMode, string> = {
-  counter: 'Guests pay the cashier or waiter (cash, card or UPI) when they’re done. Simple and familiar.',
-  upi: 'Guests pay from their own UPI app right after ordering. Staff confirm each payment before the bill closes.',
-  both: 'Guests choose: pay at the counter, or pay now by UPI from their phone.',
-};
+interface Form { enabled: boolean; staffConfirm: boolean }
 
 function formOf(s: QrSettings, qr: SalesChannel | undefined): Form {
   return {
@@ -103,7 +88,6 @@ function QrOrderingSettings() {
 
   const dirty = JSON.stringify(form) !== JSON.stringify(initial);
    const set = <K extends keyof Form>(key: K, value: Form[K]) => {
-    setServerError(null);
     setForm((f) => (f ? { ...f, [key]: value } : f));
   };
 
