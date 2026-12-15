@@ -1,4 +1,4 @@
-import { Hono } from "hono";
+import { Hono, type Context } from "hono";
 import { requireBusinessAuth, requireBusinessPermission, type BusinessAuthEnv } from "../lib/business-auth";
 
 const catalog = new Hono<BusinessAuthEnv>();
@@ -114,7 +114,8 @@ catalog.get("/catalog/products/by-barcode/:code", async (c) => {
 });
 
 
-type CatalogWriteBody = {
+type CatalogContext = Context<BusinessAuthEnv>;
+type CatalogWriteBody = Record<string, unknown> & {
   name?: unknown; description?: unknown; base_price?: unknown; cost_price?: unknown;
   tax_rate?: unknown; tax_class_id?: unknown; channel_prices?: unknown; category_id?: unknown;
   brand_id?: unknown; barcode?: unknown; sku?: unknown; unit?: unknown; is_veg?: unknown;
@@ -131,7 +132,7 @@ const validNumber = (value: unknown, min = 0, max = 1_000_000): value is number 
   typeof value === "number" && Number.isFinite(value) && value >= min && value <= max;
 const asFlag = (value: unknown): number => value === true ? 1 : 0;
 
-async function validateCatalogRefs(c: Parameters<Parameters<typeof catalog.get>[1]>[0], tenantId: string, body: CatalogWriteBody) {
+async function validateCatalogRefs(c: CatalogContext, tenantId: string, body: CatalogWriteBody) {
   for (const [field, table] of [["category_id", "product_categories"], ["brand_id", "brands"], ["tax_class_id", "tax_classes"]] as const) {
     const value = body[field];
     if (value === undefined || value === null) continue;
@@ -150,7 +151,7 @@ function validateProductBody(body: CatalogWriteBody, creating: boolean): string 
   if (body.description !== undefined && !validText(body.description, 500)) return "Description is invalid";
   for (const key of ["base_price", "cost_price"] as const) if (body[key] !== undefined && body[key] !== null && !validNumber(body[key])) return `${key} is invalid`;
   if (body.tax_rate !== undefined && body.tax_rate !== null && !validNumber(body.tax_rate, 0, 40)) return "tax_rate is invalid";
-  if (body.barcode !== undefined && body.barcode !== null && (typeof body.barcode !== "string" || body.barcode.length > 48 || !/^[0-9A-Za-z\\-. ]*$/.test(body.barcode))) return "barcode is invalid";
+  if (body.barcode !== undefined && body.barcode !== null && (typeof body.barcode !== "string" || body.barcode.length > 48 || !/^[0-9A-Za-z .-]*$/.test(body.barcode))) return "barcode is invalid";
   if (body.sku !== undefined && body.sku !== null && (typeof body.sku !== "string" || body.sku.length > 48)) return "sku is invalid";
   if (body.unit !== undefined && body.unit !== null && (typeof body.unit !== "string" || body.unit.length > 12)) return "unit is invalid";
   if (body.low_stock_threshold !== undefined && body.low_stock_threshold !== null && (!Number.isInteger(body.low_stock_threshold) || Number(body.low_stock_threshold) < 0 || Number(body.low_stock_threshold) > 1_000_000)) return "low_stock_threshold is invalid";
@@ -287,7 +288,7 @@ catalog.put("/catalog/products/:id", requireBusinessPermission("menu.manage"), a
   }
   const columns:Record<string,string>={name:"name",description:"description",base_price:"base_price",cost_price:"cost_price",tax_rate:"tax_rate",tax_class_id:"tax_class_id",category_id:"category_id",brand_id:"brand_id",barcode:"barcode",sku:"sku",unit:"unit",low_stock_threshold:"low_stock_threshold",sort_order:"sort_order"};
   const sets:string[]=[];const values:unknown[]=[];
-  for(const [key,col] of Object.entries(columns)) if(body[key]!==undefined){sets.push(`${col} = ?`);values.push(key==="name"||key==="barcode"||key==="sku"||key==="unit" ? (body[key]===null?null:String(body[key]).trim()) : body[key]);}
+  for(const [key,col] of Object.entries(columns)) if(body[key]!==undefined){const value=(body as Record<string,unknown>)[key];sets.push(`${col} = ?`);values.push(key==="name"||key==="barcode"||key==="sku"||key==="unit" ? (value===null?null:String(value).trim()) : value);}
   for(const key of ["is_veg","is_active","print_to_kitchen","track_stock"] as const) if(body[key]!==undefined){sets.push(`${key} = ?`);values.push(body[key]===null?null:asFlag(body[key]));}
   if(body.channel_prices!==undefined){sets.push("channel_prices = ?");values.push(body.channel_prices===null?null:JSON.stringify(body.channel_prices));}
   sets.push("updated_at = CURRENT_TIMESTAMP");
