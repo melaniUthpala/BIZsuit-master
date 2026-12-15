@@ -3,7 +3,7 @@ import { requireBusinessAuth, requireBusinessPermission, type BusinessAuthEnv } 
 
 const reports = new Hono<BusinessAuthEnv>();
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
-const validDate = (v: unknown): v is string => typeof v === "string" && DATE_RE.test(v) && !Number.isNaN(Date.parse(v + "T00:00:00Z"));
+const validDate = (v: unknown): v is string => { if (typeof v !== "string" || !DATE_RE.test(v)) return false; const parsed = Date.parse(v + "T00:00:00Z"); return Number.isFinite(parsed) && new Date(parsed).toISOString().slice(0, 10) === v; };
 function period(c: { req: { query(name: string): string | undefined } }) {
   const from = c.req.query("from") || new Date().toISOString().slice(0,10);
   const to = c.req.query("to") || from;
