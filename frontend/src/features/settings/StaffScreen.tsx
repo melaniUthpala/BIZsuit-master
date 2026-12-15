@@ -12,12 +12,13 @@ import { hasAccess, useAccess, useAccessInfo } from '@/store/access';
 import { SettingsFrame } from './SettingsFrame';
 import { Callout } from './components';
 import { ActivityTab } from './staff/ActivityTab';
+import { AttendanceTab } from './staff/AttendanceTab';
 import { PerformanceTab } from './staff/PerformanceTab';
 import { RolesTab } from './staff/RolesTab';
 import { TeamTab } from './staff/TeamTab';
 import { TabBar, type StaffCtx } from './staff/shared';
 
-type Tab = 'team' | 'roles' | 'performance' | 'activity';
+type Tab = 'team' | 'roles' | 'performance' | 'activity' | 'attendance';
 
 /** Built-in defaults used only until /access/me has loaded (mirrors backend SYSTEM_ROLES). */
 const FALLBACK: Record<string, string[]> = {
@@ -44,6 +45,7 @@ export default function StaffScreen() {
     if (canViewStaff) list.push({ value: 'team', label: 'Team', icon: 'people-outline' }, { value: 'roles', label: 'Roles & permissions', icon: 'shield-half-outline' });
     if (canViewStaff && can('reports.view')) list.push({ value: 'performance', label: 'Performance', icon: 'podium-outline' });
     if (can('audit.view')) list.push({ value: 'activity', label: 'Activity log', icon: 'time-outline' });
+    if (canViewStaff) list.push({ value: 'attendance', label: 'Attendance', icon: 'time-outline' });
     return list;
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [canViewStaff, access, myRole]);
@@ -101,6 +103,7 @@ export default function StaffScreen() {
         {current === 'roles' ? <RolesTab ctx={ctx} refreshKey={refreshKey} /> : null}
         {current === 'performance' ? <PerformanceTab ctx={ctx} refreshKey={refreshKey} /> : null}
         {current === 'activity' ? <ActivityTab ctx={ctx} refreshKey={refreshKey} /> : null}
+        {current === 'attendance' ? <AttendanceTab ctx={ctx} refreshKey={refreshKey} /> : null}
       </View>
     </SettingsFrame>
   );
