@@ -187,3 +187,16 @@ export const attendanceApi = {
   punchIn: () => api.post<AttendanceRecord>('/attendance/punch-in'),
   punchOut: () => api.post<AttendanceRecord>('/attendance/punch-out'),
 };
+
+
+// --- Leave requests -----------------------------------------------------------------------------------------
+export interface LeaveRequest {
+  id: string; staff_id: string; start_date: string; end_date: string; leave_type: string;
+  reason: string | null; status: 'pending' | 'approved' | 'rejected'; review_note: string | null;
+  reviewed_at: string | null; created_at: string;
+}
+export const leaveApi = {
+  list: (status?: string) => api.get<LeaveRequest[]>('/leave', { query: { status } }),
+  create: (body: { start_date: string; end_date: string; leave_type: string; reason?: string }) => api.post<LeaveRequest>('/leave', body),
+  review: (id: string, status: 'approved' | 'rejected', review_note?: string) => api.patch<LeaveRequest>(`/leave/${encodeURIComponent(id)}`, { status, review_note }),
+};
