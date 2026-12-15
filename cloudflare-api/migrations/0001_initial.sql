@@ -312,3 +312,17 @@ CREATE TABLE IF NOT EXISTS owner_requests (
   action_taken TEXT, response TEXT, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
   handled_at TEXT
 );
+
+-- Query indexes matching the source ORM's tenant-scoped access patterns.
+CREATE INDEX IF NOT EXISTS ix_inventory_logs_tenant_product_created
+  ON inventory_logs(tenant_id, product_id, created_at);
+CREATE INDEX IF NOT EXISTS ix_leave_tenant_staff_dates
+  ON leave_requests(tenant_id, staff_id, start_date, end_date);
+CREATE INDEX IF NOT EXISTS ix_payroll_tenant_period
+  ON payroll_entries(tenant_id, period_start, period_end);
+CREATE INDEX IF NOT EXISTS ix_offer_redemptions_offer_customer
+  ON offer_redemptions(tenant_id, offer_id, customer_id);
+CREATE INDEX IF NOT EXISTS ix_products_tenant_active_sort
+  ON products(tenant_id, is_active, sort_order);
+CREATE INDEX IF NOT EXISTS ix_orders_tenant_created
+  ON orders(tenant_id, created_at);
