@@ -3,6 +3,8 @@
 This is a separate migration workspace. The existing Python/FastAPI backend and the main branch remain unchanged.
 
 ## Target architecture
+
+Architecture decision recorded in [ARCHITECTURE_DECISION.md](./ARCHITECTURE_DECISION.md): proposed single shared D1 database with explicit tenant_id on every tenant-owned row. This replaces per-tenant PostgreSQL database routing and PostgreSQL RLS; it is a deliberate architecture change, not a drop-in backend swap.
 - Cloudflare Workers + Hono: HTTP API runtime
 - Cloudflare D1: relational data
 - Cloudflare KV: short-lived cache and rate-limit support where appropriate
@@ -39,6 +41,7 @@ This is a partial migration audit, not yet a complete schema specification. All 
 - [x] Inspected sales order and order-item schema details.
 - [x] Enumerate and classify all 67 Alembic revisions in ALEMBIC_AUDIT.md.
 - [x] Inventory route decorators across 23 backend API modules in API_ROUTE_INVENTORY.md.
+- [x] Inspect all registered ORM model modules and record the proposed D1 tenant-isolation architecture in ARCHITECTURE_DECISION.md.
 - [ ] Reconcile cumulative migration definitions with every final model column, type, default, index, constraint, and foreign key.
 - [ ] Design and review D1 schema before migrating any data.
 - [ ] Port authentication, password hashing, JWT, refresh tokens, and session revocation.
