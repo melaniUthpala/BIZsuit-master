@@ -1,0 +1,32 @@
+# BIZsuit API — native Python deployment (no Docker required).
+# Configure DATABASE_URL (Neon) and REDIS_URL (Upstash) in the Render dashboard.
+services:
+  - type: web
+    name: bizsuit-api
+    runtime: python
+    plan: free
+    rootDir: backend
+    buildCommand: pip install -r requirements.txt
+    startCommand: python manage.py migrate && uvicorn app.main:app --host 0.0.0.0 --port $PORT --workers 1
+    healthCheckPath: /health
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.11.11
+      - key: ENVIRONMENT
+        value: production
+      - key: DATABASE_URL
+        sync: false
+      - key: REDIS_URL
+        sync: false
+      - key: JWT_SECRET
+        generateValue: true
+      - key: CORS_ORIGINS
+        value: "*"
+      - key: TIMEZONE
+        value: Asia/Colombo
+      - key: APP_VERSION
+        value: 2.0.0
+      - key: EMAIL_WORKER_ENABLED
+        value: "true"
+      - key: JOB_SCHEDULER_ENABLED
+        value: "true"
