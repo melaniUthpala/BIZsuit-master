@@ -126,3 +126,37 @@ export async function verifyBizSuitToken(
   if (payload.iat > nowSeconds + 60) throw new Error("Token issued in the future");
   return payload;
 }
+
+
+/**
+ * Create a compatible pair using the source service's documented default
+ * lifetimes. Persist the session and refresh-token identifier in D1 before
+ * returning these tokens from a login/refresh route.
+ */
+export async function issueBizSuitTokenPair(
+  identity: Omit<BizSuitTokenClaims, "iat" | "exp" | "type" | "jti">,
+  secret: string,
+  nowSeconds = Math.floor(Date.now() / 1000),
+): Promise<{ accessToken: string; refreshToken: string }> {
+  const accessToken = await signBizSuitToken(
+    {
+      ...identity,
+      iat: nowSeconds,
+      exp: nowSeconds + 12 * 60 * 60,
+      type: "access",
+      jti: crypto.randomUUID(),
+    },
+    secret,
+  );
+  const refreshToken = await signBizSuitToken(
+    {
+      ...identity,
+      iat: nowSeconds,
+      exp: nowSeconds + 30 * 24 * 60 * 60,
+      type: "refresh",
+      jti: crypto.randomUUID(),
+    },
+    secret,
+  );
+  return { accessToken, refreshToken };
+}
