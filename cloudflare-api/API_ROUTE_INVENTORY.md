@@ -1,0 +1,84 @@
+# Backend API Route Inventory for Cloudflare Port
+
+Source: backend/app/api/*.py on main. Paths below are router-local paths; retain each router's prefix from backend/app/main.py when implementing the final URL. This inventory records the route decorators, not request/response contracts or authorization semantics.
+
+## Routes by module
+
+### access.py
+GET /access/me; GET /access/permissions; GET /roles; POST /roles; PUT /roles/{key}; POST /roles/{key}/reset; DELETE /roles/{key}; GET /audit
+
+### admin.py
+GET /settings; PUT /settings; GET /modules; PUT /modules; GET /channels; GET /channels/{code}/menu; PUT /channels/{code}; POST /channels/{code}/rotate-secret; GET /brands; POST /brands; PUT /brands/{brand_id}; GET /staff; POST /staff; PUT /staff/{staff_id}
+
+### ai.py
+POST /menu/extract; POST /upload-menu
+
+### attendance.py
+POST /punch-in; POST /punch-out
+
+### auth.py
+POST /register; POST /login; POST /refresh; GET /me; POST /delete-account; POST /forgot-password; POST /reset-password; GET /businesses; POST /switch-business; POST /businesses; PUT /profile-photo; POST /change-password; POST /logout; GET /sessions; DELETE /sessions/{session_id}
+
+### catalog.py
+GET /categories; POST /categories; PUT /categories/{category_id}; DELETE /categories/{category_id}; GET /products; GET /products/by-barcode/{code}; GET /products/{product_id}; POST /products; PUT /products/{product_id}; DELETE /products/{product_id}; POST /products/{product_id}/barcode; POST /bulk-import; GET /products/{product_id}/history; POST /products/{product_id}/history/{version}/restore; POST /products/bulk
+
+### crm.py
+GET /customers; GET /customers/lookup; POST /customers; PUT /customers/{customer_id}; GET /customers/{customer_id}
+
+### email.py
+GET /status; GET /templates; PUT /templates/{key}; DELETE /templates/{key}; POST /templates/{key}/preview; POST /templates/{key}/test; GET /logs
+
+### integrations.py
+POST /{channel}/orders/{tenant_id}
+
+### inventory.py
+GET /low-stock; GET /logs; POST /adjust; POST /receive
+
+### kitchen.py
+GET /tickets; PUT /tickets/{kot_id}/status; GET /kds/orders; PUT /kds/orders/{kot_id}/status
+
+### leave.py
+PATCH /{request_id}
+
+### offers.py
+PUT /{offer_id}; PUT /{offer_id}/active; POST /evaluate; POST /{offer_id}/announce
+
+### orders.py
+GET /{order_id}; POST /{order_id}/items; DELETE /{order_id}/items/{item_id}; POST /{order_id}/pay; GET /{order_id}/offers; POST /{order_id}/offer; POST /{order_id}/accept; POST /{order_id}/reject; POST /{order_id}/cancel; POST /{order_id}/transfer; PUT /{order_id}/customer; POST /{order_id}/items/status; POST /{order_id}/items/void; POST /{order_id}/items/comp; POST /{order_id}/items/move; POST /{order_id}/merge; PUT /{order_id}/details; POST /{order_id}/payment-claim/confirm; POST /{order_id}/payment-claim/reject
+
+### owner.py
+GET /watch; GET /watch/events; GET /requests; POST /requests
+
+### payroll.py
+PATCH /{entry_id}
+
+### platform.py
+GET /me; GET /overview; GET /businesses; GET /businesses/{business_id}; POST /businesses; PUT /businesses/{business_id}; POST /businesses/{business_id}/reset-owner-password; POST /businesses/{business_id}/subscriptions; POST /businesses/{business_id}/quote; GET /plans; POST /plans; GET /tax/presets; POST /tax/presets; POST /tax/presets/{key}/rates; GET /audit; POST /businesses/{business_id}/demo; POST /businesses/{business_id}/development; GET /subscription-offers; POST /subscription-offers; PUT /subscription-offers/{offer_id}; GET /subscription-requests; POST /subscription-requests/{request_id}/approve; POST /subscription-requests/{request_id}/reject; GET /businesses/{business_id}/sessions; POST /businesses/{business_id}/sign-out; POST /sessions/{session_id}/revoke; GET /settings; PUT /settings; GET /jobs; POST /jobs/subscription-check; GET /businesses/{business_id}/orders; POST /businesses/{business_id}/orders/archive; POST /businesses/{business_id}/orders/unarchive; POST /businesses/{business_id}/orders/delete; GET /owner-requests; POST /owner-requests/{request_id}/resolve
+
+### public.py
+GET /{tenant_id}/menu; GET /{tenant_id}/tables/{table_id}; POST /{tenant_id}/orders; POST /{tenant_id}/orders/{order_id}/payment-claim; GET /{tenant_id}/orders/{order_id}
+
+### reports.py
+GET /summary; GET /items; GET /wastage; GET /staff; GET /me
+
+### subscription.py
+POST /quote; POST /requests
+
+### sync.py
+POST /pull; POST /push
+
+### tables.py
+PUT /{table_id}; DELETE /{table_id}
+
+### taxes.py
+GET /presets; PUT /{class_id}; POST /{class_id}/rates; DELETE /{class_id}/rates/{rate_id}; POST /assign
+
+## Porting priorities and cautions
+
+- Authentication/session lifecycle, tenant switching, and platform/admin separation must be ported before business routes.
+- Orders, payments, inventory adjustments, stock deduction, merge/transfer, and offline push require transaction/idempotency design; avoid parallel writes that can duplicate sales or stock movements.
+- Public QR ordering and channel integrations are unauthenticated or externally authenticated surfaces; validate signatures, tenant IDs, table ownership, and rate limits explicitly.
+- Staff self-service attendance/leave/payroll and role permissions need explicit authorization tests.
+- Owner watch/events and platform jobs may rely on polling, streaming, or background schedulers; inspect their implementations before mapping to Worker requests, Durable Objects, Queues, or Cron.
+- AI menu extraction and uploads depend on OCR/image libraries and need a separate runtime/service design; do not claim these are ported by the basic Worker.
+- This list does not include HTTP methods, payload schemas, response shapes, dependencies, rate limits, or all route prefixes. Those require per-router source review before implementation.
