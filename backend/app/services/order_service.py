@@ -333,7 +333,7 @@ async def create_order(db: AsyncSession, tenant_id: str, data: OrderCreate, user
         delivery_address=data.delivery_address, notes=data.notes, total_amount=ZERO,
         bill_label=(data.bill_label or "").strip() or None, guests=data.guests,
         created_by=user_id, waiter_id=waiter_id, created_at=created_at,
-        bill_type="tax_invoice" if taxes.charges_tax else "bill_of_supply", supply_type=data.supply_type,
+        bill_type="bill_of_supply", supply_type=data.supply_type,
     )
     db.add(order)
     await db.flush()
