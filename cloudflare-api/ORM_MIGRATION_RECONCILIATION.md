@@ -45,3 +45,39 @@ The table above is based on direct inspection of model modules and the relevant 
 ## Safety
 
 No production data was read or changed. No schema migration was applied. The existing backend files remain untouched; this audit is documentation on the cloudflare-migration branch only.
+
+
+## Additional migration bodies directly inspected (0024–0059)
+
+The following details are confirmed from the actual Alembic upgrade bodies, not just revision names:
+
+- **0024:** `global_users.platform_role` is added as nullable string.
+- **0025:** `tenant_configs.status_reason`, `plan_key`, `feature_overrides`, `limit_overrides`, and `admin_notes` are added. `plan_key` has an FK to `plans.key`.
+- **0028:** `users.location_id` is nullable UUID with FK to `locations.id`.
+- **0029:** `business_settings.disabled_modules` JSON, `email_enabled` boolean (server default true, non-null), `email_sender_name`, and `email_reply_to` are added.
+- **0030:** `tables.assigned_staff_id` is nullable UUID with FK to `users.id`.
+- **0033:** `orders.waiter_id`, `settled_by`, and `offer_id` are nullable UUIDs with FKs to users/offers; `offer_name` is nullable; `bill_type` defaults to `tax_invoice`; `supply_type` defaults to `intra`.
+- **0034:** `customers.marketing_opt_in` is non-null boolean default false.
+- **0041–0043:** products gain nullable `tax_class_id` FK; business settings gain non-null `gst_registration` default `regular` and nullable `default_tax_class_id` FK; order items gain nullable JSON `tax_components` and nullable `hsn_sac`.
+- **0044:** `orders.offer_discount` is non-null Numeric(10,2), default 0.
+- **0045:** tenant configs gain `paid_until`, `session_version` (non-null default 1), and `lapsed_at`. This revision also performs data backfills: copies latest subscription end dates, creates 30-day trial subscription rows for qualifying existing tenants, and sets missing paid_until values. This is not a schema-only migration and must not be replayed blindly against production data.
+- **0046:** plans gain nullable JSON `billing_options`.
+- **0048:** creates global `subscription_requests` with UUID PK, vendor FK, plan-key FK, numeric(10,2) amount, status default pending, timestamps and vendor index.
+- **0049:** creates global `platform_settings`, keyed by string `key`, with nullable JSON value and updated_at default now().
+- **0050:** order items gain kitchen/void/comp fields. It also backfills kitchen_status and status_at from related KOT records.
+- **0051:** creates `user_sessions` with global-user FK ON DELETE CASCADE; nullable tenant_id/staff_id; kind default business; device/IP/session timestamps/revocation fields; indexes on tenant_id and user_id.
+- **0052:** orders gain nullable `bill_label` and `guests`.
+- **0053:** grants the tenant DB role SELECT on global GST preset tables and shifts selected effective_from timestamps by 5h30m to implement India-midnight behavior. The timezone rule must be replaced with tenant-configured timezone semantics; do not copy the India-specific offset into a multi-country Worker.
+- **0054:** data migration adds `kitchen.update` to built-in cashier and waiter role permission JSON where missing.
+- **0055:** products gain nullable JSON `channel_prices`.
+- **0057:** orders gain nullable archive timestamp and reason.
+- **0058:** creates global `owner_requests` with vendor FK and vendor index; includes JSON order_ids, status default pending, and request/handling metadata.
+- **0059:** revokes DELETE on orders, payments, KOTs, customers, products, product_categories, inventory_logs and tables from the normal app DB role; also revokes UPDATE and DELETE on audit_logs and product_versions. This is an important business-record immutability policy and needs explicit equivalent authorization/append-only enforcement in the Worker layer.
+
+### Newly identified schema detail to reconcile
+
+The earlier field inventory omitted `global_users.platform_role` and `business_settings.disabled_modules/email_enabled/email_sender_name/email_reply_to`. These are now confirmed additions from 0024 and 0029 and must be included in the final model-vs-migration comparison. The earlier table describing model fields should therefore be treated as incomplete until the final ORM files are reconciled line by line.
+
+### Remaining migration bodies
+
+Revisions 0060–0067 still require direct body inspection in this pass. Revisions 0026–0027, 0031–0032, 0035–0040, and 0047 were previously inventoried but their full bodies and constraints must also be included in the final schema audit.
