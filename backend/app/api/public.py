@@ -205,4 +205,6 @@ async def order_status(tenant_id: uuid.UUID, order_id: uuid.UUID, request: Reque
     await rate_limit(request, requests=120, window=60)
     order = await order_service.load_order(db, str(tenant_id), order_id)
     settings = await get_settings(db, str(tenant_id))
-    return _public_order(order, settings, "upi" if order.channel == "QR" and settings.upi_id else "counter")
+    options = _payment_options(settings)
+    payment = "upi" if order.channel == "QR" and options["upi"] else "counter"
+    return _public_order(order, settings, payment)
