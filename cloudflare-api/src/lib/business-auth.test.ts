@@ -202,4 +202,29 @@ describe("requireBusinessPermission middleware", () => {
     const response = await app.request("/menu", { headers: { Authorization: `Bearer ${token}` } }, env);
     expect(response.status).toBe(503);
   });
+  it("grants inventory management to the built-in manager role", async () => {
+    const first = vi.fn()
+      .mockResolvedValueOnce({ ...validRow, membership_role: "manager" })
+      .mockResolvedValueOnce(null);
+    const app = new Hono();
+    app.post("/inventory", requireBusinessAuth, requireBusinessPermission("inventory.manage"), (c) => c.json({ success: true }));
+    const DB = { prepare: vi.fn(() => ({ bind: vi.fn(() => ({ first })) })) } as unknown as D1Database;
+    const token = await signBizSuitToken({ ...claims, role: "manager" }, SECRET);
+    const response = await app.request("/inventory", { method: "POST", headers: { Authorization: `Bearer ${token}` } }, { DB, JWT_SECRET: SECRET } as never);
+    expect(response.status).toBe(200);
+  });
+
+  it("does not grant inventory management to the built-in cashier role", async () => {
+    const first = vi.fn()
+      .mockResolvedValueOnce({ ...validRow, membership_role: "cashier" })
+      .mockResolvedValueOnce(null);
+    const app = new Hono();
+    app.post("/inventory", requireBusinessAuth, requireBusinessPermission("inventory.manage"), (c) => c.json({ success: true }));
+    const DB = { prepare: vi.fn(() => ({ bind: vi.fn(() => ({ first })) })) } as unknown as D1Database;
+    const token = await signBizSuitToken({ ...claims, role: "cashier" }, SECRET);
+    const response = await app.request("/inventory", { method: "POST", headers: { Authorization: `Bearer ${token}` } }, { DB, JWT_SECRET: SECRET } as never);
+    expect(response.status).toBe(403);
+    expect(await response.json()).toMatchObject({ error: { code: "FORBIDDEN" } });
+  });
+
 });
