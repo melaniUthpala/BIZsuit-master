@@ -61,7 +61,6 @@ export async function selectTenantRows<T>(
   const sql = `SELECT ${selected} FROM ${identifier(table)} WHERE ${clauses.join(" AND ")}`;
   const result = await db.prepare(sql).bind(...values).all<T>();
   if (!result.success) throw new Error("D1 read failed");
-  if (!result.success) throw new Error("D1 read failed");
   return result.results;
 }
 
@@ -94,6 +93,7 @@ export async function selectTenantChildren<T>(
       ON c.${identifier(childParentKey)} = p.${identifier(parentPrimaryKey)}
     WHERE ${clauses.join(" AND ")}`;
   const result = await db.prepare(sql).bind(...values).all<T>();
+  if (!result.success) throw new Error("D1 read failed");
   return result.results;
 }
 
