@@ -24,8 +24,11 @@ type Tab = 'team' | 'roles' | 'performance' | 'activity' | 'attendance' | 'leave
 
 /** Built-in defaults used only until /access/me has loaded (mirrors backend SYSTEM_ROLES). */
 const FALLBACK: Record<string, string[]> = {
-  owner: ['staff.view', 'staff.manage', 'reports.view', 'audit.view', 'tables.view', 'tables.manage'],
-  manager: ['staff.view', 'staff.manage', 'reports.view', 'tables.view', 'tables.manage'],
+  owner: ['staff.view', 'staff.manage', 'reports.view', 'audit.view', 'tables.view', 'tables.manage', 'staff.self'],
+  manager: ['staff.view', 'staff.manage', 'reports.view', 'tables.view', 'tables.manage', 'staff.self'],
+  cashier: ['staff.self'],
+  waiter: ['staff.self'],
+  kitchen: ['staff.self'],
 };
 
 export default function StaffScreen() {
@@ -41,16 +44,21 @@ export default function StaffScreen() {
   const staffModule = hasAccess(access, { feature: 'staff' }) ?? true;
 
   const canViewStaff = staffModule && (can('staff.view') || can('staff.manage'));
+  const canUseSelfService = staffModule && can('staff.self');
   const canManageStaff = staffModule && can('staff.manage');
   const tabs = useMemo(() => {
     const list: { value: Tab; label: string; icon: 'people-outline' | 'shield-half-outline' | 'podium-outline' | 'time-outline' }[] = [];
     if (canViewStaff) list.push({ value: 'team', label: 'Team', icon: 'people-outline' }, { value: 'roles', label: 'Roles & permissions', icon: 'shield-half-outline' });
     if (canViewStaff && can('reports.view')) list.push({ value: 'performance', label: 'Performance', icon: 'podium-outline' });
     if (can('audit.view')) list.push({ value: 'activity', label: 'Activity log', icon: 'time-outline' });
-    if (canViewStaff) list.push({ value: 'attendance', label: 'Attendance', icon: 'time-outline' }, { value: 'leave', label: 'Leave', icon: 'time-outline' }, { value: 'payroll', label: 'Salary & OT', icon: 'time-outline' });
+    if (canViewStaff || canUseSelfService) list.push(
+      { value: 'attendance', label: 'Attendance', icon: 'time-outline' },
+      { value: 'leave', label: 'Leave', icon: 'time-outline' },
+      { value: 'payroll', label: 'Salary & OT', icon: 'time-outline' },
+    );
     return list;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [canViewStaff, access, myRole]);
+  }, [canViewStaff, canUseSelfService, access, myRole]);
 
   const [tab, setTab] = useState<Tab>('team');
   const current = tabs.find((t) => t.value === tab)?.value ?? tabs[0]?.value ?? null;

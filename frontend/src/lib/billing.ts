@@ -8,7 +8,6 @@ import { printKot, printReceipt, PrinterError } from '@/lib/print/printers';
 import { usePrefs } from '@/store/prefs';
 import { useAuth } from '@/store/auth';
 import { useData } from '@/store/data';
-import { resolveTaxRate } from '@/lib/tax';
 import { ORDER_TYPE_LABEL, CHANNEL_LABEL, round2 } from './format';
 
 export interface CartLine {
@@ -148,8 +147,9 @@ export function isFreeItem(item: Pick<OrderItem, 'unit_price' | 'notes'> & { is_
 /**
  * Legacy tax-rate lookup retained for compatibility with existing product data.
  */
-export function taxRateFor(product: Product, settings: BusinessSettings | null, tax: TaxSnapshot | null | undefined = useData.getState().tax): number {
-  return resolveTaxRate(product, tax, settings);
+export function taxRateFor(_product: Product, _settings: BusinessSettings | null, _tax: TaxSnapshot | null | undefined = useData.getState().tax): number {
+  // Retain the legacy signature and tax snapshot cache for old records, but every new BIZSUIT bill is tax-free.
+  return 0;
 }
 
 export function receiptFromOrder(order: Order, settings: BusinessSettings | null, opts: { duplicate?: boolean; offline?: boolean; change?: number } = {}): ReceiptData {

@@ -36,6 +36,7 @@ PERMISSIONS: dict[str, tuple[str, str]] = {
     "reports.view_own": ("Reports", "See their own sales summary"),
     "staff.view": ("Staff", "See staff and their performance"),
     "staff.manage": ("Staff", "Add staff, change roles, reset passwords"),
+    "staff.self": ("Staff", "Use personal attendance, leave and payroll self-service"),
     "settings.manage": ("Settings", "Change business settings, receipt, GST and printers defaults"),
     "channels.manage": ("Settings", "Manage sales channels and aggregator integrations"),
     "email.manage": ("Settings", "Edit customer email templates and send campaigns"),
@@ -53,12 +54,12 @@ SYSTEM_ROLES: dict[str, dict] = {
                 "permissions": ["orders.create", "orders.view_all", "orders.pay", "orders.discount", "orders.reprint",
                                 "orders.accept_online", "tables.view", "tables.transfer", "kitchen.view", "kitchen.update", "menu.view",
                                 "inventory.view", "customers.view", "customers.view_contact", "customers.manage",
-                                "offers.apply", "reports.view_own"]},
+                                "offers.apply", "reports.view_own", "staff.self"]},
     "waiter": {"name": "Captain / Waiter", "description": "Takes orders for their tables; can't take payments.",
                "permissions": ["orders.create", "tables.view", "tables.transfer", "kitchen.view", "kitchen.update", "menu.view",
-                               "customers.view", "offers.apply", "reports.view_own"]},
-    "kitchen": {"name": "Kitchen", "description": "Kitchen display only.",
-                "permissions": ["kitchen.view", "kitchen.update", "menu.view"]},
+                               "customers.view", "offers.apply", "reports.view_own", "staff.self"]},
+    "kitchen": {"name": "Kitchen", "description": "Kitchen display and personal staff self-service.",
+                "permissions": ["kitchen.view", "kitchen.update", "menu.view", "staff.self"]},
 }
 
 # --- Features / modules (per business, controlled by plan) ---------------------------------------------------
@@ -94,7 +95,7 @@ PERMISSION_FEATURE: dict[str, str] = {
     "customers.view": "customers", "customers.view_contact": "customers", "customers.manage": "customers",
     "offers.apply": "offers", "offers.manage": "offers",
     "reports.view": "reports", "reports.view_own": "reports",
-    "staff.view": "staff", "staff.manage": "staff",
+    "staff.view": "staff", "staff.manage": "staff", "staff.self": "staff",
     "email.manage": "email",
     "audit.view": "audit_log",
     "channels.manage": "online_orders",

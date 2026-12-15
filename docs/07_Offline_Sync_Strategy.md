@@ -1,7 +1,7 @@
 > **Current build status**
 >
 > This note overrides older feature descriptions below where they conflict with the current build:
-> - Historical tax fields, migrations, tax models and previously issued invoice snapshots are retained for compatibility and historical records. Their presence does not mean tax is active for new bills.
+> - Historical tax fields, migrations, tax models and previously issued invoice snapshots are retained for compatibility and historical records. Their presence does not mean tax is active for new bills; new online and offline bills are tax-free.
 > - Card payment selection records a method/reference; it does not establish a live card-gateway integration.
 > - Menu Scan / photo OCR remains a separate workflow and was not removed by the tax/payment changes. End-to-end device testing is still required.
 > - Default timezone is `Asia/Colombo` (overridable through `TIMEZONE`).
@@ -36,7 +36,7 @@ sequenceDiagram
     participant DB as PostgreSQL
 
     Sync->>API: POST /sync/pull {since}
-    API-->>Sync: changed menu, tables, settings, tax classes + server_time
+    API-->>Sync: changed menu, tables, settings + legacy tax metadata + server_time
     Sync->>Cache: merge and store server_time
 
     Cashier->>POS: add items, Pay
