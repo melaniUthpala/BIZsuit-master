@@ -66,7 +66,7 @@ def _item(row):
 @router.post("")
 async def create_leave(
     data: LeaveCreate,
-    access: Access = Depends(require("staff.view", feature="staff")),
+    access: Access = Depends(require("staff.self", feature="staff")),
     db: AsyncSession = Depends(get_tenant_db),
 ):
     if not access.staff_id:
@@ -105,7 +105,7 @@ async def create_leave(
 @router.get("")
 async def list_leave(
     status: str | None = Query(default=None),
-    access: Access = Depends(require("staff.view", feature="staff")),
+    access: Access = Depends(require("staff.self", feature="staff")),
     db: AsyncSession = Depends(get_tenant_db),
 ):
     if status and status not in {"pending", "approved", "rejected"}:
