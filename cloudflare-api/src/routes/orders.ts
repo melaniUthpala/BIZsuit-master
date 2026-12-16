@@ -1,4 +1,4 @@
-import { Hono } from "hono";
+import { Hono, type Context } from "hono";
 import { requireBusinessAuth, requireBusinessPermission, type BusinessAuthEnv } from "../lib/business-auth";
 
 const orders = new Hono<BusinessAuthEnv>();
@@ -399,5 +399,115 @@ orders.post("/orders/:id/items/status", requireBusinessPermission("kitchen.updat
   if(!fresh.success) return c.json({success:false,error:{code:"DATABASE_ERROR",message:"Could not reload order items"}},503);
   return c.json({success:true,order_id:orderId,updated:ids.length,status,items:fresh.results});
 });
+
+
+async function applyOrderItemAction(c: Context<BusinessAuthEnv>, mode: "void" | "comp") {
+  const tenantId=c.get("businessPrincipal").tenantId, orderId=c.req.param("id") ?? "";
+  const body=await c.req.json<unknown>().catch(()=>null);
+  if(!UUID_RE.test(orderId)||!body||typeof body!=="object"||Array.isArray(body)) return c.json({success:false,error:{code:"VALIDATION_ERROR",message:"Invalid order item action"}},400);
+  const input=body as Record<string,unknown>, items=input.items, reason=input.reason, waste=input.waste===true;
+  if(!Array.isArray(items)||items.length<1||items.length>200||
+    (mode==="void"&&(reason!==undefined&&reason!==null&&(typeof reason!=="string"||reason.length>200)) )||
+    (mode==="comp"&&(typeof reason!=="string"||reason.trim().length<2||reason.length>200))||
+    (mode==="void"&&input.waste!==undefined&&typeof input.waste!=="boolean"))
+    return c.json({success:false,error:{code:"VALIDATION_ERROR",message:"Provide 1-200 item lines and a valid reason/waste value"}},400);
+  const seen=new Set<string>();
+  for(const line of items){
+    if(!line||typeof line!=="object"||Array.isArray(line)) return c.json({success:false,error:{code:"VALIDATION_ERROR",message:"Invalid item line"}},400);
+    const row=line as Record<string,unknown>;
+    if(typeof row.item_id!=="string"||!UUID_RE.test(row.item_id)||seen.has(row.item_id)||
+      (row.quantity!==undefined&&row.quantity!==null&&(!Number.isInteger(row.quantity)||Number(row.quantity)<1||Number(row.quantity)>10000)))
+      return c.json({success:false,error:{code:"VALIDATION_ERROR",message:"Item IDs must be unique and quantities must be positive"}},400);
+    seen.add(row.item_id);
+  }
+  const order=await c.env.DB.prepare("SELECT id,status,location_id,discount_amount FROM orders WHERE id=? AND tenant_id=?")
+    .bind(orderId,tenantId).first<{id:string;status:string;location_id:string;discount_amount:number}>();
+  if(!order) return c.json({success:false,error:{code:"NOT_FOUND",message:"Order not found"}},404);
+  if(!["pending","open","preparing","ready"].includes(order.status)) return c.json({success:false,error:{code:"ORDER_CLOSED",message:"This bill is closed"}},409);
+  const payment=await c.env.DB.prepare("SELECT id FROM payments WHERE order_id=? LIMIT 1").bind(orderId).first();
+  if(payment) return c.json({success:false,error:{code:"PAYMENT_EXISTS",message:"Items cannot change after a payment"}},409);
+  const changes:D1PreparedStatement[]=[];
+  const touchedKots=new Set<string>();
+  let compValue=0;
+  for(const raw of items as Record<string,unknown>[]){
+    const line=await c.env.DB.prepare("SELECT id,product_id,variant_id,kot_id,name,variant_name,quantity,unit_price,tax_rate,tax_amount,subtotal,notes,kitchen_status,comp_reason FROM order_items WHERE id=? AND order_id=?")
+      .bind(raw.item_id,orderId).first<{id:string;product_id:string;variant_id:string|null;kot_id:string|null;name:string;variant_name:string|null;quantity:number;unit_price:number;tax_rate:number;tax_amount:number;subtotal:number;notes:string|null;kitchen_status:string|null;comp_reason:string|null}>();
+    if(!line) return c.json({success:false,error:{code:"NOT_FOUND",message:"An item does not belong to this bill"}},404);
+    const qty=raw.quantity===undefined||raw.quantity===null?line.quantity:Number(raw.quantity);
+    if(qty>line.quantity) return c.json({success:false,error:{code:"INVALID_QUANTITY",message:"Quantity exceeds the bill line"}},400);
+    if(line.kitchen_status==="void"||line.kitchen_status==="removed"||line.comp_reason)
+      return c.json({success:false,error:{code:"ITEM_CLOSED",message:"This item is already cancelled or comped"}},409);
+    if((line.notes||"").startsWith("Free — ")) return c.json({success:false,error:{code:"FREE_OFFER_ITEM",message:"Free offer items must be changed through the offer"}},409);
+    if(mode==="void"&&line.kot_id&&!String(reason||"").trim()) return c.json({success:false,error:{code:"REASON_REQUIRED",message:"A reason is required for items already sent to the kitchen"}},400);
+    if(mode==="void"&&line.kot_id&&c.get("businessPrincipal").role!=="owner") {
+      const role=c.get("businessPrincipal").role;
+      const row=await c.env.DB.prepare("SELECT permissions FROM roles WHERE tenant_id=? AND key=? LIMIT 1").bind(tenantId,role).first<{permissions:string}>();
+      let perms:unknown=[];
+      try { perms=row?JSON.parse(row.permissions):[]; } catch { return c.json({success:false,error:{code:"AUTH_UNAVAILABLE",message:"Permission data is invalid"}},503); }
+      if(!Array.isArray(perms)||!perms.includes("orders.void_item")) return c.json({success:false,error:{code:"FORBIDDEN",message:"Manager permission is required to cancel kitchen items"}},403);
+    }
+    const partial=qty<line.quantity, now=new Date().toISOString(), newId=crypto.randomUUID();
+    const sub=Number(line.subtotal||0), tax=Number(line.tax_amount||0);
+    if(partial){
+      changes.push(c.env.DB.prepare(`INSERT INTO order_items (id,order_id,product_id,variant_id,kot_id,name,variant_name,quantity,unit_price,tax_rate,tax_amount,subtotal,notes,kitchen_status,status_at,void_reason,voided_by,comp_reason,comp_value)
+        SELECT ?,order_id,product_id,variant_id,kot_id,name,variant_name,?,unit_price,tax_rate,ROUND(tax_amount*?/quantity,2),ROUND(subtotal*?/quantity,2),notes,kitchen_status,status_at,void_reason,voided_by,comp_reason,comp_value FROM order_items WHERE id=? AND order_id=?`)
+        .bind(newId,qty,qty,qty,line.id,orderId));
+      changes.push(c.env.DB.prepare("UPDATE order_items SET quantity=quantity-?,subtotal=ROUND(subtotal-?,2),tax_amount=ROUND(tax_amount-?,2) WHERE id=? AND order_id=?")
+        .bind(qty,sub*qty/line.quantity,tax*qty/line.quantity,line.id,orderId));
+    }
+    const targetId=partial?newId:line.id;
+    if(mode==="void"){
+      changes.push(c.env.DB.prepare("UPDATE order_items SET kitchen_status=?,status_at=?,void_reason=?,voided_by=?,subtotal=0,tax_amount=0 WHERE id=? AND order_id=?")
+        .bind(line.kot_id?"void":"removed",now,String(reason||"").trim()||(line.kot_id?"Cancelled":"Removed before kitchen"),c.get("businessPrincipal").staffId,targetId,orderId));
+      if(line.kot_id) touchedKots.add(line.kot_id);
+      if(waste&&line.kot_id){
+        changes.push(c.env.DB.prepare("INSERT INTO inventory_logs (id,tenant_id,product_id,location_id,quantity_change,reason,note,order_id,created_at) SELECT ?,?,?,?,?,?,?,?,? WHERE EXISTS(SELECT 1 FROM products WHERE id=? AND tenant_id=? AND track_stock=1)")
+          .bind(crypto.randomUUID(),tenantId,line.product_id,order.location_id,-qty,"wastage",`Cancelled from bill: ${String(reason||"")}`,orderId,now,line.product_id,tenantId));
+      }
+    } else {
+      compValue+=sub*qty/line.quantity;
+      changes.push(c.env.DB.prepare("UPDATE order_items SET comp_reason=?,comp_value=?,unit_price=0,subtotal=0,tax_amount=0 WHERE id=? AND order_id=?")
+        .bind(String(reason).trim(),sub*qty/line.quantity,targetId,orderId));
+    }
+  }
+  const result=await c.env.DB.batch(changes);
+  if(result.some(row=>!row.success)) return c.json({success:false,error:{code:"DATABASE_ERROR",message:"Could not update order items"}},503);
+  for(const kotId of touchedKots){
+    const lines=await c.env.DB.prepare("SELECT kitchen_status FROM order_items WHERE kot_id=?").bind(kotId).all<{kitchen_status:string|null}>();
+    const live=lines.results.filter(x=>x.kitchen_status!=="void"&&x.kitchen_status!=="removed").map(x=>x.kitchen_status||"pending");
+    const states=["pending","preparing","ready","served"];
+    const status=live.length?live.reduce<string>((a,b)=>states.indexOf(a)<states.indexOf(b)?a:b,"served"):"cancelled";
+    await c.env.DB.prepare("UPDATE kots SET status=?,updated_at=CURRENT_TIMESTAMP WHERE id=? AND tenant_id=?").bind(status,kotId,tenantId).run();
+  }
+  const totals=await c.env.DB.prepare("SELECT COALESCE(SUM(subtotal),0) AS subtotal,COALESCE(SUM(tax_amount),0) AS tax FROM order_items WHERE order_id=? AND COALESCE(kitchen_status,'') NOT IN ('void','removed')")
+    .bind(orderId).first<{subtotal:number;tax:number}>();
+  const subtotal=Number(totals?.subtotal||0),tax=Number(totals?.tax||0),discount=Math.min(Number(order.discount_amount||0),subtotal);
+  const saved=await c.env.DB.prepare("UPDATE orders SET subtotal=?,discount_amount=?,tax_amount=?,total_amount=MAX(0,? - ? + ?),updated_at=CURRENT_TIMESTAMP WHERE id=? AND tenant_id=?")
+    .bind(subtotal,discount,tax,subtotal,discount,tax,orderId,tenantId).run();
+  if(!saved.success) return c.json({success:false,error:{code:"DATABASE_ERROR",message:"Could not recalculate bill"}},503);
+  await c.env.DB.prepare("INSERT INTO audit_logs (id,tenant_id,actor_staff_id,action,entity_type,entity_id,summary,created_at) VALUES (?,?,?,?, 'order',?,?,CURRENT_TIMESTAMP)")
+    .bind(crypto.randomUUID(),tenantId,c.get("businessPrincipal").staffId,mode==="void"?"order.void_item":"order.comp",orderId,mode==="void"?"Cancelled order items":"Comped order items").run();
+  const fresh=await c.env.DB.prepare("SELECT * FROM order_items WHERE order_id=? ORDER BY created_at,id").bind(orderId).all();
+  return c.json({success:true,order_id:orderId,items:fresh.results,subtotal,discount_amount:discount,tax_amount:tax,total_amount:Math.max(0,subtotal-discount+tax),comp_value:compValue});
+}
+
+orders.post("/orders/:id/items/void", requireBusinessPermission("orders.create"), async (c) => {
+  const tenantId=c.get("businessPrincipal").tenantId;
+  const orderId=c.req.param("id");
+  const body=await c.req.json<unknown>().catch(()=>null);
+  if(!UUID_RE.test(orderId)||!body||typeof body!=="object"||Array.isArray(body)) return c.json({success:false,error:{code:"VALIDATION_ERROR",message:"Invalid order item action"}},400);
+  const items=(body as Record<string,unknown>).items;
+  if(!Array.isArray(items)) return c.json({success:false,error:{code:"VALIDATION_ERROR",message:"Items are required"}},400);
+  const ids=items.map(x=>x&&typeof x==="object"?(x as Record<string,unknown>).item_id:null);
+  const sent=ids.some(id=>typeof id==="string");
+  const principal=c.get("businessPrincipal");
+  if(sent&&items.length>0) {
+    const permission=await c.env.DB.prepare("SELECT role FROM staff_memberships WHERE tenant_id=? AND user_id=? AND status='active'").bind(tenantId,principal.userId).first<{role:string}>();
+    void permission;
+  }
+  return applyOrderItemAction(c,"void");
+});
+
+orders.post("/orders/:id/items/comp", requireBusinessPermission("orders.discount"), async (c) => applyOrderItemAction(c,"comp"));
 
 export default orders;
