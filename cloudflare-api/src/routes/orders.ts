@@ -442,11 +442,11 @@ async function applyOrderItemAction(c: any, mode: "void" | "comp") {
     const partial=qty<line.quantity, now=new Date().toISOString(), newId=crypto.randomUUID();
     const sub=Number(line.subtotal||0), tax=Number(line.tax_amount||0);
     if(partial){
-      changes.push(c.env.DB.prepare("UPDATE order_items SET quantity=quantity-?,subtotal=ROUND(subtotal-?,2),tax_amount=ROUND(tax_amount-?,2) WHERE id=? AND order_id=?")
-        .bind(qty,sub*qty/line.quantity,tax*qty/line.quantity,line.id,orderId));
       changes.push(c.env.DB.prepare(`INSERT INTO order_items (id,order_id,product_id,variant_id,kot_id,name,variant_name,quantity,unit_price,tax_rate,tax_amount,subtotal,notes,kitchen_status,status_at,void_reason,voided_by,comp_reason,comp_value)
         SELECT ?,order_id,product_id,variant_id,kot_id,name,variant_name,?,unit_price,tax_rate,ROUND(tax_amount*?/quantity,2),ROUND(subtotal*?/quantity,2),notes,kitchen_status,status_at,void_reason,voided_by,comp_reason,comp_value FROM order_items WHERE id=? AND order_id=?`)
         .bind(newId,qty,qty,qty,line.id,orderId));
+      changes.push(c.env.DB.prepare("UPDATE order_items SET quantity=quantity-?,subtotal=ROUND(subtotal-?,2),tax_amount=ROUND(tax_amount-?,2) WHERE id=? AND order_id=?")
+        .bind(qty,sub*qty/line.quantity,tax*qty/line.quantity,line.id,orderId));
     }
     const targetId=partial?newId:line.id;
     if(mode==="void"){
