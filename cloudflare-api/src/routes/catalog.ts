@@ -315,4 +315,48 @@ catalog.put("/catalog/products/:id", requireBusinessPermission("menu.manage"), a
   return c.json(updated);
 });
 
+
+catalog.delete("/catalog/categories/:id", requireBusinessPermission("menu.manage"), async (c) => {
+  const tenantId = c.get("businessPrincipal").tenantId;
+  const id = c.req.param("id");
+  if (!UUID_RE.test(id)) {
+    return c.json({ success: false, error: { code: "VALIDATION_ERROR", message: "Invalid category id" } }, 400);
+  }
+  const result = await c.env.DB.prepare(
+    "UPDATE product_categories SET is_active = 0, updated_at = CURRENT_TIMESTAMP WHERE id = ? AND tenant_id = ? AND is_active = 1",
+  ).bind(id, tenantId).run();
+  if (!result.success) {
+    return c.json({ success: false, error: { code: "DATABASE_ERROR", message: "Could not delete category" } }, 503);
+  }
+  if (result.meta?.changes === 0) {
+    return c.json({ success: false, error: { code: "NOT_FOUND", message: "Category not found" } }, 404);
+  }
+  return c.json({ success: true });
+});
+
+catalog.delete("/catalog/products/:id", requireBusinessPermission("menu.manage"), async (c) => {
+  const tenantId = c.get("businessPrincipal").tenantId;
+  const id = c.req.param("id");
+  if (!UUID_RE.test(id)) {
+    return c.json({ success: false, error: { code: "VALIDATION_ERROR", message: "Invalid product id" } }, 400);
+  }
+  const current = await c.env.DB.prepare(
+    "SELECT id FROM products WHERE id = ? AND tenant_id = ? LIMIT 1",
+  ).bind(id, tenantId).first<{ id: string }>();
+  if (!current) {
+    return c.json({ success: false, error: { code: "NOT_FOUND", message: "Product not found" } }, 404);
+  }
+  const update = await c.env.DB.prepare(
+    "UPDATE products SET is_active = 0, updated_at = CURRENT_TIMESTAMP WHERE id = ? AND tenant_id = ? AND is_active = 1",
+  ).bind(id, tenantId).run();
+  if (!update.success) {
+    return c.json({ success: false, error: { code: "DATABASE_ERROR", message: "Could not delete product" } }, 503);
+  }
+  if (update.meta?.changes === 0) {
+    return c.json({ success: false, error: { code: "NOT_FOUND", message: "Product not found" } }, 404);
+  }
+  await appendProductVersion(c, tenantId, id, "Deleted");
+  return c.json({ success: true, message: "Product deleted successfully" });
+});
+
 export default catalog;

@@ -35,6 +35,8 @@ const sessionRow = {
 function makeApp(options: {
   role?: string;
   categoryRows?: Array<{ id: string; name: string; sort_order: number; is_active: number }>;
+  categoryForDelete?: { id: string };
+  productForDelete?: { id: string };
 } = {}) {
   const calls: Array<{ sql: string; values: unknown[] }> = [];
   const app = new Hono();
@@ -51,10 +53,15 @@ function makeApp(options: {
                 return { ...sessionRow, membership_role: options.role ?? "owner" } as T;
               }
               if (sql.includes("FROM roles WHERE")) return null;
+              if (sql.includes("FROM product_categories WHERE id = ?")) return (options.categoryForDelete ?? null) as T;
+              if (sql.includes("FROM products WHERE id = ? AND tenant_id = ?")) return (options.productForDelete ?? null) as T;
+              if (sql.includes("SELECT id FROM products WHERE id = ? AND tenant_id = ?")) return (options.productForDelete ?? null) as T;
+              if (sql.includes("SELECT COALESCE(MAX(version)")) return { version: 0 } as T;
               if (sql.includes("FROM product_categories WHERE tenant_id")) return null;
               return null;
             },
             async all<T>() {
+              if (sql.includes("FROM product_variants")) return { success: true, results: [] as T[] };
               if (sql.includes("FROM product_categories")) {
                 return { success: true, results: (options.categoryRows ?? []) as T[] };
               }
@@ -146,4 +153,46 @@ describe("catalog route authorization and tenant scoping", () => {
     expect(response.status).toBe(400);
     expect(calls.some((call) => call.sql.includes("INSERT INTO product_categories"))).toBe(false);
   });
+
+  it("soft-deletes a category only inside the authenticated tenant", async () => {
+    const { app, env, calls } = makeApp({ categoryForDelete: { id: "22222222-2222-4222-8222-222222222222" } });
+    const response = await app.request("/api/v1/catalog/categories/22222222-2222-4222-8222-222222222222", {
+      method: "DELETE",
+      headers: await authHeader(),
+    }, env);
+
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ success: true });
+    const update = calls.find((call) => call.sql.includes("UPDATE product_categories SET is_active = 0"));
+    expect(update?.values).toEqual(["22222222-2222-4222-8222-222222222222", TENANT_ID]);
+  });
+
+  it("soft-deletes a product and records a version for its history", async () => {
+    const productId = "33333333-3333-4333-8333-333333333333";
+    const { app, env, calls } = makeApp({ productForDelete: { id: productId } });
+    const response = await app.request(`/api/v1/catalog/products/${productId}`, {
+      method: "DELETE",
+      headers: await authHeader(),
+    }, env);
+
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({ success: true });
+    const update = calls.find((call) => call.sql.includes("UPDATE products SET is_active = 0"));
+    expect(update?.values).toEqual([productId, TENANT_ID]);
+    expect(calls.some((call) => call.sql.includes("INSERT INTO product_versions"))).toBe(true);
+  });
+
+  it("does not reveal or delete a product belonging to another tenant", async () => {
+    const productId = "33333333-3333-4333-8333-333333333333";
+    const { app, env, calls } = makeApp();
+    const response = await app.request(`/api/v1/catalog/products/${productId}`, {
+      method: "DELETE",
+      headers: await authHeader(),
+    }, env);
+
+    expect(response.status).toBe(404);
+    expect(calls.some((call) => call.sql.includes("UPDATE products SET is_active = 0"))).toBe(false);
+    expect(calls.find((call) => call.sql.includes("SELECT id FROM products WHERE id = ?"))?.values).toEqual([productId, TENANT_ID]);
+  });
+
 });
