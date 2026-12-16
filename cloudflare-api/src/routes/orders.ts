@@ -1,5 +1,6 @@
 import { Hono, type Context } from "hono";
 import { requireBusinessAuth, requireBusinessPermission, type BusinessAuthEnv } from "../lib/business-auth";
+import { sendOrderEmail } from "../lib/order-email";
 
 const orders = new Hono<BusinessAuthEnv>();
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -743,6 +744,7 @@ orders.post("/orders/:id/accept", requireBusinessPermission("orders.accept_onlin
   if(!saved.success || (saved.meta?.changes??0)!==1) return c.json({success:false,error:{code:"ORDER_STATE_CHANGED",message:"Order changed while it was being accepted"}},409);
   await c.env.DB.prepare("INSERT INTO audit_logs (id,tenant_id,actor_staff_id,action,entity_type,entity_id,summary,created_at) VALUES (?,?,?,'order.accept_online','order',?,?,?)")
     .bind(crypto.randomUUID(),tenantId,c.get("businessPrincipal").staffId,id,"Accepted online order",now).run();
+  await sendOrderEmail({ DB:c.env.DB, RESEND_API_KEY:c.env.RESEND_API_KEY, EMAIL_FROM:c.env.EMAIL_FROM, tenantId, orderId:id, event:"accepted" });
   return c.json({success:true,order_id:id,status:"open",kot_id:kotId});
 });
 
@@ -785,6 +787,7 @@ orders.post("/orders/:id/reject", requireBusinessPermission("orders.accept_onlin
   if(results.some(result=>!result.success)) return c.json({success:false,error:{code:"DATABASE_ERROR",message:"Could not reject online order"}},503);
   await c.env.DB.prepare("INSERT INTO audit_logs (id,tenant_id,actor_staff_id,action,entity_type,entity_id,summary,created_at) VALUES (?,?,?,'order.reject_online','order',?,?,CURRENT_TIMESTAMP)")
     .bind(crypto.randomUUID(),tenantId,c.get("businessPrincipal").staffId,id,"Rejected online order: "+reason.trim()).run();
+  await sendOrderEmail({ DB:c.env.DB, RESEND_API_KEY:c.env.RESEND_API_KEY, EMAIL_FROM:c.env.EMAIL_FROM, tenantId, orderId:id, event:"rejected", reason:reason.trim() });
   return c.json({success:true,order_id:id,status:"cancelled",cancel_reason:"Rejected: "+reason.trim()});
 });
 
