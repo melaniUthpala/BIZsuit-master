@@ -157,6 +157,31 @@ describe("catalog route authorization and tenant scoping", () => {
   });
 
 
+
+  it("rejects barcode generation for a product that already has a barcode", async () => {
+    const productId = "33333333-3333-4333-8333-333333333333";
+    const { app, env, calls } = makeApp({
+      productForRead: { id: productId, barcode: "2000000000000" },
+    });
+    const response = await app.request(`/api/v1/catalog/products/${productId}/barcode`, {
+      method: "POST", headers: await authHeader(),
+    }, env);
+
+    expect(response.status).toBe(409);
+    expect(await response.json()).toMatchObject({ success: false, error: { code: "CONFLICT" } });
+    expect(calls.some((call) => call.sql.includes("INSERT INTO tenant_counters"))).toBe(false);
+  });
+
+  it("rejects barcode generation for an invalid product id before database access", async () => {
+    const { app, env, calls } = makeApp();
+    const response = await app.request("/api/v1/catalog/products/not-a-uuid/barcode", {
+      method: "POST", headers: await authHeader(),
+    }, env);
+
+    expect(response.status).toBe(400);
+    expect(calls.some((call) => call.sql.includes("FROM products"))).toBe(false);
+  });
+
   it("returns a single product with its active variants inside the authenticated tenant", async () => {
     const productId = "33333333-3333-4333-8333-333333333333";
     const { app, env, calls } = makeApp({
