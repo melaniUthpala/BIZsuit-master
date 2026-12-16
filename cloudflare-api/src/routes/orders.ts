@@ -388,9 +388,9 @@ orders.post("/orders/:id/items/status", requireBusinessPermission("kitchen.updat
   for(const kotId of kotIds){
     const lines=await c.env.DB.prepare("SELECT kitchen_status FROM order_items WHERE kot_id=?").bind(kotId).all<{kitchen_status:string|null}>();
     if(!lines.success) return c.json({success:false,error:{code:"DATABASE_ERROR",message:"Could not synchronize kitchen ticket"}},503);
-    const live=lines.results.map(line=>line.kitchen_status).filter(value=>value!=="void"&&value!=="removed");
+    const live=lines.results.map(line=>line.kitchen_status).filter((value):value is string=>value!==null&&value!=="void"&&value!=="removed").map(value=>value||"pending");
     const flow=["pending","preparing","ready","served"];
-    const kotStatus=live.length?live.reduce((least,current)=>flow.indexOf(current||"pending")<flow.indexOf(least)?(current||"pending"):least,"served"):"cancelled";
+    const kotStatus=live.length?live.reduce<string>((least,current)=>flow.indexOf(current)<flow.indexOf(least)?current:least,"served"):"cancelled";
     const saved=await c.env.DB.prepare("UPDATE kots SET status=?,updated_at=CURRENT_TIMESTAMP WHERE id=? AND tenant_id=?")
       .bind(kotStatus,kotId,tenantId).run();
     if(!saved.success) return c.json({success:false,error:{code:"DATABASE_ERROR",message:"Could not update kitchen ticket"}},503);
