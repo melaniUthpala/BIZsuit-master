@@ -242,7 +242,9 @@ orders.post("/orders/:id/payments", requireBusinessPermission("payments.manage")
       updated_at=? WHERE id=? AND tenant_id=? AND EXISTS(SELECT 1 FROM orders o WHERE o.id=? AND o.tenant_id=? AND o.status='completed' AND o.invoice_no=?)`)
       .bind(tenantId, order.table_id, id, tenantId, order.table_id, id, now, order.table_id, tenantId, id, tenantId, invoiceNo));
   }
+  let offerRedemptionStatementIndex = -1;
   if (order.offer_id) {
+    offerRedemptionStatementIndex = statements.length;
     statements.push(c.env.DB.prepare(`INSERT OR IGNORE INTO offer_redemptions (id,tenant_id,offer_id,order_id,customer_id,discount_amount,created_at)
       SELECT ?,?,o.offer_id,o.id,o.customer_id,o.discount_amount,? FROM orders o
       WHERE o.id=? AND o.tenant_id=? AND o.status='completed' AND o.invoice_no=? AND o.offer_id IS NOT NULL`)
@@ -257,8 +259,8 @@ orders.post("/orders/:id/payments", requireBusinessPermission("payments.manage")
     statements.push(c.env.DB.prepare("UPDATE orders SET loyalty_points_earned=? WHERE id=? AND tenant_id=? AND invoice_no=?")
       .bind(earned, id, tenantId, invoiceNo));
   }
-  statements.push(c.env.DB.prepare("INSERT INTO audit_logs (id,tenant_id,actor_staff_id,action,entity_type,entity_id,summary,created_at) VALUES (?,?,?,'order.complete','order',?,?,?)")
-    .bind(crypto.randomUUID(), tenantId, principal.staffId, id, `Bill settled: ${invoiceNo}`, now));
+  statements.push(c.env.DB.prepare("INSERT INTO audit_logs (id,tenant_id,actor_staff_id,action,entity_type,entity_id,summary,created_at) SELECT ?,?,?, 'order.complete','order',?,?,? WHERE EXISTS(SELECT 1 FROM orders WHERE id=? AND tenant_id=? AND status='completed' AND invoice_no=?)")
+    .bind(crypto.randomUUID(), tenantId, principal.staffId, id, `Bill settled: ${invoiceNo}`, now, id, tenantId, invoiceNo));
 
   const settled = await c.env.DB.batch(statements);
   if (settled.some(statement => !statement.success)) {
@@ -267,7 +269,7 @@ orders.post("/orders/:id/payments", requireBusinessPermission("payments.manage")
   if ((settled[0].meta?.changes ?? 0) !== 1) {
     return c.json({ success: false, error: { code: "ORDER_STATE_CHANGED", message: "Payment was recorded but the bill changed before settlement; reload and review it" } }, 409);
   }
-  if (order.offer_id && (settled[order.stock_deducted ? 2 : 3]?.meta?.changes ?? 0) === 1) {
+  if (order.offer_id && offerRedemptionStatementIndex >= 0 && (settled[offerRedemptionStatementIndex]?.meta?.changes ?? 0) === 1) {
     await c.env.DB.prepare("UPDATE offers SET uses_count=uses_count+1,updated_at=? WHERE id=? AND tenant_id=?")
       .bind(now, order.offer_id, tenantId).run();
   }
