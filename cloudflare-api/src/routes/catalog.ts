@@ -580,4 +580,5 @@ catalog.post("/catalog/bulk-import", requireBusinessPermission("menu.manage"), a
   return c.json({created:imported.length,skipped});
 });
 
-\nexport default catalog;
+
+export default catalog;
