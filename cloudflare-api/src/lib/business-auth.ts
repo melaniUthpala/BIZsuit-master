@@ -9,6 +9,8 @@ export type BusinessAuthBindings = {
   DB: D1Database;
   JWT_SECRET: string;
   TIMEZONE?: string;
+  RESEND_API_KEY?: string;
+  EMAIL_FROM?: string;
 };
 
 export type BusinessAuthVariables = {
