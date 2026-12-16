@@ -17,7 +17,7 @@ const session = {
   session_version: 1, membership_role: "owner", membership_active: 1,
 };
 
-function makeApp(role = "owner", orderExists = true) {
+function makeApp(role = "owner", orderExists = true, orderStatus = "pending") {
   const calls: Array<{sql:string;values:unknown[]}> = [];
   const DB = {
     prepare(sql: string) {
@@ -32,6 +32,13 @@ function makeApp(role = "owner", orderExists = true) {
                   id: ORDER_ID, location_id: "22222222-2222-4222-8222-222222222222",
                   table_id: null, status: "pending", stock_deducted: 0, customer_id: null,
                   loyalty_points_redeemed: 0, loyalty_points_earned: 0, total_amount: 0, offer_id: null,
+                } : null) as T;
+              }
+              if (sql.includes("SELECT id,total_amount,status,location_id,table_id,customer_id,offer_id")) {
+                return (orderExists ? {
+                  id: ORDER_ID, total_amount: 100, status: orderStatus,
+                  location_id: "22222222-2222-4222-8222-222222222222", table_id: null,
+                  customer_id: null, offer_id: null, stock_deducted: 0, loyalty_points_redeemed: 0,
                 } : null) as T;
               }
               return null;
@@ -99,5 +106,26 @@ describe("online order rejection route", () => {
       method:"POST", headers:await headers("waiter"), body:JSON.stringify({reason:"out of stock"}),
     }, env);
     expect(response.status).toBe(403);
+  });
+});
+
+
+describe("order payment state guards", () => {
+  it("does not accept payments for completed bills", async () => {
+    const {app,env,calls} = makeApp("owner", true, "completed");
+    const response = await app.request("/api/v1/orders/" + ORDER_ID + "/payments", {
+      method:"POST", headers:await headers(), body:JSON.stringify({method:"cash",amount:10}),
+    }, env);
+    expect(response.status).toBe(409);
+    expect(calls.some(call => call.sql.includes("INSERT INTO payments"))).toBe(false);
+  });
+
+  it("requires an online order to be accepted before recording payment", async () => {
+    const {app,env,calls} = makeApp("owner", true, "placed");
+    const response = await app.request("/api/v1/orders/" + ORDER_ID + "/payments", {
+      method:"POST", headers:await headers(), body:JSON.stringify({method:"card",amount:10}),
+    }, env);
+    expect(response.status).toBe(409);
+    expect(calls.some(call => call.sql.includes("INSERT INTO payments"))).toBe(false);
   });
 });
