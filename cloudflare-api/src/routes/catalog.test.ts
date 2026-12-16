@@ -37,6 +37,7 @@ function makeApp(options: {
   categoryRows?: Array<{ id: string; name: string; sort_order: number; is_active: number }>;
   categoryForDelete?: { id: string };
   productForDelete?: { id: string };
+  productForRead?: Record<string, unknown>;
 } = {}) {
   const calls: Array<{ sql: string; values: unknown[] }> = [];
   const app = new Hono();
@@ -54,8 +55,9 @@ function makeApp(options: {
               }
               if (sql.includes("FROM roles WHERE")) return null;
               if (sql.includes("FROM product_categories WHERE id = ?")) return (options.categoryForDelete ?? null) as T;
-              if (sql.includes("FROM products WHERE id = ? AND tenant_id = ?")) return (options.productForDelete ?? null) as T;
               if (sql.includes("SELECT id FROM products WHERE id = ? AND tenant_id = ?")) return (options.productForDelete ?? null) as T;
+              if (sql.includes("FROM products WHERE id = ? AND tenant_id = ? LIMIT 1")) return (options.productForRead ?? options.productForDelete ?? null) as T;
+              if (sql.includes("FROM products WHERE id = ? AND tenant_id = ?")) return (options.productForDelete ?? null) as T;
               if (sql.includes("SELECT COALESCE(MAX(version)")) return { version: 0 } as T;
               if (sql.includes("FROM product_categories WHERE tenant_id")) return null;
               return null;
@@ -152,6 +154,60 @@ describe("catalog route authorization and tenant scoping", () => {
 
     expect(response.status).toBe(400);
     expect(calls.some((call) => call.sql.includes("INSERT INTO product_categories"))).toBe(false);
+  });
+
+
+  it("returns a single product with its active variants inside the authenticated tenant", async () => {
+    const productId = "33333333-3333-4333-8333-333333333333";
+    const { app, env, calls } = makeApp({
+      productForRead: {
+        id: productId, name: "Coffee", description: null, base_price: 450,
+        cost_price: 250, tax_rate: 0, tax_class_id: null, channel_prices: null,
+        category_id: null, brand_id: null, barcode: "200001", sku: "COF-01",
+        unit: "cup", is_veg: null, is_active: 1, print_to_kitchen: 0,
+        track_stock: 1, low_stock_threshold: 5, sort_order: 0,
+      },
+    });
+    const response = await app.request(`/api/v1/catalog/products/${productId}`, {
+      headers: await authHeader(),
+    }, env);
+
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({
+      id: productId, name: "Coffee", base_price: 450, cost_price: 250,
+      channel_prices: {}, is_active: true, print_to_kitchen: false,
+      track_stock: true, variants: [],
+    });
+    const productQuery = calls.find((call) => call.sql.includes("FROM products WHERE id = ? AND tenant_id = ? LIMIT 1"));
+    expect(productQuery?.values).toEqual([productId, TENANT_ID]);
+  });
+
+  it("returns not found for a product outside the authenticated tenant", async () => {
+    const productId = "33333333-3333-4333-8333-333333333333";
+    const { app, env, calls } = makeApp();
+    const response = await app.request(`/api/v1/catalog/products/${productId}`, {
+      headers: await authHeader(),
+    }, env);
+
+    expect(response.status).toBe(404);
+    expect(await response.json()).toMatchObject({
+      success: false, error: { code: "NOT_FOUND" },
+    });
+    expect(calls.find((call) => call.sql.includes("FROM products WHERE id = ? AND tenant_id = ? LIMIT 1"))?.values)
+      .toEqual([productId, TENANT_ID]);
+  });
+
+  it("rejects an invalid product id before querying the database", async () => {
+    const { app, env, calls } = makeApp();
+    const response = await app.request("/api/v1/catalog/products/not-a-uuid", {
+      headers: await authHeader(),
+    }, env);
+
+    expect(response.status).toBe(400);
+    expect(await response.json()).toMatchObject({
+      success: false, error: { code: "VALIDATION_ERROR" },
+    });
+    expect(calls.some((call) => call.sql.includes("FROM products"))).toBe(false);
   });
 
   it("soft-deletes a category only inside the authenticated tenant", async () => {

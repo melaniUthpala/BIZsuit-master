@@ -114,6 +114,50 @@ catalog.get("/catalog/products/by-barcode/:code", async (c) => {
 });
 
 
+catalog.get("/catalog/products/:id", async (c) => {
+  const tenantId = c.get("businessPrincipal").tenantId;
+  const id = c.req.param("id");
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(id)) {
+    return c.json({ success: false, error: { code: "VALIDATION_ERROR", message: "Invalid product id" } }, 400);
+  }
+
+  const product = await c.env.DB.prepare(`SELECT id, name, description, base_price, cost_price, tax_rate,
+    tax_class_id, channel_prices, category_id, brand_id, barcode, sku, unit, is_veg, is_active,
+    print_to_kitchen, track_stock, low_stock_threshold, sort_order
+    FROM products WHERE id = ? AND tenant_id = ? LIMIT 1`)
+    .bind(id, tenantId).first<Record<string, unknown>>();
+  if (!product) {
+    return c.json({ success: false, error: { code: "NOT_FOUND", message: "Product not found" } }, 404);
+  }
+
+  const variants = await c.env.DB.prepare(`SELECT v.id, v.variant_name, v.price_modifier, p.base_price
+    FROM product_variants v INNER JOIN products p ON p.id = v.product_id
+    WHERE p.id = ? AND p.tenant_id = ? AND v.is_active = 1
+    ORDER BY v.sort_order ASC`).bind(id, tenantId).all<{
+      id: string; variant_name: string; price_modifier: number; base_price: number;
+    }>();
+  if (!variants.success) {
+    return c.json({ success: false, error: { code: "DATABASE_ERROR", message: "Could not load product options" } }, 503);
+  }
+
+  return c.json({
+    ...product,
+    base_price: Number(product.base_price),
+    cost_price: product.cost_price == null ? null : Number(product.cost_price),
+    tax_rate: product.tax_rate == null ? null : Number(product.tax_rate),
+    channel_prices: product.channel_prices ? JSON.parse(String(product.channel_prices)) : {},
+    is_veg: product.is_veg == null ? null : product.is_veg === 1,
+    is_active: product.is_active === 1,
+    print_to_kitchen: product.print_to_kitchen === 1,
+    track_stock: product.track_stock === 1,
+    variants: variants.results.map((v) => ({
+      id: v.id,
+      name: v.variant_name,
+      price: Number(v.base_price) + Number(v.price_modifier),
+    })),
+  });
+});
+
 type CatalogContext = Context<BusinessAuthEnv>;
 type CatalogWriteBody = Record<string, unknown> & {
   name?: unknown; description?: unknown; base_price?: unknown; cost_price?: unknown;
