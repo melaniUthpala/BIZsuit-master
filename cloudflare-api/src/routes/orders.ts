@@ -353,4 +353,51 @@ orders.post("/orders/:id/merge", requireBusinessPermission("orders.create"), asy
   await c.env.DB.prepare("INSERT INTO audit_logs (id,tenant_id,actor_staff_id,action,entity_type,entity_id,summary,created_at) VALUES (?,?,?,'order.merge','order',?,?,CURRENT_TIMESTAMP)").bind(crypto.randomUUID(),tenantId,c.get("businessPrincipal").staffId,id,"Merged bill "+String(source.code||sourceId)).run();
   return c.json({success:true,target_order_id:id,source_order_id:sourceId,status:"merged"});
 });
+
+orders.post("/orders/:id/items/status", requireBusinessPermission("kitchen.update"), async (c) => {
+  const tenantId=c.get("businessPrincipal").tenantId;
+  const orderId=c.req.param("id");
+  const body=await c.req.json<unknown>().catch(()=>null);
+  if(!UUID_RE.test(orderId)||!body||typeof body!=="object"||Array.isArray(body))
+    return c.json({success:false,error:{code:"VALIDATION_ERROR",message:"Invalid order status payload"}},400);
+  const input=body as Record<string,unknown>;
+  const ids=input.item_ids;
+  const status=input.status;
+  if(!Array.isArray(ids)||ids.length<1||ids.length>200||
+    ids.some(id=>typeof id!=="string"||!UUID_RE.test(id))||new Set(ids).size!==ids.length||
+    !["pending","preparing","ready","served"].includes(String(status)))
+    return c.json({success:false,error:{code:"VALIDATION_ERROR",message:"Provide 1-200 unique item IDs and a valid kitchen status"}},400);
+  const order=await c.env.DB.prepare("SELECT id,status FROM orders WHERE id=? AND tenant_id=?")
+    .bind(orderId,tenantId).first<{id:string;status:string}>();
+  if(!order) return c.json({success:false,error:{code:"NOT_FOUND",message:"Order not found"}},404);
+  if(order.status==="cancelled"||order.status==="merged"||order.status==="completed")
+    return c.json({success:false,error:{code:"ORDER_CLOSED",message:"This bill is closed"}},409);
+  const placeholders=ids.map(()=>"?").join(",");
+  const selected=await c.env.DB.prepare(`SELECT id,kot_id,kitchen_status FROM order_items WHERE order_id=? AND id IN (${placeholders})`)
+    .bind(orderId,...ids).all<{id:string;kot_id:string|null;kitchen_status:string|null}>();
+  if(!selected.success) return c.json({success:false,error:{code:"DATABASE_ERROR",message:"Could not load order items"}},503);
+  if(selected.results.length!==ids.length) return c.json({success:false,error:{code:"NOT_FOUND",message:"One or more items do not belong to this bill"}},404);
+  const invalid=selected.results.find(item=>!item.kot_id||item.kitchen_status==="void"||item.kitchen_status==="removed");
+  if(invalid) return c.json({success:false,error:{code:"INVALID_KITCHEN_ITEM",message:"An item is cancelled or has not been sent to the kitchen"}},409);
+  const now=new Date().toISOString();
+  const updates=selected.results.map(item=>c.env.DB.prepare("UPDATE order_items SET kitchen_status=?,status_at=? WHERE id=? AND order_id=?")
+    .bind(status,now,item.id,orderId));
+  const kotIds=[...new Set(selected.results.map(item=>item.kot_id).filter((id):id is string=>Boolean(id)))];
+  const result=await c.env.DB.batch(updates);
+  if(result.some(item=>!item.success)) return c.json({success:false,error:{code:"DATABASE_ERROR",message:"Could not update kitchen items"}},503);
+  for(const kotId of kotIds){
+    const lines=await c.env.DB.prepare("SELECT kitchen_status FROM order_items WHERE kot_id=?").bind(kotId).all<{kitchen_status:string|null}>();
+    if(!lines.success) return c.json({success:false,error:{code:"DATABASE_ERROR",message:"Could not synchronize kitchen ticket"}},503);
+    const live=lines.results.map(line=>line.kitchen_status).filter((value):value is string=>value!==null&&value!=="void"&&value!=="removed").map(value=>value||"pending");
+    const flow=["pending","preparing","ready","served"];
+    const kotStatus=live.length?live.reduce<string>((least,current)=>flow.indexOf(current)<flow.indexOf(least)?current:least,"served"):"cancelled";
+    const saved=await c.env.DB.prepare("UPDATE kots SET status=?,updated_at=CURRENT_TIMESTAMP WHERE id=? AND tenant_id=?")
+      .bind(kotStatus,kotId,tenantId).run();
+    if(!saved.success) return c.json({success:false,error:{code:"DATABASE_ERROR",message:"Could not update kitchen ticket"}},503);
+  }
+  const fresh=await c.env.DB.prepare("SELECT * FROM order_items WHERE order_id=? ORDER BY created_at,id").bind(orderId).all();
+  if(!fresh.success) return c.json({success:false,error:{code:"DATABASE_ERROR",message:"Could not reload order items"}},503);
+  return c.json({success:true,order_id:orderId,updated:ids.length,status,items:fresh.results});
+});
+
 export default orders;
