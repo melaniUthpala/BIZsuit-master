@@ -675,7 +675,7 @@ orders.post("/orders/:id/payment-claim/reject", requireBusinessPermission("order
   if((saved.meta?.changes??0)!==1) return c.json({success:false,error:{code:"CLAIM_STATE_CHANGED",message:"Payment claim changed; reload the order"}},409);
   await c.env.DB.prepare("INSERT INTO audit_logs (id,tenant_id,actor_staff_id,action,entity_type,entity_id,summary,created_at) VALUES (?,?,?,'order.claim_rejected','order',?,?,CURRENT_TIMESTAMP)")
     .bind(crypto.randomUUID(),tenantId,c.get("businessPrincipal").staffId,id,"Rejected UPI payment claim").run();
-  return c.json({success:true,order_id:id,payment_claim:null,notes:order.notes?order.notes+"\\n"+note:note});
+  return c.json({success:true,order_id:id,payment_claim:null,notes:order.notes?order.notes+"\n"+note:note});
 });
 
 export default orders;
