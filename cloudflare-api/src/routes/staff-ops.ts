@@ -49,9 +49,16 @@ ops.post("/attendance/clock-in", requireBusinessPermission("attendance.clock"), 
   const staff = await c.env.DB.prepare("SELECT id FROM users WHERE id=? AND tenant_id=? AND is_active=1").bind(staffId, principal.tenantId).first();
   if (!staff) return c.json({ success: false, error: { code: "NOT_FOUND", message: "Active staff member not found" } }, 404);
   const id = crypto.randomUUID();
-  const result = await c.env.DB.prepare("INSERT INTO attendance_records (id,tenant_id,staff_id,work_date,clock_in,note) VALUES (?,?,?,?,CURRENT_TIMESTAMP,?)")
-    .bind(id, principal.tenantId, staffId, workDate, note ?? null).run();
+  // Insert only when this staff member has no open shift. The predicate is evaluated
+  // by SQLite in the same statement, preventing duplicate open shifts from concurrent requests.
+  const result = await c.env.DB.prepare(`INSERT INTO attendance_records (id,tenant_id,staff_id,work_date,clock_in,note)
+    SELECT ?,?,?,?,CURRENT_TIMESTAMP,?
+    WHERE NOT EXISTS (
+      SELECT 1 FROM attendance_records
+      WHERE tenant_id=? AND staff_id=? AND clock_out IS NULL
+    )`).bind(id, principal.tenantId, staffId, workDate, note ?? null, principal.tenantId, staffId).run();
   if (!result.success) return c.json({ success: false, error: { code: "DATABASE_ERROR", message: "Could not record clock-in" } }, 503);
+  if ((result.meta?.changes ?? 0) !== 1) return c.json({ success: false, error: { code: "SHIFT_ALREADY_OPEN", message: "This staff member already has an open attendance shift" } }, 409);
   return c.json({ success: true, attendance_id: id, staff_id: staffId, work_date: workDate, status: "clocked_in" }, 201);
 });
 
@@ -149,11 +156,13 @@ ops.post("/payroll", requireBusinessPermission("payroll.manage"), async (c) => {
   }
   const staff = await c.env.DB.prepare("SELECT id FROM users WHERE id=? AND tenant_id=? AND is_active=1").bind(staffId, tenantId).first();
   if (!staff) return c.json({ success: false, error: { code: "NOT_FOUND", message: "Active staff member not found" } }, 404);
+  const gross = base + hours * rate + bonus;
+  if (deductions > gross) return c.json({ success: false, error: { code: "VALIDATION_ERROR", message: "Deductions cannot exceed gross salary" } }, 400);
   const id = crypto.randomUUID();
   const result = await c.env.DB.prepare("INSERT INTO payroll_entries (id,tenant_id,staff_id,period_start,period_end,base_salary,overtime_hours,overtime_rate,bonus,deductions,currency,note) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)")
     .bind(id, tenantId, staffId, start, end, base, hours, rate, bonus, deductions, currency, note ?? null).run();
   if (!result.success) return c.json({ success: false, error: { code: "DATABASE_ERROR", message: "Could not create payroll entry (check for an existing period)" } }, 503);
-  return c.json({ success: true, payroll_id: id, gross: base + hours * rate + bonus, net: base + hours * rate + bonus - deductions, status: "draft" }, 201);
+  return c.json({ success: true, payroll_id: id, gross, net: gross - deductions, status: "draft" }, 201);
 });
 
 ops.patch("/payroll/:id/mark-paid", requireBusinessPermission("payroll.manage"), async (c) => {
