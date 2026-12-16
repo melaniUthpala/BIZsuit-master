@@ -182,6 +182,33 @@ describe("catalog route authorization and tenant scoping", () => {
     expect(calls.some((call) => call.sql.includes("FROM products"))).toBe(false);
   });
 
+
+  it("rejects invalid product history IDs before database access", async () => {
+    const { app, env, calls } = makeApp();
+    const response = await app.request("/api/v1/catalog/products/nope/history", { headers: await authHeader() }, env);
+    expect(response.status).toBe(400);
+    expect(calls).toHaveLength(1); // authentication/session lookup only
+  });
+
+  it("rejects malformed bulk import payloads without writing", async () => {
+    const { app, env, calls } = makeApp();
+    const response = await app.request("/api/v1/catalog/bulk-import", {
+      method: "POST",
+      headers: { ...(await authHeader()), "Content-Type": "application/json" },
+      body: JSON.stringify({ items: [] }),
+    }, env);
+    expect(response.status).toBe(400);
+    expect(calls.some(call => call.sql.includes("INSERT INTO products"))).toBe(false);
+  });
+
+  it("denies a cashier access to product history", async () => {
+    const { app, env } = makeApp({ role: "cashier" });
+    const response = await app.request("/api/v1/catalog/products/33333333-3333-4333-8333-333333333333/history", {
+      headers: await authHeader("cashier"),
+    }, env);
+    expect(response.status).toBe(403);
+  });
+
   it("returns a single product with its active variants inside the authenticated tenant", async () => {
     const productId = "33333333-3333-4333-8333-333333333333";
     const { app, env, calls } = makeApp({
