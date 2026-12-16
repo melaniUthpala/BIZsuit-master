@@ -510,4 +510,78 @@ orders.post("/orders/:id/items/void", requireBusinessPermission("orders.create")
 
 orders.post("/orders/:id/items/comp", requireBusinessPermission("orders.discount"), async (c) => applyOrderItemAction(c,"comp"));
 
+
+orders.post("/orders/:id/items/move", requireBusinessPermission("orders.create"), async (c) => {
+  const tenantId=c.get("businessPrincipal").tenantId, sourceId=c.req.param("id");
+  const body=await c.req.json<unknown>().catch(()=>null);
+  if(!UUID_RE.test(sourceId)||!body||typeof body!=="object"||Array.isArray(body)) return c.json({success:false,error:{code:"VALIDATION_ERROR",message:"Invalid move request"}},400);
+  const input=body as Record<string,unknown>, lines=input.items, targetId=input.target_order_id;
+  if(!Array.isArray(lines)||lines.length<1||lines.length>200||typeof targetId!=="string"||!UUID_RE.test(targetId)||targetId===sourceId)
+    return c.json({success:false,error:{code:"VALIDATION_ERROR",message:"Choose a different target bill and 1-200 item lines"}},400);
+  const seen=new Set<string>();
+  for(const line of lines){
+    if(!line||typeof line!=="object"||Array.isArray(line)) return c.json({success:false,error:{code:"VALIDATION_ERROR",message:"Invalid item line"}},400);
+    const row=line as Record<string,unknown>;
+    if(typeof row.item_id!=="string"||!UUID_RE.test(row.item_id)||seen.has(row.item_id)||(row.quantity!==undefined&&(!Number.isInteger(row.quantity)||Number(row.quantity)<1||Number(row.quantity)>10000)))
+      return c.json({success:false,error:{code:"VALIDATION_ERROR",message:"Item IDs must be unique and quantities positive"}},400);
+    seen.add(row.item_id);
+  }
+  const [source,target]=await Promise.all([
+    c.env.DB.prepare("SELECT * FROM orders WHERE id=? AND tenant_id=?").bind(sourceId,tenantId).first<Record<string,unknown>>(),
+    c.env.DB.prepare("SELECT * FROM orders WHERE id=? AND tenant_id=?").bind(targetId,tenantId).first<Record<string,unknown>>()
+  ]);
+  if(!source||!target) return c.json({success:false,error:{code:"NOT_FOUND",message:"Source or target bill not found"}},404);
+  const open=["pending","open","preparing","ready"];
+  if(!open.includes(String(source.status))||!open.includes(String(target.status))) return c.json({success:false,error:{code:"ORDER_CLOSED",message:"Both bills must be open"}},409);
+  const payments=await c.env.DB.prepare("SELECT order_id FROM payments WHERE order_id IN (?,?)").bind(sourceId,targetId).all<{order_id:string}>();
+  if(!payments.success) return c.json({success:false,error:{code:"DATABASE_ERROR",message:"Could not check bill payments"}},503);
+  if(payments.results.length) return c.json({success:false,error:{code:"PAYMENT_EXISTS",message:"Bills with payments cannot move items"}},409);
+  if(source.offer_id||target.offer_id||Number(source.discount_amount||0)>0||Number(target.discount_amount||0)>0)
+    return c.json({success:false,error:{code:"REPRICE_REQUIRED",message:"Bills with offers or manual discounts must be split through the pricing service"}},409);
+  const statements:D1PreparedStatement[]=[];
+  let movedSubtotal=0,movedTax=0;
+  for(const raw of lines as Record<string,unknown>[]){
+    const item=await c.env.DB.prepare("SELECT * FROM order_items WHERE id=? AND order_id=?").bind(raw.item_id,sourceId).first<Record<string,unknown>>();
+    if(!item) return c.json({success:false,error:{code:"NOT_FOUND",message:"An item does not belong to the source bill"}},404);
+    if(["void","removed"].includes(String(item.kitchen_status))||String(item.notes||"").startsWith("Free — ")||item.comp_reason)
+      return c.json({success:false,error:{code:"ITEM_NOT_MOVABLE",message:"Voided, comped or free-offer items cannot be moved"}},409);
+    const quantity=raw.quantity===undefined?Number(item.quantity):Number(raw.quantity);
+    if(quantity<1||quantity>Number(item.quantity)) return c.json({success:false,error:{code:"INVALID_QUANTITY",message:"Move quantity exceeds the source line"}},400);
+    const fraction=quantity/Number(item.quantity), sub=money(Number(item.subtotal||0)*fraction), tax=money(Number(item.tax_amount||0)*fraction);
+    movedSubtotal+=sub;movedTax+=tax;
+    if(quantity===Number(item.quantity)){
+      statements.push(c.env.DB.prepare("UPDATE order_items SET order_id=? WHERE id=? AND order_id=?").bind(targetId,item.id,sourceId));
+    }else{
+      const newId=crypto.randomUUID();
+      statements.push(c.env.DB.prepare("UPDATE order_items SET quantity=quantity-?,subtotal=ROUND(subtotal-?,2),tax_amount=ROUND(tax_amount-?,2) WHERE id=? AND order_id=?").bind(quantity,sub,tax,item.id,sourceId));
+      statements.push(c.env.DB.prepare("INSERT INTO order_items (id,order_id,product_id,variant_id,kot_id,name,variant_name,quantity,unit_price,tax_rate,tax_amount,tax_components,hsn_sac,subtotal,notes,kitchen_status,status_at,created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)")
+        .bind(newId,targetId,item.product_id,item.variant_id,item.kot_id,item.name,item.variant_name,quantity,item.unit_price,item.tax_rate,tax,item.tax_components,item.hsn_sac,sub,item.notes,item.kitchen_status,item.status_at,item.created_at));
+    }
+  }
+  const results=await c.env.DB.batch(statements);
+  if(results.some(x=>!x.success)) return c.json({success:false,error:{code:"DATABASE_ERROR",message:"Could not move bill items"}},503);
+  const sourceTotals=await c.env.DB.prepare("SELECT COALESCE(SUM(subtotal),0) subtotal,COALESCE(SUM(tax_amount),0) tax FROM order_items WHERE order_id=? AND COALESCE(kitchen_status,'') NOT IN ('void','removed')").bind(sourceId).first<{subtotal:number;tax:number}>();
+  const targetTotals=await c.env.DB.prepare("SELECT COALESCE(SUM(subtotal),0) subtotal,COALESCE(SUM(tax_amount),0) tax FROM order_items WHERE order_id=? AND COALESCE(kitchen_status,'') NOT IN ('void','removed')").bind(targetId).first<{subtotal:number;tax:number}>();
+  const srcSub=Number(sourceTotals?.subtotal||0),srcTax=Number(sourceTotals?.tax||0),tgtSub=Number(targetTotals?.subtotal||0),tgtTax=Number(targetTotals?.tax||0);
+  const updates=await c.env.DB.batch([
+    c.env.DB.prepare("UPDATE orders SET subtotal=?,tax_amount=?,total_amount=MAX(0,?-?+?),updated_at=CURRENT_TIMESTAMP WHERE id=? AND tenant_id=?").bind(srcSub,srcTax,srcSub,Number(source.discount_amount||0),srcTax,sourceId,tenantId),
+    c.env.DB.prepare("UPDATE orders SET subtotal=?,tax_amount=?,total_amount=MAX(0,?-?+?),updated_at=CURRENT_TIMESTAMP WHERE id=? AND tenant_id=?").bind(tgtSub,tgtTax,tgtSub,Number(target.discount_amount||0),tgtTax,targetId,tenantId)
+  ]);
+  if(updates.some(x=>!x.success)) return c.json({success:false,error:{code:"DATABASE_ERROR",message:"Items moved but bill totals could not be recalculated"}},503);
+  const remaining=await c.env.DB.prepare("SELECT COUNT(*) count FROM order_items WHERE order_id=? AND COALESCE(kitchen_status,'') NOT IN ('void','removed') AND NOT (unit_price=0 AND COALESCE(notes,'') LIKE 'Free — %')").bind(sourceId).first<{count:number}>();
+  if(Number(remaining?.count||0)===0){
+    await c.env.DB.prepare("UPDATE orders SET status='merged',cancel_reason=?,subtotal=0,tax_amount=0,total_amount=0,updated_at=CURRENT_TIMESTAMP WHERE id=? AND tenant_id=?")
+      .bind("All items moved to bill "+String(target.bill_label||target.code||targetId),sourceId,tenantId).run();
+    if(source.table_id) await c.env.DB.prepare("UPDATE tables SET status='free',current_order_id=NULL,updated_at=CURRENT_TIMESTAMP WHERE id=? AND tenant_id=? AND NOT EXISTS(SELECT 1 FROM orders WHERE tenant_id=? AND table_id=? AND id<>? AND status IN ('pending','open','preparing','ready'))")
+      .bind(source.table_id,tenantId,tenantId,source.table_id,sourceId).run();
+  }
+  await c.env.DB.prepare("INSERT INTO audit_logs (id,tenant_id,actor_staff_id,action,entity_type,entity_id,summary,created_at) VALUES (?,?,?,'order.split','order',?,?,CURRENT_TIMESTAMP)")
+    .bind(crypto.randomUUID(),tenantId,c.get("businessPrincipal").staffId,sourceId,"Moved "+lines.length+" item line(s) to bill "+String(target.bill_label||target.code||targetId)).run();
+  const [freshSource,freshTarget]=await Promise.all([
+    c.env.DB.prepare("SELECT * FROM orders WHERE id=? AND tenant_id=?").bind(sourceId,tenantId).first(),
+    c.env.DB.prepare("SELECT * FROM orders WHERE id=? AND tenant_id=?").bind(targetId,tenantId).first()
+  ]);
+  return c.json({success:true,source:freshSource,target:freshTarget,moved_lines:lines.length,moved_subtotal:movedSubtotal,moved_tax:movedTax});
+});
+
 export default orders;
