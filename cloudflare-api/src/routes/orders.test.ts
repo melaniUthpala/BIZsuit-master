@@ -82,3 +82,22 @@ describe("order cancellation route", () => {
     expect(response.status).toBe(404);
   });
 });
+
+describe("online order rejection route", () => {
+  it("validates order IDs and rejection reason before order reads", async () => {
+    const {app,env,calls} = makeApp();
+    const response = await app.request("/api/v1/orders/not-uuid/reject", {
+      method:"POST", headers:await headers(), body:JSON.stringify({reason:"out of stock"}),
+    }, env);
+    expect(response.status).toBe(400);
+    expect(calls.some(call => call.sql.includes("SELECT id,location_id,table_id,status,stock_deducted"))).toBe(false);
+  });
+
+  it("requires online-order acceptance permission", async () => {
+    const {app,env} = makeApp("waiter");
+    const response = await app.request(`/api/v1/orders/${ORDER_ID}/reject`, {
+      method:"POST", headers:await headers("waiter"), body:JSON.stringify({reason:"out of stock"}),
+    }, env);
+    expect(response.status).toBe(403);
+  });
+});
