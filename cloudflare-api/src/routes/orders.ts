@@ -655,6 +655,46 @@ orders.post("/orders/:id/accept", requireBusinessPermission("orders.accept_onlin
   return c.json({success:true,order_id:id,status:"open",kot_id:kotId});
 });
 
+orders.post("/orders/:id/reject", requireBusinessPermission("orders.accept_online"), async (c) => {
+  const tenantId=c.get("businessPrincipal").tenantId;
+  const id=c.req.param("id");
+  const body=await c.req.json<unknown>().catch(()=>null);
+  if(!UUID_RE.test(id)||!body||typeof body!=="object"||Array.isArray(body))
+    return c.json({success:false,error:{code:"VALIDATION_ERROR",message:"Invalid order id or rejection payload"}},400);
+  const reason=(body as Record<string,unknown>).reason;
+  if(typeof reason!=="string"||!reason.trim()||reason.length>200)
+    return c.json({success:false,error:{code:"VALIDATION_ERROR",message:"A rejection reason of at most 200 characters is required"}},400);
+  const order=await c.env.DB.prepare("SELECT id,location_id,table_id,status,stock_deducted,customer_id,loyalty_points_redeemed,loyalty_points_earned,total_amount FROM orders WHERE id=? AND tenant_id=? LIMIT 1")
+    .bind(id,tenantId).first<{id:string;location_id:string;table_id:string|null;status:string;stock_deducted:number;customer_id:string|null;loyalty_points_redeemed:number;loyalty_points_earned:number;total_amount:number}>();
+  if(!order) return c.json({success:false,error:{code:"NOT_FOUND",message:"Order not found"}},404);
+  if(order.status!=="placed") return c.json({success:false,error:{code:"ORDER_NOT_PENDING",message:"Only new online orders can be rejected"}},409);
+  const redemption=await c.env.DB.prepare("SELECT offer_id FROM offer_redemptions WHERE order_id=? AND tenant_id=?").bind(id,tenantId).first<{offer_id:string}>();
+  const statements:D1PreparedStatement[]=[
+    c.env.DB.prepare("UPDATE orders SET status='cancelled',cancel_reason=?,stock_deducted=0,updated_at=CURRENT_TIMESTAMP WHERE id=? AND tenant_id=? AND status='placed'")
+      .bind("Rejected: "+reason.trim(),id,tenantId),
+    c.env.DB.prepare("UPDATE tables SET status='free',current_order_id=NULL,updated_at=CURRENT_TIMESTAMP WHERE id=? AND tenant_id=? AND current_order_id=?")
+      .bind(order.table_id,tenantId,id),
+    c.env.DB.prepare("UPDATE kots SET status='cancelled',updated_at=CURRENT_TIMESTAMP WHERE order_id=? AND tenant_id=? AND status!='served'")
+      .bind(id,tenantId),
+  ];
+  if(order.stock_deducted){
+    statements.push(c.env.DB.prepare(`INSERT INTO inventory_logs (id,tenant_id,product_id,location_id,quantity_change,reason,note,order_id,created_at)
+      SELECT lower(hex(randomblob(16))),?,oi.product_id,?,SUM(oi.quantity),'return','Rejected online order',?,CURRENT_TIMESTAMP
+      FROM order_items oi INNER JOIN products p ON p.id=oi.product_id AND p.tenant_id=?
+      WHERE oi.order_id=? AND p.track_stock=1 AND COALESCE(oi.kitchen_status,'') NOT IN ('void','removed')
+      GROUP BY oi.product_id`).bind(tenantId,order.location_id,id,tenantId,id));
+  }
+  if(redemption){
+    statements.push(c.env.DB.prepare("UPDATE offers SET uses_count=MAX(0,uses_count-1),updated_at=CURRENT_TIMESTAMP WHERE id=? AND tenant_id=?").bind(redemption.offer_id,tenantId));
+    statements.push(c.env.DB.prepare("DELETE FROM offer_redemptions WHERE order_id=? AND tenant_id=?").bind(id,tenantId));
+  }
+  const results=await c.env.DB.batch(statements);
+  if(results.some(result=>!result.success)) return c.json({success:false,error:{code:"DATABASE_ERROR",message:"Could not reject online order"}},503);
+  await c.env.DB.prepare("INSERT INTO audit_logs (id,tenant_id,actor_staff_id,action,entity_type,entity_id,summary,created_at) VALUES (?,?,?,'order.reject_online','order',?,?,CURRENT_TIMESTAMP)")
+    .bind(crypto.randomUUID(),tenantId,c.get("businessPrincipal").staffId,id,"Rejected online order: "+reason.trim()).run();
+  return c.json({success:true,order_id:id,status:"cancelled",cancel_reason:"Rejected: "+reason.trim()});
+});
+
 orders.post("/orders/:id/payment-claim/reject", requireBusinessPermission("orders.pay"), async (c) => {
   const tenantId=c.get("businessPrincipal").tenantId;
   const id=c.req.param("id");
