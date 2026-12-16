@@ -456,4 +456,128 @@ catalog.delete("/catalog/products/:id", requireBusinessPermission("menu.manage")
   return c.json({ success: true, message: "Product deleted successfully" });
 });
 
-export default catalog;
+
+catalog.get("/catalog/products/:id/history", requireBusinessPermission("menu.manage"), async (c) => {
+  const tenantId = c.get("businessPrincipal").tenantId;
+  const id = c.req.param("id");
+  if (!UUID_RE.test(id)) return c.json({ success: false, error: { code: "VALIDATION_ERROR", message: "Invalid product id" } }, 400);
+  const product = await c.env.DB.prepare("SELECT id FROM products WHERE id = ? AND tenant_id = ? LIMIT 1").bind(id, tenantId).first();
+  if (!product) return c.json({ success: false, error: { code: "NOT_FOUND", message: "Product not found" } }, 404);
+  const rows = await c.env.DB.prepare("SELECT version, change, changed_by_name, changed_by_staff_id, created_at, snapshot FROM product_versions WHERE product_id = ? AND tenant_id = ? ORDER BY version DESC LIMIT 200")
+    .bind(id, tenantId).all<{version:number;change:string;changed_by_name:string|null;changed_by_staff_id:string|null;created_at:string;snapshot:string}>();
+  if (!rows.success) return c.json({ success: false, error: { code: "DATABASE_ERROR", message: "Could not load product history" } }, 503);
+  return c.json(rows.results.map((row) => ({
+    version: row.version, change: row.change, changed_by: row.changed_by_name,
+    changed_by_staff_id: row.changed_by_staff_id, created_at: row.created_at,
+    snapshot: typeof row.snapshot === "string" ? JSON.parse(row.snapshot) : row.snapshot,
+  })));
+});
+
+catalog.post("/catalog/products/:id/history/:version/restore", requireBusinessPermission("menu.manage"), async (c) => {
+  const tenantId = c.get("businessPrincipal").tenantId;
+  const id = c.req.param("id");
+  const version = Number(c.req.param("version"));
+  if (!UUID_RE.test(id) || !Number.isSafeInteger(version) || version < 1) {
+    return c.json({ success: false, error: { code: "VALIDATION_ERROR", message: "Invalid product id or version" } }, 400);
+  }
+  const current = await c.env.DB.prepare("SELECT id, barcode FROM products WHERE id = ? AND tenant_id = ? LIMIT 1")
+    .bind(id, tenantId).first<{id:string;barcode:string|null}>();
+  if (!current) return c.json({ success: false, error: { code: "NOT_FOUND", message: "Product not found" } }, 404);
+  const old = await c.env.DB.prepare("SELECT snapshot FROM product_versions WHERE product_id = ? AND tenant_id = ? AND version = ? LIMIT 1")
+    .bind(id, tenantId, version).first<{snapshot:string|Record<string,unknown>}>();
+  if (!old) return c.json({ success: false, error: { code: "NOT_FOUND", message: "Version not found" } }, 404);
+  const snap = typeof old.snapshot === "string" ? JSON.parse(old.snapshot) as Record<string,unknown> : old.snapshot;
+  if (!isRecord(snap)) return c.json({ success: false, error: { code: "VALIDATION_ERROR", message: "Stored product version is invalid" } }, 409);
+  const nextBarcode = typeof snap.barcode === "string" ? snap.barcode : null;
+  if (nextBarcode && nextBarcode !== current.barcode) {
+    const duplicate = await c.env.DB.prepare("SELECT id FROM products WHERE tenant_id = ? AND barcode = ? AND is_active = 1 AND id != ? LIMIT 1")
+      .bind(tenantId, nextBarcode, id).first();
+    if (duplicate) return c.json({ success: false, error: { code: "BARCODE_CONFLICT", message: "Another active product already uses this barcode" } }, 409);
+  }
+  const fields = ["name","description","base_price","cost_price","tax_rate","tax_class_id","category_id","brand_id","barcode","sku","unit","is_veg","is_active","print_to_kitchen","track_stock","low_stock_threshold","sort_order","channel_prices"];
+  const columns:string[]=[]; const values:unknown[]=[];
+  for (const field of fields) if (field in snap) {
+    columns.push(field + " = ?");
+    const value=snap[field];
+    values.push(field==="channel_prices" && value !== null ? JSON.stringify(value) :
+      ["is_veg","is_active","print_to_kitchen","track_stock"].includes(field) && value !== null ? (value ? 1 : 0) : value);
+  }
+  if (!columns.length) return c.json({ success: false, error: { code: "VALIDATION_ERROR", message: "Version contains no restorable fields" } }, 409);
+  columns.push("updated_at = CURRENT_TIMESTAMP");
+  const statements = [c.env.DB.prepare(`UPDATE products SET ${columns.join(", ")} WHERE id = ? AND tenant_id = ?`).bind(...values,id,tenantId)];
+  if (Array.isArray(snap.variants)) {
+    statements.push(c.env.DB.prepare("UPDATE product_variants SET is_active = 0 WHERE product_id = ?").bind(id));
+    const base = Number(snap.base_price ?? 0);
+    for (let i=0;i<snap.variants.length;i++) {
+      const v=snap.variants[i];
+      if (!Array.isArray(v) || typeof v[0] !== "string" || !Number.isFinite(Number(v[1]))) continue;
+      statements.push(c.env.DB.prepare("INSERT INTO product_variants (id,product_id,variant_name,price_modifier,sort_order,is_active) VALUES (?,?,?,?,?,1)")
+        .bind(crypto.randomUUID(),id,v[0],Number(v[1])-base,i));
+    }
+  }
+  const results=await c.env.DB.batch(statements);
+  if(results.some(r=>!r.success)) return c.json({ success: false, error: { code: "DATABASE_ERROR", message: "Could not restore product version" } },503);
+  try { await appendProductVersion(c,tenantId,id,`Restored version ${version}`); }
+  catch { return c.json({ success: false, error: { code: "DATABASE_ERROR", message: "Product restored but history could not be recorded" } },503); }
+  return c.json(await productSnapshot(c,tenantId,id));
+});
+
+catalog.post("/catalog/bulk-import", requireBusinessPermission("menu.manage"), async (c) => {
+  const tenantId=c.get("businessPrincipal").tenantId;
+  const body=await c.req.json<unknown>().catch(()=>null);
+  if(!isRecord(body) || !Array.isArray(body.items) || body.items.length<1 || body.items.length>500 ||
+    (body.print_to_kitchen!==undefined && typeof body.print_to_kitchen!=="boolean") ||
+    (body.skip_duplicates!==undefined && typeof body.skip_duplicates!=="boolean")) {
+    return c.json({success:false,error:{code:"VALIDATION_ERROR",message:"Invalid bulk import request"}},400);
+  }
+  for(const item of body.items) {
+    if(!isRecord(item) || !validText(item.name,120,true) || !validNumber(item.price,0,1_000_000) ||
+      (item.category!==undefined && item.category!==null && !validText(item.category,60)) ||
+      (item.tax_rate!==undefined && item.tax_rate!==null && !validNumber(item.tax_rate,0,40)) ||
+      (item.is_veg!==undefined && item.is_veg!==null && typeof item.is_veg!=="boolean") ||
+      (item.variants!==undefined && (!Array.isArray(item.variants) || item.variants.length>20 ||
+        item.variants.some(v=>!isRecord(v)||!validText(v.name,80,true)||!validNumber(v.price,0,1_000_000))))) {
+      return c.json({success:false,error:{code:"VALIDATION_ERROR",message:"One or more imported products are invalid"}},400);
+    }
+  }
+  const cats=await c.env.DB.prepare("SELECT id,name,is_active FROM product_categories WHERE tenant_id = ?").bind(tenantId).all<{id:string;name:string;is_active:number}>();
+  const prods=await c.env.DB.prepare("SELECT name FROM products WHERE tenant_id = ? AND is_active = 1").bind(tenantId).all<{name:string}>();
+  if(!cats.success || !prods.success) return c.json({success:false,error:{code:"DATABASE_ERROR",message:"Could not inspect existing catalog"}},503);
+  const categories=new Map(cats.results.map(x=>[x.name.trim().toLowerCase(),x]));
+  const names=new Set(prods.results.map(x=>x.name.trim().toLowerCase()));
+  const statements:D1PreparedStatement[]=[]; const imported:Array<{id:string;name:string;categoryId:string|null;base:number;variants:Array<{name:string;price:number}>;item:Record<string,unknown>}>=[]; const skipped:string[]=[];
+  for(const raw of body.items) {
+    const item=raw as Record<string,unknown>; const name=String(item.name).trim(); const key=name.toLowerCase();
+    if(body.skip_duplicates!==false && names.has(key)){skipped.push(name);continue;}
+    let categoryId:string|null=null;
+    if(typeof item.category==="string" && item.category.trim()){
+      const categoryName=item.category.trim(); const categoryKey=categoryName.toLowerCase(); let category=categories.get(categoryKey);
+      if(!category){
+        category={id:crypto.randomUUID(),name:categoryName,is_active:1}; categories.set(categoryKey,category);
+        statements.push(c.env.DB.prepare("INSERT INTO product_categories (id,tenant_id,name,sort_order,is_active) VALUES (?,?,?,?,1)")
+          .bind(category.id,tenantId,categoryName,categories.size-1));
+      } else if(category.is_active!==1) {
+        statements.push(c.env.DB.prepare("UPDATE product_categories SET is_active=1,updated_at=CURRENT_TIMESTAMP WHERE id=? AND tenant_id=?").bind(category.id,tenantId));
+      }
+      categoryId=category.id;
+    }
+    const variants=Array.isArray(item.variants)?item.variants as Array<Record<string,unknown>>:[];
+    const base=variants.length?Math.min(...variants.map(v=>Number(v.price))):Number(item.price);
+    const id=crypto.randomUUID();
+    statements.push(c.env.DB.prepare("INSERT INTO products (id,tenant_id,name,base_price,tax_rate,category_id,is_veg,print_to_kitchen,sort_order) VALUES (?,?,?,?,?,?,?,?,?)")
+      .bind(id,tenantId,name,base,item.tax_rate??null,categoryId,item.is_veg==null?null:asFlag(item.is_veg),body.print_to_kitchen===false?0:1,imported.length));
+    variants.forEach((v,i)=>statements.push(c.env.DB.prepare("INSERT INTO product_variants (id,product_id,variant_name,price_modifier,sort_order,is_active) VALUES (?,?,?,?,?,1)")
+      .bind(crypto.randomUUID(),id,String(v.name).trim(),Number(v.price)-base,i)));
+    imported.push({id,name,categoryId,base,variants:variants.map(v=>({name:String(v.name),price:Number(v.price)})),item});
+    names.add(key);
+  }
+  if(statements.length){
+    const results=await c.env.DB.batch(statements);
+    if(results.some(r=>!r.success)) return c.json({success:false,error:{code:"DATABASE_ERROR",message:"Bulk import failed"}},503);
+    try { for(const p of imported) await appendProductVersion(c,tenantId,p.id,"Created (menu import)"); }
+    catch { return c.json({success:false,error:{code:"DATABASE_ERROR",message:"Products imported but history could not be recorded"}},503); }
+  }
+  return c.json({created:imported.length,skipped});
+});
+
+\nexport default catalog;
