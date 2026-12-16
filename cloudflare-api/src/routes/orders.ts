@@ -1,4 +1,4 @@
-import { Hono } from "hono";
+import { Hono, type Context } from "hono";
 import { requireBusinessAuth, requireBusinessPermission, type BusinessAuthEnv } from "../lib/business-auth";
 
 const orders = new Hono<BusinessAuthEnv>();
@@ -401,7 +401,7 @@ orders.post("/orders/:id/items/status", requireBusinessPermission("kitchen.updat
 });
 
 
-async function applyOrderItemAction(c: any, mode: "void" | "comp") {
+async function applyOrderItemAction(c: Context<BusinessAuthEnv>, mode: "void" | "comp") {
   const tenantId=c.get("businessPrincipal").tenantId, orderId=c.req.param("id");
   const body=await c.req.json<unknown>().catch(()=>null);
   if(!UUID_RE.test(orderId)||!body||typeof body!=="object"||Array.isArray(body)) return c.json({success:false,error:{code:"VALIDATION_ERROR",message:"Invalid order item action"}},400);
@@ -439,6 +439,13 @@ async function applyOrderItemAction(c: any, mode: "void" | "comp") {
       return c.json({success:false,error:{code:"ITEM_CLOSED",message:"This item is already cancelled or comped"}},409);
     if((line.notes||"").startsWith("Free — ")) return c.json({success:false,error:{code:"FREE_OFFER_ITEM",message:"Free offer items must be changed through the offer"}},409);
     if(mode==="void"&&line.kot_id&&!String(reason||"").trim()) return c.json({success:false,error:{code:"REASON_REQUIRED",message:"A reason is required for items already sent to the kitchen"}},400);
+    if(mode==="void"&&line.kot_id&&c.get("businessPrincipal").role!=="owner") {
+      const role=c.get("businessPrincipal").role;
+      const row=await c.env.DB.prepare("SELECT permissions FROM roles WHERE tenant_id=? AND key=? LIMIT 1").bind(tenantId,role).first<{permissions:string}>();
+      let perms:unknown=[];
+      try { perms=row?JSON.parse(row.permissions):[]; } catch { return c.json({success:false,error:{code:"AUTH_UNAVAILABLE",message:"Permission data is invalid"}},503); }
+      if(!Array.isArray(perms)||!perms.includes("orders.void_item")) return c.json({success:false,error:{code:"FORBIDDEN",message:"Manager permission is required to cancel kitchen items"}},403);
+    }
     const partial=qty<line.quantity, now=new Date().toISOString(), newId=crypto.randomUUID();
     const sub=Number(line.subtotal||0), tax=Number(line.tax_amount||0);
     if(partial){
