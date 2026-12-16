@@ -264,7 +264,7 @@ orders.put("/orders/:id/customer", requireBusinessPermission("orders.create"), a
   if(["completed","cancelled","merged"].includes(order.status))
     return c.json({success:false,error:{code:"ORDER_CLOSED",message:"This order is already closed"}},409);
   if(customerId){
-    const customer=await c.env.DB.prepare("SELECT id,name,phone FROM customers WHERE id=? AND tenant_id=? AND is_active=1")
+    const customer=await c.env.DB.prepare("SELECT id,name,phone FROM customers WHERE id=? AND tenant_id=?")
       .bind(customerId,tenantId).first<{id:string;name:string;phone:string|null}>();
     if(!customer) return c.json({success:false,error:{code:"CUSTOMER_NOT_FOUND",message:"Customer not found"}},404);
     await c.env.DB.prepare("UPDATE orders SET customer_id=?,customer_name=?,customer_phone=?,updated_at=CURRENT_TIMESTAMP WHERE id=? AND tenant_id=?")
