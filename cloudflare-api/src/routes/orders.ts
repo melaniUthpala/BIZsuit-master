@@ -305,4 +305,52 @@ orders.put("/orders/:id/details", requireBusinessPermission("orders.create"), as
   return c.json({success:true,order:await c.env.DB.prepare("SELECT id,bill_label,guests,status FROM orders WHERE id=? AND tenant_id=?").bind(id,tenantId).first()});
 });
 
+orders.post("/orders/:id/transfer", requireBusinessPermission("tables.transfer"), async (c) => {
+  const tenantId=c.get("businessPrincipal").tenantId, id=c.req.param("id");
+  const body=await c.req.json<unknown>().catch(()=>null);
+  const tableId=body&&typeof body==="object"&&!Array.isArray(body)?(body as Record<string,unknown>).table_id:null;
+  if(!UUID_RE.test(id)||typeof tableId!=="string"||!UUID_RE.test(tableId)) return c.json({success:false,error:{code:"VALIDATION_ERROR",message:"A valid target table_id is required"}},400);
+  const order=await c.env.DB.prepare("SELECT id,table_id,status FROM orders WHERE id=? AND tenant_id=?").bind(id,tenantId).first<{id:string;table_id:string|null;status:string}>();
+  if(!order) return c.json({success:false,error:{code:"NOT_FOUND",message:"Order not found"}},404);
+  if(!["pending","open","preparing","ready"].includes(order.status)) return c.json({success:false,error:{code:"ORDER_CLOSED",message:"Only running orders can move tables"}},409);
+  if(order.table_id===tableId) return c.json({success:true,order_id:id,table_id:tableId,unchanged:true});
+  const table=await c.env.DB.prepare("SELECT id,table_number,assigned_staff_id FROM tables WHERE id=? AND tenant_id=? AND is_active=1").bind(tableId,tenantId).first<{id:string;table_number:string;assigned_staff_id:string|null}>();
+  if(!table) return c.json({success:false,error:{code:"NOT_FOUND",message:"Target table not found"}},404);
+  const others=await c.env.DB.prepare("SELECT id FROM orders WHERE tenant_id=? AND table_id=? AND id<>? AND status IN ('pending','open','preparing','ready') ORDER BY created_at,id").bind(tenantId,tableId,id).all<{id:string}>();
+  if(!others.success) return c.json({success:false,error:{code:"DATABASE_ERROR",message:"Could not check target table"}},503);
+  const label=others.results.length?"Bill "+(others.results.length+1):null;
+  const statements:D1PreparedStatement[]=[
+    c.env.DB.prepare("UPDATE orders SET table_id=?,type='DINE_IN',bill_label=CASE WHEN bill_label IS NULL OR bill_label='' THEN ? ELSE bill_label END,waiter_id=COALESCE(waiter_id,?),updated_at=CURRENT_TIMESTAMP WHERE id=? AND tenant_id=?").bind(tableId,label,table.assigned_staff_id,id,tenantId),
+    c.env.DB.prepare("UPDATE tables SET status='occupied',current_order_id=CASE WHEN ?=0 THEN ? ELSE current_order_id END,updated_at=CURRENT_TIMESTAMP WHERE id=? AND tenant_id=?").bind(others.results.length,id,tableId,tenantId),
+  ];
+  if(order.table_id) statements.push(c.env.DB.prepare("UPDATE tables SET status=CASE WHEN EXISTS(SELECT 1 FROM orders o WHERE o.tenant_id=? AND o.table_id=? AND o.id<>? AND o.status IN ('pending','open','preparing','ready')) THEN 'occupied' ELSE 'free' END,current_order_id=(SELECT o.id FROM orders o WHERE o.tenant_id=? AND o.table_id=? AND o.id<>? AND o.status IN ('pending','open','preparing','ready') ORDER BY o.created_at,o.id LIMIT 1),updated_at=CURRENT_TIMESTAMP WHERE id=? AND tenant_id=?").bind(tenantId,order.table_id,id,tenantId,order.table_id,id,order.table_id,tenantId));
+  const results=await c.env.DB.batch(statements);
+  if(results.some(result=>!result.success)) return c.json({success:false,error:{code:"DATABASE_ERROR",message:"Could not transfer order"}},503);
+  await c.env.DB.prepare("INSERT INTO audit_logs (id,tenant_id,actor_staff_id,action,entity_type,entity_id,summary,created_at) VALUES (?,?,?,'order.transfer','order',?,?,CURRENT_TIMESTAMP)").bind(crypto.randomUUID(),tenantId,c.get("businessPrincipal").staffId,id,"Order moved to table "+table.table_number).run();
+  return c.json({success:true,order_id:id,table_id:tableId,table_number:table.table_number});
+});
+
+orders.post("/orders/:id/merge", requireBusinessPermission("orders.create"), async (c) => {
+  const tenantId=c.get("businessPrincipal").tenantId, id=c.req.param("id");
+  const body=await c.req.json<unknown>().catch(()=>null);
+  const sourceId=body&&typeof body==="object"&&!Array.isArray(body)?(body as Record<string,unknown>).source_order_id:null;
+  if(!UUID_RE.test(id)||typeof sourceId!=="string"||!UUID_RE.test(sourceId)||sourceId===id) return c.json({success:false,error:{code:"VALIDATION_ERROR",message:"Choose a different valid source_order_id"}},400);
+  const target=await c.env.DB.prepare("SELECT * FROM orders WHERE id=? AND tenant_id=?").bind(id,tenantId).first<Record<string,unknown>>();
+  const source=await c.env.DB.prepare("SELECT * FROM orders WHERE id=? AND tenant_id=?").bind(sourceId,tenantId).first<Record<string,unknown>>();
+  if(!target||!source) return c.json({success:false,error:{code:"NOT_FOUND",message:"One or both bills were not found"}},404);
+  const open=["pending","open","preparing","ready"];
+  if(!open.includes(String(target.status))||!open.includes(String(source.status))) return c.json({success:false,error:{code:"ORDER_CLOSED",message:"Both bills must be open"}},409);
+  const [tp,sp]=await Promise.all([c.env.DB.prepare("SELECT COUNT(*) AS count FROM payments WHERE order_id=?").bind(id).first<{count:number}>(),c.env.DB.prepare("SELECT COUNT(*) AS count FROM payments WHERE order_id=?").bind(sourceId).first<{count:number}>()]);
+  if(Number(tp?.count||0)>0||Number(sp?.count||0)>0) return c.json({success:false,error:{code:"PAYMENT_EXISTS",message:"Bills with payments cannot be merged"}},409);
+  if(target.offer_id||source.offer_id) return c.json({success:false,error:{code:"OFFER_REPRICE_REQUIRED",message:"Bills with applied offers must be merged in the pricing service"}},409);
+  const move=await c.env.DB.prepare("UPDATE order_items SET order_id=? WHERE order_id=? AND NOT (unit_price=0 AND COALESCE(notes,'') LIKE 'Free — %')").bind(id,sourceId).run();
+  if(!move.success) return c.json({success:false,error:{code:"DATABASE_ERROR",message:"Could not move source bill items"}},503);
+  const update=await c.env.DB.prepare("UPDATE orders SET subtotal=subtotal+?,discount_amount=discount_amount+?,tax_amount=tax_amount+?,round_off=round_off+?,total_amount=total_amount+?,commission_amount=commission_amount+?,customer_id=COALESCE(customer_id,?),customer_name=COALESCE(customer_name,?),customer_phone=COALESCE(customer_phone,?),guests=COALESCE(guests,0)+COALESCE(?,0),updated_at=CURRENT_TIMESTAMP WHERE id=? AND tenant_id=?").bind(Number(source.subtotal||0),Number(source.discount_amount||0),Number(source.tax_amount||0),Number(source.round_off||0),Number(source.total_amount||0),Number(source.commission_amount||0),source.customer_id,source.customer_name,source.customer_phone,source.guests,id,tenantId).run();
+  if(!update.success) return c.json({success:false,error:{code:"DATABASE_ERROR",message:"Could not update target bill totals"}},503);
+  const close=await c.env.DB.prepare("UPDATE orders SET status='merged',cancel_reason=?,subtotal=0,discount_amount=0,tax_amount=0,round_off=0,total_amount=0,commission_amount=0,offer_id=NULL,offer_name=NULL,offer_discount=0,updated_at=CURRENT_TIMESTAMP WHERE id=? AND tenant_id=?").bind("Merged into bill "+String(target.bill_label||target.code||id),sourceId,tenantId).run();
+  if(!close.success) return c.json({success:false,error:{code:"DATABASE_ERROR",message:"Could not close source bill"}},503);
+  if(source.table_id) await c.env.DB.prepare("UPDATE tables SET status=CASE WHEN EXISTS(SELECT 1 FROM orders o WHERE o.tenant_id=? AND o.table_id=? AND o.id<>? AND o.status IN ('pending','open','preparing','ready')) THEN 'occupied' ELSE 'free' END,current_order_id=(SELECT o.id FROM orders o WHERE o.tenant_id=? AND o.table_id=? AND o.id<>? AND o.status IN ('pending','open','preparing','ready') ORDER BY o.created_at,o.id LIMIT 1),updated_at=CURRENT_TIMESTAMP WHERE id=? AND tenant_id=?").bind(tenantId,source.table_id,sourceId,tenantId,source.table_id,sourceId,source.table_id,tenantId).run();
+  await c.env.DB.prepare("INSERT INTO audit_logs (id,tenant_id,actor_staff_id,action,entity_type,entity_id,summary,created_at) VALUES (?,?,?,'order.merge','order',?,?,CURRENT_TIMESTAMP)").bind(crypto.randomUUID(),tenantId,c.get("businessPrincipal").staffId,id,"Merged bill "+String(source.code||sourceId)).run();
+  return c.json({success:true,target_order_id:id,source_order_id:sourceId,status:"merged"});
+});
 export default orders;
