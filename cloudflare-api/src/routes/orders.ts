@@ -633,8 +633,9 @@ orders.post("/orders/:id/accept", requireBusinessPermission("orders.accept_onlin
   const now=new Date().toISOString();
   let kotId:string|null=null;
   if(kitchen.length){
-    const counter=await c.env.DB.prepare("INSERT INTO tenant_counters (tenant_id,name,value) VALUES (?,'kot_no',1) ON CONFLICT(tenant_id,name) DO UPDATE SET value=value+1 RETURNING value")
-      .bind(tenantId).first<{value:number}>();
+    const kotDate=new Intl.DateTimeFormat("en-CA", {timeZone:c.env.TIMEZONE || "Asia/Colombo"}).format(new Date());
+    const counter=await c.env.DB.prepare("INSERT INTO tenant_counters (tenant_id,name,value) VALUES (?,?,1) ON CONFLICT(tenant_id,name) DO UPDATE SET value=value+1 RETURNING value")
+      .bind(tenantId,`kot:${kotDate}`).first<{value:number}>();
     if(!counter) return c.json({success:false,error:{code:"DATABASE_ERROR",message:"Could not allocate kitchen ticket number"}},503);
     kotId=crypto.randomUUID();
     const created=await c.env.DB.prepare("INSERT INTO kots (id,tenant_id,order_id,kot_no,status,created_at,updated_at) VALUES (?,?,?,?,'pending',?,?)")
