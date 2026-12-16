@@ -614,7 +614,7 @@ orders.post("/orders/:id/items/move", requireBusinessPermission("orders.create")
 
 // Review incoming online orders and customer payment claims. These routes intentionally
 // keep all reads/writes tenant-scoped and fail closed when a bill is not in the expected state.
-orders.post("/orders/:id/accept", requireBusinessPermission("orders.manage"), async (c) => {
+orders.post("/orders/:id/accept", requireBusinessPermission("orders.accept_online"), async (c) => {
   const tenantId=c.get("businessPrincipal").tenantId;
   const id=c.req.param("id");
   if(!UUID_RE.test(id)) return c.json({success:false,error:{code:"VALIDATION_ERROR",message:"Invalid order id"}},400);
@@ -654,7 +654,7 @@ orders.post("/orders/:id/accept", requireBusinessPermission("orders.manage"), as
   return c.json({success:true,order_id:id,status:"open",kot_id:kotId});
 });
 
-orders.post("/orders/:id/payment-claim/reject", requireBusinessPermission("payments.manage"), async (c) => {
+orders.post("/orders/:id/payment-claim/reject", requireBusinessPermission("orders.pay"), async (c) => {
   const tenantId=c.get("businessPrincipal").tenantId;
   const id=c.req.param("id");
   const body=await c.req.json<unknown>().catch(()=>({}));
