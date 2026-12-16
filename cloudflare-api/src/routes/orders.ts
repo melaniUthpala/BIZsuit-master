@@ -151,7 +151,8 @@ orders.post("/orders", requireBusinessPermission("orders.manage"), async (c) => 
 });
 
 orders.post("/orders/:id/payments", requireBusinessPermission("payments.manage"), async (c) => {
-  const tenantId = c.get("businessPrincipal").tenantId;
+  const principal = c.get("businessPrincipal");
+  const tenantId = principal.tenantId;
   const id = c.req.param("id");
   const body = await c.req.json<unknown>().catch(() => null);
   if (!UUID_RE.test(id) || !body || typeof body !== "object" || Array.isArray(body)) return c.json({ success: false, error: { code: "VALIDATION_ERROR", message: "Invalid order or payment body" } }, 400);
@@ -164,25 +165,113 @@ orders.post("/orders/:id/payments", requireBusinessPermission("payments.manage")
       (reference !== undefined && reference !== null && (typeof reference !== "string" || reference.length > 120))) {
     return c.json({ success: false, error: { code: "VALIDATION_ERROR", message: "Invalid payment method, amount or reference" } }, 400);
   }
-  const order = await c.env.DB.prepare("SELECT id,total_amount,status FROM orders WHERE id=? AND tenant_id=?")
-    .bind(id, tenantId).first<{id:string;total_amount:number;status:string}>();
+
+  const order = await c.env.DB.prepare(`SELECT id,total_amount,status,location_id,table_id,customer_id,offer_id,
+      stock_deducted,loyalty_points_redeemed
+    FROM orders WHERE id=? AND tenant_id=?`)
+    .bind(id, tenantId).first<{id:string;total_amount:number;status:string;location_id:string;table_id:string|null;customer_id:string|null;offer_id:string|null;stock_deducted:number;loyalty_points_redeemed:number}>();
   if (!order) return c.json({ success: false, error: { code: "NOT_FOUND", message: "Order not found" } }, 404);
-  if (order.status === "cancelled") return c.json({ success: false, error: { code: "ORDER_CANCELLED", message: "Cancelled orders cannot receive payments" } }, 409);
+  if (order.status === "cancelled" || order.status === "merged" || order.status === "completed") {
+    return c.json({ success: false, error: { code: "ORDER_CLOSED", message: "Closed orders cannot receive payments" } }, 409);
+  }
+  if (order.status === "placed") {
+    return c.json({ success: false, error: { code: "ORDER_NOT_ACCEPTED", message: "Accept the online order before recording its payment" } }, 409);
+  }
+  if (!["pending", "open", "preparing", "ready"].includes(order.status)) {
+    return c.json({ success: false, error: { code: "ORDER_STATE_INVALID", message: "This order is not payable" } }, 409);
+  }
+
   const paymentId = crypto.randomUUID();
   const result = await c.env.DB.prepare(`INSERT INTO payments (id,order_id,method,amount,reference)
     SELECT ?,o.id,?,?,? FROM orders o
-    WHERE o.id=? AND o.tenant_id=? AND
-      COALESCE((SELECT SUM(p.amount) FROM payments p WHERE p.order_id=o.id),0)+? <= o.total_amount`)
+    WHERE o.id=? AND o.tenant_id=? AND o.status IN ('pending','open','preparing','ready')
+      AND COALESCE((SELECT SUM(p.amount) FROM payments p WHERE p.order_id=o.id),0)+? <= o.total_amount`)
     .bind(paymentId, method, money(amount), reference ?? null, id, tenantId, money(amount)).run();
   if (!result.success) return c.json({ success: false, error: { code: "DATABASE_ERROR", message: "Could not record payment" } }, 503);
-  if ((result.meta?.changes ?? 0) !== 1) return c.json({ success: false, error: { code: "PAYMENT_EXCEEDS_BALANCE", message: "Payment exceeds the remaining order balance" } }, 409);
+  if ((result.meta?.changes ?? 0) !== 1) return c.json({ success: false, error: { code: "PAYMENT_EXCEEDS_BALANCE", message: "Payment exceeds the remaining order balance or the bill has closed" } }, 409);
+
   const totals = await c.env.DB.prepare("SELECT total_amount,COALESCE((SELECT SUM(amount) FROM payments WHERE order_id=?),0) AS paid FROM orders WHERE id=? AND tenant_id=?")
     .bind(id, id, tenantId).first<{total_amount:number;paid:number}>();
   if (!totals) return c.json({ success: false, error: { code: "DATABASE_ERROR", message: "Payment saved but balance could not be loaded" } }, 503);
-  const status = Number(totals.paid) >= Number(totals.total_amount) ? "paid" : "partial";
-  await c.env.DB.prepare("UPDATE orders SET payment_status=?,settled_by=?,updated_at=CURRENT_TIMESTAMP WHERE id=? AND tenant_id=?")
-    .bind(status, c.get("businessPrincipal").staffId, id, tenantId).run();
-  return c.json({ success: true, payment_id: paymentId, paid_amount: Number(totals.paid), balance: money(Number(totals.total_amount)-Number(totals.paid)), payment_status: status }, 201);
+  const paid = Number(totals.paid);
+  const total = Number(totals.total_amount);
+  const balance = money(Math.max(0, total - paid));
+  const status = paid >= total ? "paid" : "partial";
+  const now = new Date().toISOString();
+
+  if (status !== "paid") {
+    const saved = await c.env.DB.prepare("UPDATE orders SET payment_status='partial',settled_by=?,updated_at=? WHERE id=? AND tenant_id=? AND status IN ('pending','open','preparing','ready')")
+      .bind(principal.staffId, now, id, tenantId).run();
+    if (!saved.success) return c.json({ success: false, error: { code: "DATABASE_ERROR", message: "Payment saved but order balance could not be updated" } }, 503);
+    if ((saved.meta?.changes ?? 0) !== 1) return c.json({ success: false, error: { code: "ORDER_STATE_CHANGED", message: "Order changed while recording payment; reload the bill" } }, 409);
+    return c.json({ success: true, payment_id: paymentId, paid_amount: paid, balance, payment_status: status }, 201);
+  }
+
+  // Final settlement mirrors the source billing service: invoice sequence, stock movement,
+  // offer redemption, loyalty accounting, table release and an audit record.
+  const settings = await c.env.DB.prepare("SELECT invoice_prefix,loyalty_enabled,loyalty_points_per_100 FROM business_settings WHERE tenant_id=?")
+    .bind(tenantId).first<{invoice_prefix:string|null;loyalty_enabled:number;loyalty_points_per_100:number}>();
+  if (!settings) return c.json({ success: false, error: { code: "SETTINGS_NOT_FOUND", message: "Business billing settings are unavailable; payment was recorded but settlement needs review" } }, 503);
+  const timezone = c.env.TIMEZONE || "Asia/Colombo";
+  const year = new Intl.DateTimeFormat("en", {timeZone: timezone, year: "numeric"}).format(new Date());
+  const counter = await c.env.DB.prepare("INSERT INTO tenant_counters (tenant_id,name,value) VALUES (?,?,1) ON CONFLICT(tenant_id,name) DO UPDATE SET value=value+1 RETURNING value")
+    .bind(tenantId, `invoice:${year}`).first<{value:number}>();
+  if (!counter) return c.json({ success: false, error: { code: "COUNTER_ERROR", message: "Payment was recorded but an invoice number could not be allocated" } }, 503);
+  const invoiceNo = `${settings.invoice_prefix || "INV"}/${year}/${String(counter.value).padStart(5,"0")}`;
+
+  const statements: D1PreparedStatement[] = [
+    c.env.DB.prepare(`UPDATE orders SET payment_status='paid',settled_by=?,status='completed',
+      invoice_no=?,completed_at=?,stock_deducted=1,updated_at=?
+      WHERE id=? AND tenant_id=? AND status IN ('pending','open','preparing','ready')
+        AND COALESCE((SELECT SUM(amount) FROM payments WHERE order_id=?),0)>=total_amount`)
+      .bind(principal.staffId, invoiceNo, now, now, id, tenantId, id),
+  ];
+  if (!order.stock_deducted) {
+    statements.push(c.env.DB.prepare(`INSERT INTO inventory_logs (id,tenant_id,product_id,location_id,quantity_change,reason,note,order_id,created_at)
+      SELECT lower(hex(randomblob(16))),?,oi.product_id,?,-SUM(oi.quantity),'sale',?, ?,?
+      FROM order_items oi INNER JOIN products p ON p.id=oi.product_id AND p.tenant_id=? AND p.track_stock=1
+      WHERE oi.order_id=? AND COALESCE(oi.kitchen_status,'') NOT IN ('void','removed')
+        AND EXISTS(SELECT 1 FROM orders o WHERE o.id=? AND o.tenant_id=? AND o.status='completed' AND o.invoice_no=?)
+      GROUP BY oi.product_id`)
+      .bind(tenantId, order.location_id, `Bill ${invoiceNo}`, id, now, tenantId, id, id, tenantId, invoiceNo));
+  }
+  if (order.table_id) {
+    statements.push(c.env.DB.prepare(`UPDATE tables SET
+      status=CASE WHEN EXISTS(SELECT 1 FROM orders o WHERE o.tenant_id=? AND o.table_id=? AND o.id<>? AND o.status IN ('pending','open','preparing','ready')) THEN 'occupied' ELSE 'free' END,
+      current_order_id=(SELECT o.id FROM orders o WHERE o.tenant_id=? AND o.table_id=? AND o.id<>? AND o.status IN ('pending','open','preparing','ready') ORDER BY o.created_at,o.id LIMIT 1),
+      updated_at=? WHERE id=? AND tenant_id=? AND EXISTS(SELECT 1 FROM orders o WHERE o.id=? AND o.tenant_id=? AND o.status='completed' AND o.invoice_no=?)`)
+      .bind(tenantId, order.table_id, id, tenantId, order.table_id, id, now, order.table_id, tenantId, id, tenantId, invoiceNo));
+  }
+  if (order.offer_id) {
+    statements.push(c.env.DB.prepare(`INSERT OR IGNORE INTO offer_redemptions (id,tenant_id,offer_id,order_id,customer_id,discount_amount,created_at)
+      SELECT ?,?,o.offer_id,o.id,o.customer_id,o.discount_amount,? FROM orders o
+      WHERE o.id=? AND o.tenant_id=? AND o.status='completed' AND o.invoice_no=? AND o.offer_id IS NOT NULL`)
+      .bind(crypto.randomUUID(), tenantId, now, id, tenantId, invoiceNo));
+  }
+  if (order.customer_id) {
+    const earned = settings.loyalty_enabled ? Math.floor(total / 100) * Number(settings.loyalty_points_per_100 || 0) : 0;
+    statements.push(c.env.DB.prepare(`UPDATE customers SET
+      points=MAX(0,points-?+?),total_spent=total_spent+?,visits=visits+1,last_visit_at=?,updated_at=?
+      WHERE id=? AND tenant_id=? AND EXISTS(SELECT 1 FROM orders o WHERE o.id=? AND o.tenant_id=? AND o.status='completed' AND o.invoice_no=?)`)
+      .bind(Number(order.loyalty_points_redeemed || 0), earned, total, now, now, order.customer_id, tenantId, id, tenantId, invoiceNo));
+    statements.push(c.env.DB.prepare("UPDATE orders SET loyalty_points_earned=? WHERE id=? AND tenant_id=? AND invoice_no=?")
+      .bind(earned, id, tenantId, invoiceNo));
+  }
+  statements.push(c.env.DB.prepare("INSERT INTO audit_logs (id,tenant_id,actor_staff_id,action,entity_type,entity_id,summary,created_at) VALUES (?,?,?,'order.complete','order',?,?,?)")
+    .bind(crypto.randomUUID(), tenantId, principal.staffId, id, `Bill settled: ${invoiceNo}`, now));
+
+  const settled = await c.env.DB.batch(statements);
+  if (settled.some(statement => !statement.success)) {
+    return c.json({ success: false, error: { code: "SETTLEMENT_INCOMPLETE", message: "Payment was recorded but final settlement needs review" } }, 503);
+  }
+  if ((settled[0].meta?.changes ?? 0) !== 1) {
+    return c.json({ success: false, error: { code: "ORDER_STATE_CHANGED", message: "Payment was recorded but the bill changed before settlement; reload and review it" } }, 409);
+  }
+  if (order.offer_id && (settled[order.stock_deducted ? 2 : 3]?.meta?.changes ?? 0) === 1) {
+    await c.env.DB.prepare("UPDATE offers SET uses_count=uses_count+1,updated_at=? WHERE id=? AND tenant_id=?")
+      .bind(now, order.offer_id, tenantId).run();
+  }
+  return c.json({ success: true, payment_id: paymentId, paid_amount: paid, balance: 0, payment_status: "paid", order_status: "completed", invoice_no: invoiceNo }, 201);
 });
 
 orders.patch("/kots/:id/status", requireBusinessPermission("kot.manage"), async (c) => {
