@@ -1,0 +1,22 @@
+import { Hono } from "hono";
+import { describe, expect, it } from "vitest";
+import orders from "./orders";
+import { signBizSuitToken, type BizSuitTokenClaims } from "../lib/jwt";
+const SECRET="orders-route-test-secret-at-least-32-characters";
+const TENANT_ID="11111111-1111-4111-8111-111111111111";
+const claims:BizSuitTokenClaims={sub:"global-user-1",tenant_id:TENANT_ID,role:"owner",staff_id:"staff-1",sid:"session-1",sv:1,iat:Math.floor(Date.now()/1000)-5,exp:Math.floor(Date.now()/1000)+3600,type:"access",jti:"orders-test-token"};
+const session={session_id:"session-1",user_id:"global-user-1",tenant_id:TENANT_ID,staff_id:"staff-1",session_kind:"business",revoked_at:null,global_user_active:1,tenant_status:"active",session_version:1,membership_role:"owner",membership_active:1};
+function makeApp(role="owner",orderExists=true){
+ const calls:Array<{sql:string;values:unknown[]}>=[];
+ const DB={prepare(sql:string){return{bind(...values:unknown[]){calls.push({sql,values});return{
+ async first<T>(){if(sql.includes("FROM user_sessions s"))return{...session,membership_role:role} as T;if(sql.includes("SELECT id,location_id,table_id,status,stock_deducted"))return(orderExists?{id:"33333333-3333-4333-8333-333333333333",location_id:"22222222-2222-4222-8222-222222222222",table_id:null,status:"pending",stock_deducted:0,customer_id:null,loyalty_points_redeemed:0,loyalty_points_earned:0,total_amount:0,offer_id:null}:null) as T;return null;},
+ async all<T>(){return{success:true,results:[] as T[]};},async run(){return{success:true,meta:{changes:1}};}
+ };}},async batch(statements:unknown[]){return statements.map(()=>({success:true,meta:{changes:1}}));}} as unknown as D1Database;
+ const app=new Hono();app.route("/api/v1",orders);return{app,env:{DB,JWT_SECRET:SECRET} as never,calls};
+}
+async function headers(role="owner"){const token=await signBizSuitToken({...claims,role},SECRET);return{Authorization:`Bearer ${token}`,"Content-Type":"application/json"};}
+describe("order cancellation route",()=>{
+ it("validates cancellation IDs and reason before order reads",async()=>{const{app,env,calls}=makeApp();const response=await app.request("/api/v1/orders/not-uuid/cancel",{method:"POST",headers:await headers(),body:JSON.stringify({reason:"test"})},env);expect(response.status).toBe(400);expect(calls.some(x=>x.sql.includes("SELECT id,location_id,table_id,status"))).toBe(false);});
+ it("requires orders.cancel permission",async()=>{const{app,env}=makeApp("cashier");const response=await app.request("/api/v1/orders/33333333-3333-4333-8333-333333333333/cancel",{method:"POST",headers:await headers("cashier"),body:JSON.stringify({reason:"duplicate"})},env);expect(response.status).toBe(403);});
+ it("returns not found for another tenant's order",async()=>{const{app,env}=makeApp("owner",false);const response=await app.request("/api/v1/orders/33333333-3333-4333-8333-333333333333/cancel",{method:"POST",headers:await headers(),body:JSON.stringify({reason:"duplicate"})},env);expect(response.status).toBe(404);});
+});
