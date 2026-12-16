@@ -55,9 +55,9 @@ function makeApp(options: {
               }
               if (sql.includes("FROM roles WHERE")) return null;
               if (sql.includes("FROM product_categories WHERE id = ?")) return (options.categoryForDelete ?? null) as T;
-              if (sql.includes("FROM products WHERE id = ? AND tenant_id = ? LIMIT 1")) return (options.productForRead ?? null) as T;
-              if (sql.includes("FROM products WHERE id = ? AND tenant_id = ?")) return (options.productForDelete ?? null) as T;
               if (sql.includes("SELECT id FROM products WHERE id = ? AND tenant_id = ?")) return (options.productForDelete ?? null) as T;
+              if (sql.includes("FROM products WHERE id = ? AND tenant_id = ? LIMIT 1")) return (options.productForRead ?? options.productForDelete ?? null) as T;
+              if (sql.includes("FROM products WHERE id = ? AND tenant_id = ?")) return (options.productForDelete ?? null) as T;
               if (sql.includes("SELECT COALESCE(MAX(version)")) return { version: 0 } as T;
               if (sql.includes("FROM product_categories WHERE tenant_id")) return null;
               return null;
