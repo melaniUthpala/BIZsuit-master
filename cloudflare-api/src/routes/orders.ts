@@ -669,9 +669,11 @@ orders.post("/orders/:id/reject", requireBusinessPermission("orders.accept_onlin
   if(!order) return c.json({success:false,error:{code:"NOT_FOUND",message:"Order not found"}},404);
   if(order.status!=="placed") return c.json({success:false,error:{code:"ORDER_NOT_PENDING",message:"Only new online orders can be rejected"}},409);
   const redemption=await c.env.DB.prepare("SELECT offer_id FROM offer_redemptions WHERE order_id=? AND tenant_id=?").bind(id,tenantId).first<{offer_id:string}>();
+  const cancelled=await c.env.DB.prepare("UPDATE orders SET status='cancelled',cancel_reason=?,stock_deducted=0,updated_at=CURRENT_TIMESTAMP WHERE id=? AND tenant_id=? AND status='placed'")
+    .bind("Rejected: "+reason.trim(),id,tenantId).run();
+  if(!cancelled.success) return c.json({success:false,error:{code:"DATABASE_ERROR",message:"Could not reject online order"}},503);
+  if((cancelled.meta?.changes??0)!==1) return c.json({success:false,error:{code:"ORDER_STATE_CHANGED",message:"Order changed while it was being rejected"}},409);
   const statements:D1PreparedStatement[]=[
-    c.env.DB.prepare("UPDATE orders SET status='cancelled',cancel_reason=?,stock_deducted=0,updated_at=CURRENT_TIMESTAMP WHERE id=? AND tenant_id=? AND status='placed'")
-      .bind("Rejected: "+reason.trim(),id,tenantId),
     c.env.DB.prepare("UPDATE tables SET status='free',current_order_id=NULL,updated_at=CURRENT_TIMESTAMP WHERE id=? AND tenant_id=? AND current_order_id=?")
       .bind(order.table_id,tenantId,id),
     c.env.DB.prepare("UPDATE kots SET status='cancelled',updated_at=CURRENT_TIMESTAMP WHERE order_id=? AND tenant_id=? AND status!='served'")
