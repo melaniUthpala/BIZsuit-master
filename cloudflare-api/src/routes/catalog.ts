@@ -695,4 +695,5 @@ catalog.post("/catalog/products/bulk", requireBusinessPermission("menu.manage"),
   return c.json({updated,skipped,products:fresh});
 });
 
-\nexport default catalog;
+
+export default catalog;
