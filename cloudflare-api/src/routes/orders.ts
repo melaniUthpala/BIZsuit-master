@@ -611,4 +611,70 @@ orders.post("/orders/:id/items/move", requireBusinessPermission("orders.create")
   return c.json({success:true,source:freshSource,target:freshTarget,moved_lines:lines.length,moved_subtotal:movedSubtotal,moved_tax:movedTax});
 });
 
+
+// Review incoming online orders and customer payment claims. These routes intentionally
+// keep all reads/writes tenant-scoped and fail closed when a bill is not in the expected state.
+orders.post("/orders/:id/accept", requireBusinessPermission("orders.accept_online"), async (c) => {
+  const tenantId=c.get("businessPrincipal").tenantId;
+  const id=c.req.param("id");
+  if(!UUID_RE.test(id)) return c.json({success:false,error:{code:"VALIDATION_ERROR",message:"Invalid order id"}},400);
+  const order=await c.env.DB.prepare("SELECT id,status,payment_status FROM orders WHERE id=? AND tenant_id=?")
+    .bind(id,tenantId).first<{id:string;status:string;payment_status:string}>();
+  if(!order) return c.json({success:false,error:{code:"NOT_FOUND",message:"Order not found"}},404);
+  if(order.status!=="placed") return c.json({success:false,error:{code:"ORDER_NOT_PENDING",message:"Only new online orders can be accepted"}},409);
+  if(order.payment_status==="paid") return c.json({success:false,error:{code:"PAID_ORDER_REQUIRES_FINALIZATION",message:"A prepaid online order must be finalized through the billing service"}},409);
+
+  const pending=await c.env.DB.prepare(`SELECT oi.id,oi.product_id,p.print_to_kitchen
+    FROM order_items oi INNER JOIN products p ON p.id=oi.product_id AND p.tenant_id=?
+    WHERE oi.order_id=? AND oi.kot_id IS NULL AND COALESCE(oi.kitchen_status,'') NOT IN ('void','removed')`)
+    .bind(tenantId,id).all<{id:string;product_id:string;print_to_kitchen:number}>();
+  if(!pending.success) return c.json({success:false,error:{code:"DATABASE_ERROR",message:"Could not load online order items"}},503);
+  const kitchen=pending.results.filter(x=>x.print_to_kitchen===1);
+  const now=new Date().toISOString();
+  let kotId:string|null=null;
+  if(kitchen.length){
+    const counter=await c.env.DB.prepare("INSERT INTO tenant_counters (tenant_id,name,value) VALUES (?,'kot_no',1) ON CONFLICT(tenant_id,name) DO UPDATE SET value=value+1 RETURNING value")
+      .bind(tenantId).first<{value:number}>();
+    if(!counter) return c.json({success:false,error:{code:"DATABASE_ERROR",message:"Could not allocate kitchen ticket number"}},503);
+    kotId=crypto.randomUUID();
+    const created=await c.env.DB.prepare("INSERT INTO kots (id,tenant_id,order_id,kot_no,status,created_at,updated_at) VALUES (?,?,?,?,'pending',?,?)")
+      .bind(kotId,tenantId,id,counter.value,now,now).run();
+    if(!created.success) return c.json({success:false,error:{code:"DATABASE_ERROR",message:"Could not create kitchen ticket"}},503);
+    const ids=kitchen.map(x=>x.id);
+    const updated=await c.env.DB.prepare(`UPDATE order_items SET kot_id=?,kitchen_status='pending',status_at=?
+      WHERE order_id=? AND id IN (${ids.map(()=>"?").join(",")})`)
+      .bind(kotId,now,id,...ids).run();
+    if(!updated.success) return c.json({success:false,error:{code:"DATABASE_ERROR",message:"Could not send accepted items to kitchen"}},503);
+  }
+  const saved=await c.env.DB.prepare("UPDATE orders SET status='open',updated_at=? WHERE id=? AND tenant_id=? AND status='placed'")
+    .bind(now,id,tenantId).run();
+  if(!saved.success || (saved.meta?.changes??0)!==1) return c.json({success:false,error:{code:"ORDER_STATE_CHANGED",message:"Order changed while it was being accepted"}},409);
+  await c.env.DB.prepare("INSERT INTO audit_logs (id,tenant_id,actor_staff_id,action,entity_type,entity_id,summary,created_at) VALUES (?,?,?,'order.accept_online','order',?,?,?)")
+    .bind(crypto.randomUUID(),tenantId,c.get("businessPrincipal").staffId,id,"Accepted online order",now).run();
+  return c.json({success:true,order_id:id,status:"open",kot_id:kotId});
+});
+
+orders.post("/orders/:id/payment-claim/reject", requireBusinessPermission("orders.pay"), async (c) => {
+  const tenantId=c.get("businessPrincipal").tenantId;
+  const id=c.req.param("id");
+  const body=await c.req.json<unknown>().catch(()=>({}));
+  if(!UUID_RE.test(id)||!body||typeof body!=="object"||Array.isArray(body))
+    return c.json({success:false,error:{code:"VALIDATION_ERROR",message:"Invalid order or review payload"}},400);
+  const reason=(body as Record<string,unknown>).reason;
+  if(reason!==undefined&&reason!==null&&(typeof reason!=="string"||reason.length>200))
+    return c.json({success:false,error:{code:"VALIDATION_ERROR",message:"Reason must be at most 200 characters"}},400);
+  const order=await c.env.DB.prepare("SELECT id,payment_claim,notes FROM orders WHERE id=? AND tenant_id=?")
+    .bind(id,tenantId).first<{id:string;payment_claim:string|null;notes:string|null}>();
+  if(!order) return c.json({success:false,error:{code:"NOT_FOUND",message:"Order not found"}},404);
+  if(!order.payment_claim) return c.json({success:false,error:{code:"NO_PAYMENT_CLAIM",message:"No payment claim to reject"}},409);
+  const note="UPI payment not received"+(typeof reason==="string"&&reason.trim()?": "+reason.trim():"");
+  const saved=await c.env.DB.prepare("UPDATE orders SET payment_claim=NULL,notes=CASE WHEN COALESCE(notes,'')='' THEN ? ELSE notes || char(10) || ? END,updated_at=CURRENT_TIMESTAMP WHERE id=? AND tenant_id=? AND payment_claim IS NOT NULL")
+    .bind(note,note,id,tenantId).run();
+  if(!saved.success) return c.json({success:false,error:{code:"DATABASE_ERROR",message:"Could not reject payment claim"}},503);
+  if((saved.meta?.changes??0)!==1) return c.json({success:false,error:{code:"CLAIM_STATE_CHANGED",message:"Payment claim changed; reload the order"}},409);
+  await c.env.DB.prepare("INSERT INTO audit_logs (id,tenant_id,actor_staff_id,action,entity_type,entity_id,summary,created_at) VALUES (?,?,?,'order.claim_rejected','order',?,?,CURRENT_TIMESTAMP)")
+    .bind(crypto.randomUUID(),tenantId,c.get("businessPrincipal").staffId,id,"Rejected UPI payment claim").run();
+  return c.json({success:true,order_id:id,payment_claim:null,notes:order.notes?order.notes+"\\n"+note:note});
+});
+
 export default orders;
