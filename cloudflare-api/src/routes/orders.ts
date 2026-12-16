@@ -553,22 +553,27 @@ orders.post("/orders/:id/items/move", requireBusinessPermission("orders.create")
     createdTarget=true;
   }
   if(!target) return c.json({success:false,error:{code:"NOT_FOUND",message:"Target bill could not be loaded"}},404);
+  const reject = async (status:number, code:string, message:string) => {
+    if(createdTarget) await c.env.DB.prepare("DELETE FROM orders WHERE id=? AND tenant_id=? AND NOT EXISTS(SELECT 1 FROM order_items WHERE order_id=?)")
+      .bind(targetId,tenantId,targetId).run();
+    return c.json({success:false,error:{code,message}},status as 400);
+  };
   const open=["pending","open","preparing","ready"];
-  if(!open.includes(String(source.status))||!open.includes(String(target.status))) return c.json({success:false,error:{code:"ORDER_CLOSED",message:"Both bills must be open"}},409);
+  if(!open.includes(String(source.status))||!open.includes(String(target.status))) return reject(409,"ORDER_CLOSED","Both bills must be open");
   const payments=await c.env.DB.prepare("SELECT order_id FROM payments WHERE order_id IN (?,?)").bind(sourceId,targetId).all<{order_id:string}>();
-  if(!payments.success) return c.json({success:false,error:{code:"DATABASE_ERROR",message:"Could not check bill payments"}},503);
-  if(payments.results.length) return c.json({success:false,error:{code:"PAYMENT_EXISTS",message:"Bills with payments cannot move items"}},409);
+  if(!payments.success) return reject(503,"DATABASE_ERROR","Could not check bill payments");
+  if(payments.results.length) return reject(409,"PAYMENT_EXISTS","Bills with payments cannot move items");
   if(source.offer_id||target.offer_id||Number(source.discount_amount||0)>0||Number(target.discount_amount||0)>0)
-    return c.json({success:false,error:{code:"REPRICE_REQUIRED",message:"Bills with offers or manual discounts must be split through the pricing service"}},409);
+    return reject(409,"REPRICE_REQUIRED","Bills with offers or manual discounts must be split through the pricing service");
   const statements:D1PreparedStatement[]=[];
   let movedSubtotal=0,movedTax=0;
   for(const raw of lines as Record<string,unknown>[]){
     const item=await c.env.DB.prepare("SELECT * FROM order_items WHERE id=? AND order_id=?").bind(raw.item_id,sourceId).first<Record<string,unknown>>();
-    if(!item) return c.json({success:false,error:{code:"NOT_FOUND",message:"An item does not belong to the source bill"}},404);
+    if(!item) return reject(404,"NOT_FOUND","An item does not belong to the source bill");
     if(["void","removed"].includes(String(item.kitchen_status))||String(item.notes||"").startsWith("Free — ")||item.comp_reason)
-      return c.json({success:false,error:{code:"ITEM_NOT_MOVABLE",message:"Voided, comped or free-offer items cannot be moved"}},409);
+      return reject(409,"ITEM_NOT_MOVABLE","Voided, comped or free-offer items cannot be moved");
     const quantity=raw.quantity===undefined?Number(item.quantity):Number(raw.quantity);
-    if(quantity<1||quantity>Number(item.quantity)) return c.json({success:false,error:{code:"INVALID_QUANTITY",message:"Move quantity exceeds the source line"}},400);
+    if(quantity<1||quantity>Number(item.quantity)) return reject(400,"INVALID_QUANTITY","Move quantity exceeds the source line");
     const fraction=quantity/Number(item.quantity), sub=money(Number(item.subtotal||0)*fraction), tax=money(Number(item.tax_amount||0)*fraction);
     movedSubtotal+=sub;movedTax+=tax;
     if(quantity===Number(item.quantity)){
