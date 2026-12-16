@@ -245,4 +245,64 @@ orders.post("/orders/:id/cancel", requireBusinessPermission("orders.cancel"), as
   return c.json({success:true,order_id:id,status:"cancelled",cancel_reason:reason});
 });
 
+
+orders.put("/orders/:id/customer", requireBusinessPermission("orders.create"), async (c) => {
+  const tenantId=c.get("businessPrincipal").tenantId;
+  const id=c.req.param("id");
+  const body=await c.req.json<unknown>().catch(()=>null);
+  if(!UUID_RE.test(id)||!body||typeof body!=="object"||Array.isArray(body))
+    return c.json({success:false,error:{code:"VALIDATION_ERROR",message:"Invalid order or customer payload"}},400);
+  const input=body as Record<string,unknown>;
+  const customerId=input.customer_id??null, name=input.customer_name??null, phone=input.customer_phone??null;
+  if((customerId!==null&&(typeof customerId!=="string"||!UUID_RE.test(customerId)))||
+    (name!==null&&(typeof name!=="string"||name.length>100))||
+    (phone!==null&&(typeof phone!=="string"||phone.length>20||!/^[+0-9() .-]{7,20}$/.test(phone))))
+    return c.json({success:false,error:{code:"VALIDATION_ERROR",message:"Invalid customer ID, name or phone"}},400);
+  const order=await c.env.DB.prepare("SELECT id,status FROM orders WHERE id=? AND tenant_id=?")
+    .bind(id,tenantId).first<{id:string;status:string}>();
+  if(!order) return c.json({success:false,error:{code:"NOT_FOUND",message:"Order not found"}},404);
+  if(["completed","cancelled","merged"].includes(order.status))
+    return c.json({success:false,error:{code:"ORDER_CLOSED",message:"This order is already closed"}},409);
+  if(customerId){
+    const customer=await c.env.DB.prepare("SELECT id,name,phone FROM customers WHERE id=? AND tenant_id=? AND is_active=1")
+      .bind(customerId,tenantId).first<{id:string;name:string;phone:string|null}>();
+    if(!customer) return c.json({success:false,error:{code:"CUSTOMER_NOT_FOUND",message:"Customer not found"}},404);
+    await c.env.DB.prepare("UPDATE orders SET customer_id=?,customer_name=?,customer_phone=?,updated_at=CURRENT_TIMESTAMP WHERE id=? AND tenant_id=?")
+      .bind(customer.id,customer.name,customer.phone,id,tenantId).run();
+  } else {
+    await c.env.DB.prepare("UPDATE orders SET customer_id=NULL,customer_name=?,customer_phone=?,updated_at=CURRENT_TIMESTAMP WHERE id=? AND tenant_id=?")
+      .bind(name,phone,id,tenantId).run();
+  }
+  const updated=await c.env.DB.prepare("SELECT id,customer_id,customer_name,customer_phone,status FROM orders WHERE id=? AND tenant_id=?")
+    .bind(id,tenantId).first();
+  return c.json({success:true,order:updated});
+});
+
+orders.put("/orders/:id/details", requireBusinessPermission("orders.create"), async (c) => {
+  const tenantId=c.get("businessPrincipal").tenantId;
+  const id=c.req.param("id");
+  const body=await c.req.json<unknown>().catch(()=>null);
+  if(!UUID_RE.test(id)||!body||typeof body!=="object"||Array.isArray(body))
+    return c.json({success:false,error:{code:"VALIDATION_ERROR",message:"Invalid order details payload"}},400);
+  const input=body as Record<string,unknown>;
+  const keys=Object.keys(input);
+  if(!keys.length||keys.some(key=>!["bill_label","guests"].includes(key))||
+    (input.bill_label!==undefined&&input.bill_label!==null&&(typeof input.bill_label!=="string"||input.bill_label.length>40))||
+    (input.guests!==undefined&&input.guests!==null&&(!Number.isInteger(input.guests)||Number(input.guests)<1||Number(input.guests)>500)))
+    return c.json({success:false,error:{code:"VALIDATION_ERROR",message:"Only bill_label (max 40) and guests (1-500) are supported"}},400);
+  const order=await c.env.DB.prepare("SELECT id,status FROM orders WHERE id=? AND tenant_id=?")
+    .bind(id,tenantId).first<{id:string;status:string}>();
+  if(!order) return c.json({success:false,error:{code:"NOT_FOUND",message:"Order not found"}},404);
+  if(["completed","cancelled","merged"].includes(order.status))
+    return c.json({success:false,error:{code:"ORDER_CLOSED",message:"This bill is already closed"}},409);
+  const updates:string[]=[];const values:unknown[]=[];
+  if(input.bill_label!==undefined){updates.push("bill_label=?");values.push(typeof input.bill_label==="string"?input.bill_label.trim()||null:null);}
+  if(input.guests!==undefined){updates.push("guests=?");values.push(input.guests??null);}
+  updates.push("updated_at=CURRENT_TIMESTAMP");
+  const result=await c.env.DB.prepare(`UPDATE orders SET ${updates.join(",")} WHERE id=? AND tenant_id=?`)
+    .bind(...values,id,tenantId).run();
+  if(!result.success) return c.json({success:false,error:{code:"DATABASE_ERROR",message:"Could not update bill details"}},503);
+  return c.json({success:true,order:await c.env.DB.prepare("SELECT id,bill_label,guests,status FROM orders WHERE id=? AND tenant_id=?").bind(id,tenantId).first()});
+});
+
 export default orders;
