@@ -515,9 +515,13 @@ orders.post("/orders/:id/items/move", requireBusinessPermission("orders.create")
   const tenantId=c.get("businessPrincipal").tenantId, sourceId=c.req.param("id");
   const body=await c.req.json<unknown>().catch(()=>null);
   if(!UUID_RE.test(sourceId)||!body||typeof body!=="object"||Array.isArray(body)) return c.json({success:false,error:{code:"VALIDATION_ERROR",message:"Invalid move request"}},400);
-  const input=body as Record<string,unknown>, lines=input.items, targetId=input.target_order_id;
-  if(!Array.isArray(lines)||lines.length<1||lines.length>200||typeof targetId!=="string"||!UUID_RE.test(targetId)||targetId===sourceId)
-    return c.json({success:false,error:{code:"VALIDATION_ERROR",message:"Choose a different target bill and 1-200 item lines"}},400);
+  const input=body as Record<string,unknown>, lines=input.items;
+  let targetId=input.target_order_id;
+  const newLabel=input.new_bill_label;
+  if(!Array.isArray(lines)||lines.length<1||lines.length>200||
+    (targetId!==undefined&&targetId!==null&&(typeof targetId!=="string"||!UUID_RE.test(targetId)||targetId===sourceId))||
+    (newLabel!==undefined&&newLabel!==null&&(typeof newLabel!=="string"||newLabel.length>40)))
+    return c.json({success:false,error:{code:"VALIDATION_ERROR",message:"Provide 1-200 items and a valid target bill or new bill label"}},400);
   const seen=new Set<string>();
   for(const line of lines){
     if(!line||typeof line!=="object"||Array.isArray(line)) return c.json({success:false,error:{code:"VALIDATION_ERROR",message:"Invalid item line"}},400);
@@ -526,11 +530,29 @@ orders.post("/orders/:id/items/move", requireBusinessPermission("orders.create")
       return c.json({success:false,error:{code:"VALIDATION_ERROR",message:"Item IDs must be unique and quantities positive"}},400);
     seen.add(row.item_id);
   }
-  const [source,target]=await Promise.all([
-    c.env.DB.prepare("SELECT * FROM orders WHERE id=? AND tenant_id=?").bind(sourceId,tenantId).first<Record<string,unknown>>(),
-    c.env.DB.prepare("SELECT * FROM orders WHERE id=? AND tenant_id=?").bind(targetId,tenantId).first<Record<string,unknown>>()
-  ]);
-  if(!source||!target) return c.json({success:false,error:{code:"NOT_FOUND",message:"Source or target bill not found"}},404);
+  const source=await c.env.DB.prepare("SELECT * FROM orders WHERE id=? AND tenant_id=?").bind(sourceId,tenantId).first<Record<string,unknown>>();
+  if(!source) return c.json({success:false,error:{code:"NOT_FOUND",message:"Source bill not found"}},404);
+  let target:Record<string,unknown>|null=null;
+  let createdTarget=false;
+  if(typeof targetId==="string"){
+    target=await c.env.DB.prepare("SELECT * FROM orders WHERE id=? AND tenant_id=?").bind(targetId,tenantId).first<Record<string,unknown>>();
+    if(!target) return c.json({success:false,error:{code:"NOT_FOUND",message:"Target bill not found"}},404);
+  } else {
+    targetId=crypto.randomUUID();
+    const counter=await c.env.DB.prepare("INSERT INTO tenant_counters (tenant_id,name,value) VALUES (?,'order_token',1) ON CONFLICT(tenant_id,name) DO UPDATE SET value=value+1 RETURNING value")
+      .bind(tenantId).first<{value:number}>();
+    if(!counter) return c.json({success:false,error:{code:"DATABASE_ERROR",message:"Could not allocate a bill number"}},503);
+    const code=`BS-${Date.now().toString(36).toUpperCase()}-${String(targetId).slice(0,6).toUpperCase()}`;
+    const now=new Date().toISOString();
+    const created=await c.env.DB.prepare(`INSERT INTO orders (id,tenant_id,location_id,table_id,brand_id,code,token_no,type,channel,status,payment_status,created_by,waiter_id,bill_type,supply_type,bill_label,created_at,updated_at,total_amount)
+      VALUES (?,?,?,?,?,?,?,?,?,'open','unpaid',?,?,?,?,?,?,?,0)`)
+      .bind(targetId,tenantId,source.location_id,source.table_id??null,source.brand_id??null,code,counter.value,source.type,source.channel,source.created_by??null,source.waiter_id??null,source.bill_type??"tax_invoice",source.supply_type??"intra",(typeof newLabel==="string"?newLabel.trim(): "")||null,now,now).run();
+    if(!created.success) return c.json({success:false,error:{code:"DATABASE_ERROR",message:"Could not create split bill"}},503);
+    target=await c.env.DB.prepare("SELECT * FROM orders WHERE id=? AND tenant_id=?").bind(targetId,tenantId).first<Record<string,unknown>>();
+    if(!target) return c.json({success:false,error:{code:"DATABASE_ERROR",message:"Could not load new split bill"}},503);
+    createdTarget=true;
+  }
+  if(!target) return c.json({success:false,error:{code:"NOT_FOUND",message:"Target bill could not be loaded"}},404);
   const open=["pending","open","preparing","ready"];
   if(!open.includes(String(source.status))||!open.includes(String(target.status))) return c.json({success:false,error:{code:"ORDER_CLOSED",message:"Both bills must be open"}},409);
   const payments=await c.env.DB.prepare("SELECT order_id FROM payments WHERE order_id IN (?,?)").bind(sourceId,targetId).all<{order_id:string}>();
@@ -559,7 +581,7 @@ orders.post("/orders/:id/items/move", requireBusinessPermission("orders.create")
     }
   }
   const results=await c.env.DB.batch(statements);
-  if(results.some(x=>!x.success)) return c.json({success:false,error:{code:"DATABASE_ERROR",message:"Could not move bill items"}},503);
+  if(results.some(x=>!x.success)){if(createdTarget) await c.env.DB.prepare("DELETE FROM orders WHERE id=? AND tenant_id=?").bind(targetId,tenantId).run();return c.json({success:false,error:{code:"DATABASE_ERROR",message:"Could not move bill items"}},503);}
   const sourceTotals=await c.env.DB.prepare("SELECT COALESCE(SUM(subtotal),0) subtotal,COALESCE(SUM(tax_amount),0) tax FROM order_items WHERE order_id=? AND COALESCE(kitchen_status,'') NOT IN ('void','removed')").bind(sourceId).first<{subtotal:number;tax:number}>();
   const targetTotals=await c.env.DB.prepare("SELECT COALESCE(SUM(subtotal),0) subtotal,COALESCE(SUM(tax_amount),0) tax FROM order_items WHERE order_id=? AND COALESCE(kitchen_status,'') NOT IN ('void','removed')").bind(targetId).first<{subtotal:number;tax:number}>();
   const srcSub=Number(sourceTotals?.subtotal||0),srcTax=Number(sourceTotals?.tax||0),tgtSub=Number(targetTotals?.subtotal||0),tgtTax=Number(targetTotals?.tax||0);
