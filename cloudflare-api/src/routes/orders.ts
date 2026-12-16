@@ -201,4 +201,48 @@ orders.patch("/kots/:id/status", requireBusinessPermission("kot.manage"), async 
   return c.json({ success: true, kot_id: id, status });
 });
 
+
+orders.post("/orders/:id/cancel", requireBusinessPermission("orders.cancel"), async (c) => {
+  const tenantId=c.get("businessPrincipal").tenantId;
+  const id=c.req.param("id");
+  const body=await c.req.json<unknown>().catch(()=>null);
+  if(!UUID_RE.test(id)||!body||typeof body!=="object"||Array.isArray(body)||
+    (body as Record<string,unknown>).reason!==undefined&&
+    (typeof (body as Record<string,unknown>).reason!=="string"||
+     !(body as Record<string,unknown>).reason||
+     ((body as Record<string,unknown>).reason as string).length>200))
+    return c.json({success:false,error:{code:"VALIDATION_ERROR",message:"Invalid order id or cancellation reason"}},400);
+  const reason=String((body as Record<string,unknown>).reason??"Cancelled");
+  const order=await c.env.DB.prepare("SELECT id,location_id,table_id,status,stock_deducted,customer_id,loyalty_points_redeemed,loyalty_points_earned,total_amount,offer_id FROM orders WHERE id=? AND tenant_id=? LIMIT 1")
+    .bind(id,tenantId).first<{id:string;location_id:string;table_id:string|null;status:string;stock_deducted:number;customer_id:string|null;loyalty_points_redeemed:number;loyalty_points_earned:number;total_amount:number;offer_id:string|null}>();
+  if(!order) return c.json({success:false,error:{code:"NOT_FOUND",message:"Order not found"}},404);
+  if(order.status==="cancelled") return c.json({success:true,already_cancelled:true,order_id:id});
+  const redemption=await c.env.DB.prepare("SELECT offer_id FROM offer_redemptions WHERE order_id=? AND tenant_id=?").bind(id,tenantId).first<{offer_id:string}>();
+  const statements:D1PreparedStatement[]=[
+    c.env.DB.prepare("UPDATE orders SET status='cancelled',cancel_reason=?,stock_deducted=0,updated_at=CURRENT_TIMESTAMP WHERE id=? AND tenant_id=?")
+      .bind(reason,id,tenantId),
+    c.env.DB.prepare("UPDATE tables SET status='free',current_order_id=NULL,updated_at=CURRENT_TIMESTAMP WHERE id=? AND tenant_id=? AND current_order_id=?")
+      .bind(order.table_id,tenantId,id),
+    c.env.DB.prepare("UPDATE kots SET status='cancelled',updated_at=CURRENT_TIMESTAMP WHERE order_id=? AND tenant_id=? AND status!='served'")
+      .bind(id,tenantId),
+    c.env.DB.prepare(`INSERT INTO inventory_logs (id,tenant_id,product_id,location_id,quantity_change,reason,note,order_id,created_at)
+      SELECT lower(hex(randomblob(16))),?,oi.product_id,?,SUM(oi.quantity),'return','Order cancelled',?,CURRENT_TIMESTAMP
+      FROM order_items oi INNER JOIN products p ON p.id=oi.product_id AND p.tenant_id=?
+      WHERE oi.order_id=? AND p.track_stock=1 AND COALESCE(oi.kitchen_status,'') NOT IN ('void','removed')
+      GROUP BY oi.product_id`)
+      .bind(tenantId,order.location_id,id,tenantId,id),
+    c.env.DB.prepare("UPDATE customers SET points=MAX(0,points+?-?),total_spent=MAX(0,total_spent-?),visits=MAX(0,visits-1),updated_at=CURRENT_TIMESTAMP WHERE id=? AND tenant_id=? AND ?='completed'")
+      .bind(Number(order.loyalty_points_redeemed||0),Number(order.loyalty_points_earned||0),Number(order.total_amount||0),order.customer_id,tenantId,order.status),
+  ];
+  if(redemption){
+    statements.push(c.env.DB.prepare("UPDATE offers SET uses_count=MAX(0,uses_count-1),updated_at=CURRENT_TIMESTAMP WHERE id=? AND tenant_id=?").bind(redemption.offer_id,tenantId));
+    statements.push(c.env.DB.prepare("DELETE FROM offer_redemptions WHERE order_id=? AND tenant_id=?").bind(id,tenantId));
+  }
+  const results=await c.env.DB.batch(statements);
+  if(results.some(result=>!result.success)) return c.json({success:false,error:{code:"DATABASE_ERROR",message:"Could not cancel order"}},503);
+  await c.env.DB.prepare("INSERT INTO audit_logs (id,tenant_id,actor_staff_id,action,entity_type,entity_id,summary,created_at) VALUES (?,?,?,'order.cancel','order',?,?,CURRENT_TIMESTAMP)")
+    .bind(crypto.randomUUID(),tenantId,c.get("businessPrincipal").staffId,id,`Order cancelled: ${reason}`).run();
+  return c.json({success:true,order_id:id,status:"cancelled",cancel_reason:reason});
+});
+
 export default orders;
