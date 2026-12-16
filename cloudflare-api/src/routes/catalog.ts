@@ -114,6 +114,59 @@ catalog.get("/catalog/products/by-barcode/:code", async (c) => {
 });
 
 
+
+function ean13WithCheck(twelve: string): string {
+  const digits = twelve.split("").map(Number);
+  const sum = digits.reduce((total, digit, index) => total + digit * (index % 2 === 0 ? 1 : 3), 0);
+  return twelve + String((10 - (sum % 10)) % 10);
+}
+
+catalog.post("/catalog/products/:id/barcode", requireBusinessPermission("menu.manage"), async (c) => {
+  const tenantId = c.get("businessPrincipal").tenantId;
+  const id = c.req.param("id");
+  if (!UUID_RE.test(id)) return c.json({ success: false, error: { code: "VALIDATION_ERROR", message: "Invalid product id" } }, 400);
+
+  const product = await c.env.DB.prepare("SELECT id, barcode FROM products WHERE id = ? AND tenant_id = ? LIMIT 1")
+    .bind(id, tenantId).first<{ id: string; barcode: string | null }>();
+  if (!product) return c.json({ success: false, error: { code: "NOT_FOUND", message: "Product not found" } }, 404);
+  if (product.barcode) return c.json({ success: false, error: { code: "CONFLICT", message: "Product already has a barcode" } }, 409);
+
+  const latest = await c.env.DB.prepare("SELECT COALESCE(MAX(version), 0) AS version FROM product_versions WHERE tenant_id = ? AND product_id = ?")
+    .bind(tenantId, id).first<{ version: number }>();
+  if (Number(latest?.version || 0) === 0) {
+    const baseline = await productSnapshot(c, tenantId, id);
+    if (!baseline) return c.json({ success: false, error: { code: "NOT_FOUND", message: "Product not found" } }, 404);
+    const principal = c.get("businessPrincipal");
+    const saved = await c.env.DB.prepare("INSERT INTO product_versions (id, tenant_id, product_id, version, snapshot, change, changed_by_staff_id, changed_by_name) VALUES (?, ?, ?, 1, ?, ?, ?, ?)")
+      .bind(crypto.randomUUID(), tenantId, id, JSON.stringify(baseline), "Existing item (history starts here)", principal.staffId, null).run();
+    if (!saved.success) return c.json({ success: false, error: { code: "DATABASE_ERROR", message: "Could not initialize product history" } }, 503);
+  }
+
+  let barcode: string | null = null;
+  for (let attempt = 0; attempt < 5; attempt++) {
+    const counter = await c.env.DB.prepare(`INSERT INTO tenant_counters (tenant_id, name, value) VALUES (?, 'barcode', 1)
+      ON CONFLICT(tenant_id, name) DO UPDATE SET value = tenant_counters.value + 1 RETURNING value`)
+      .bind(tenantId).first<{ value: number }>();
+    if (!counter) return c.json({ success: false, error: { code: "DATABASE_ERROR", message: "Could not allocate barcode" } }, 503);
+    const candidate = ean13WithCheck("2" + String(Number(counter.value) % 100000000000).padStart(11, "0"));
+    const duplicate = await c.env.DB.prepare("SELECT id FROM products WHERE tenant_id = ? AND barcode = ? LIMIT 1")
+      .bind(tenantId, candidate).first();
+    if (!duplicate) { barcode = candidate; break; }
+  }
+  if (!barcode) return c.json({ success: false, error: { code: "BARCODE_ALLOCATION_FAILED", message: "Could not allocate a barcode, try again" } }, 500);
+
+  const updated = await c.env.DB.prepare("UPDATE products SET barcode = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ? AND tenant_id = ? AND (barcode IS NULL OR barcode = '')")
+    .bind(barcode, id, tenantId).run();
+  if (!updated.success || updated.meta.changes === 0) return c.json({ success: false, error: { code: "CONFLICT", message: "Product barcode changed; refresh and try again" } }, 409);
+  try {
+    await appendProductVersion(c, tenantId, id, "Barcode changed");
+  } catch {
+    return c.json({ success: false, error: { code: "DATABASE_ERROR", message: "Barcode saved but product history could not be recorded" } }, 503);
+  }
+  const saved = await productSnapshot(c, tenantId, id);
+  return c.json(saved);
+});
+
 catalog.get("/catalog/products/:id", async (c) => {
   const tenantId = c.get("businessPrincipal").tenantId;
   const id = c.req.param("id");
