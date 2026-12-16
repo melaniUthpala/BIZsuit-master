@@ -225,11 +225,11 @@ orders.post("/orders/:id/cancel", requireBusinessPermission("orders.cancel"), as
       .bind(order.table_id,tenantId,id),
     c.env.DB.prepare("UPDATE kots SET status='cancelled',updated_at=CURRENT_TIMESTAMP WHERE order_id=? AND tenant_id=? AND status!='served'")
       .bind(id,tenantId),
-    c.env.DB.prepare("INSERT INTO inventory_logs (id,tenant_id,product_id,location_id,quantity_change,reason,note,order_id,created_at)
+    c.env.DB.prepare(`INSERT INTO inventory_logs (id,tenant_id,product_id,location_id,quantity_change,reason,note,order_id,created_at)
       SELECT lower(hex(randomblob(16))),?,oi.product_id,?,SUM(oi.quantity),'return','Order cancelled',?,CURRENT_TIMESTAMP
       FROM order_items oi INNER JOIN products p ON p.id=oi.product_id AND p.tenant_id=?
       WHERE oi.order_id=? AND p.track_stock=1 AND COALESCE(oi.kitchen_status,'') NOT IN ('void','removed')
-      GROUP BY oi.product_id")
+      GROUP BY oi.product_id`)
       .bind(tenantId,order.location_id,id,tenantId,id),
     c.env.DB.prepare("UPDATE customers SET points=MAX(0,points+?-?),total_spent=MAX(0,total_spent-?),visits=MAX(0,visits-1),updated_at=CURRENT_TIMESTAMP WHERE id=? AND tenant_id=? AND ?='completed'")
       .bind(Number(order.loyalty_points_redeemed||0),Number(order.loyalty_points_earned||0),Number(order.total_amount||0),order.customer_id,tenantId,order.status),
