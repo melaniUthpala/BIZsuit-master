@@ -556,7 +556,7 @@ orders.post("/orders/:id/items/move", requireBusinessPermission("orders.create")
   const reject = async (status:number, code:string, message:string) => {
     if(createdTarget) await c.env.DB.prepare("DELETE FROM orders WHERE id=? AND tenant_id=? AND NOT EXISTS(SELECT 1 FROM order_items WHERE order_id=?)")
       .bind(targetId,tenantId,targetId).run();
-    return c.json({success:false,error:{code,message}},status as 400);
+    return c.json({success:false,error:{code,message}},status as 400 | 404 | 409 | 503);
   };
   const open=["pending","open","preparing","ready"];
   if(!open.includes(String(source.status))||!open.includes(String(target.status))) return reject(409,"ORDER_CLOSED","Both bills must be open");
