@@ -552,6 +552,7 @@ orders.post("/orders/:id/items/move", requireBusinessPermission("orders.create")
     if(!target) return c.json({success:false,error:{code:"DATABASE_ERROR",message:"Could not load new split bill"}},503);
     createdTarget=true;
   }
+  if(!target) return c.json({success:false,error:{code:"NOT_FOUND",message:"Target bill could not be loaded"}},404);
   const open=["pending","open","preparing","ready"];
   if(!open.includes(String(source.status))||!open.includes(String(target.status))) return c.json({success:false,error:{code:"ORDER_CLOSED",message:"Both bills must be open"}},409);
   const payments=await c.env.DB.prepare("SELECT order_id FROM payments WHERE order_id IN (?,?)").bind(sourceId,targetId).all<{order_id:string}>();
