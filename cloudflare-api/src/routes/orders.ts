@@ -633,8 +633,9 @@ orders.post("/orders/:id/accept", requireBusinessPermission("orders.accept_onlin
   const now=new Date().toISOString();
   let kotId:string|null=null;
   if(kitchen.length){
-    const counter=await c.env.DB.prepare("INSERT INTO tenant_counters (tenant_id,name,value) VALUES (?,'kot_no',1) ON CONFLICT(tenant_id,name) DO UPDATE SET value=value+1 RETURNING value")
-      .bind(tenantId).first<{value:number}>();
+    const kotDate=new Intl.DateTimeFormat("en-CA", {timeZone:c.env.TIMEZONE || "Asia/Colombo"}).format(new Date());
+    const counter=await c.env.DB.prepare("INSERT INTO tenant_counters (tenant_id,name,value) VALUES (?,?,1) ON CONFLICT(tenant_id,name) DO UPDATE SET value=value+1 RETURNING value")
+      .bind(tenantId,`kot:${kotDate}`).first<{value:number}>();
     if(!counter) return c.json({success:false,error:{code:"DATABASE_ERROR",message:"Could not allocate kitchen ticket number"}},503);
     kotId=crypto.randomUUID();
     const created=await c.env.DB.prepare("INSERT INTO kots (id,tenant_id,order_id,kot_no,status,created_at,updated_at) VALUES (?,?,?,?,'pending',?,?)")
@@ -674,7 +675,7 @@ orders.post("/orders/:id/payment-claim/reject", requireBusinessPermission("order
   if((saved.meta?.changes??0)!==1) return c.json({success:false,error:{code:"CLAIM_STATE_CHANGED",message:"Payment claim changed; reload the order"}},409);
   await c.env.DB.prepare("INSERT INTO audit_logs (id,tenant_id,actor_staff_id,action,entity_type,entity_id,summary,created_at) VALUES (?,?,?,'order.claim_rejected','order',?,?,CURRENT_TIMESTAMP)")
     .bind(crypto.randomUUID(),tenantId,c.get("businessPrincipal").staffId,id,"Rejected UPI payment claim").run();
-  return c.json({success:true,order_id:id,payment_claim:null,notes:order.notes?order.notes+"\\n"+note:note});
+  return c.json({success:true,order_id:id,payment_claim:null,notes:order.notes?order.notes+"\n"+note:note});
 });
 
 export default orders;
