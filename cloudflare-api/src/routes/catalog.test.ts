@@ -209,6 +209,38 @@ describe("catalog route authorization and tenant scoping", () => {
     expect(response.status).toBe(403);
   });
 
+
+  it("rejects malformed bulk product action requests before product reads", async () => {
+    const { app, env, calls } = makeApp();
+    const response = await app.request("/api/v1/catalog/products/bulk", {
+      method: "POST",
+      headers: { ...(await authHeader()), "Content-Type": "application/json" },
+      body: JSON.stringify({ product_ids: [], action: "remove" }),
+    }, env);
+    expect(response.status).toBe(400);
+    expect(calls.some(call => call.sql.includes("FROM products WHERE tenant_id = ? AND id IN"))).toBe(false);
+  });
+
+  it("requires menu management permission for bulk product actions", async () => {
+    const { app, env } = makeApp({ role: "cashier" });
+    const response = await app.request("/api/v1/catalog/products/bulk", {
+      method: "POST",
+      headers: { ...(await authHeader("cashier")), "Content-Type": "application/json" },
+      body: JSON.stringify({ product_ids: ["33333333-3333-4333-8333-333333333333"], action: "remove" }),
+    }, env);
+    expect(response.status).toBe(403);
+  });
+
+  it("rejects a price bulk action without a value", async () => {
+    const { app, env } = makeApp();
+    const response = await app.request("/api/v1/catalog/products/bulk", {
+      method: "POST",
+      headers: { ...(await authHeader()), "Content-Type": "application/json" },
+      body: JSON.stringify({ product_ids: ["33333333-3333-4333-8333-333333333333"], action: "price_pct" }),
+    }, env);
+    expect(response.status).toBe(422);
+  });
+
   it("returns a single product with its active variants inside the authenticated tenant", async () => {
     const productId = "33333333-3333-4333-8333-333333333333";
     const { app, env, calls } = makeApp({

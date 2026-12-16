@@ -581,4 +581,119 @@ catalog.post("/catalog/bulk-import", requireBusinessPermission("menu.manage"), a
 });
 
 
+
+catalog.post("/catalog/products/bulk", requireBusinessPermission("menu.manage"), async (c) => {
+  const tenantId = c.get("businessPrincipal").tenantId;
+  const body = await c.req.json<unknown>().catch(() => null);
+  const actions = ["price_set", "price_pct", "price_add", "category", "channel_hide", "channel_show", "remove", "restore"];
+  if (!isRecord(body) || !Array.isArray(body.product_ids) || body.product_ids.length < 1 ||
+      body.product_ids.length > 2000 || !body.product_ids.every(id => typeof id === "string" && UUID_RE.test(id)) ||
+      typeof body.action !== "string" || !actions.includes(body.action) ||
+      (body.value !== undefined && body.value !== null && !validNumber(body.value, -1_000_000, 1_000_000)) ||
+      (body.round_to_rupee !== undefined && typeof body.round_to_rupee !== "boolean") ||
+      (body.category_id !== undefined && body.category_id !== null && (typeof body.category_id !== "string" || !UUID_RE.test(body.category_id))) ||
+      (body.channel !== undefined && body.channel !== null && (typeof body.channel !== "string" || body.channel.length > 20))) {
+    return c.json({ success: false, error: { code: "VALIDATION_ERROR", message: "Invalid bulk product action" } }, 400);
+  }
+  const action = body.action as string;
+  if (action.startsWith("price_") && body.value == null) {
+    return c.json({ success: false, error: { code: "VALIDATION_ERROR", message: "Enter the price or the change" } }, 422);
+  }
+  const channel = typeof body.channel === "string" ? body.channel.toUpperCase() : "";
+  if ((action === "channel_hide" || action === "channel_show") && !/^[A-Z0-9_-]{1,20}$/.test(channel)) {
+    return c.json({ success: false, error: { code: "VALIDATION_ERROR", message: "Choose a valid sales channel" } }, 422);
+  }
+  if (action === "category" && body.category_id) {
+    const category = await c.env.DB.prepare("SELECT id FROM product_categories WHERE id = ? AND tenant_id = ? LIMIT 1")
+      .bind(body.category_id, tenantId).first();
+    if (!category) return c.json({ success: false, error: { code: "NOT_FOUND", message: "Category not found" } }, 404);
+  }
+
+  const ids = [...new Set(body.product_ids as string[])];
+  const products: Array<Record<string, unknown>> = [];
+  for (let start = 0; start < ids.length; start += 400) {
+    const chunk = ids.slice(start, start + 400);
+    const placeholders = chunk.map(() => "?").join(",");
+    const rows = await c.env.DB.prepare(`SELECT id, base_price, category_id, channel_prices, is_active
+      FROM products WHERE tenant_id = ? AND id IN (${placeholders})`)
+      .bind(tenantId, ...chunk).all<Record<string, unknown>>();
+    if (!rows.success) return c.json({ success: false, error: { code: "DATABASE_ERROR", message: "Could not load products" } }, 503);
+    products.push(...rows.results);
+  }
+  const found = new Map(products.map(p => [String(p.id), p]));
+  const skipped: Array<{id:string;reason:string}> = (body.product_ids as string[])
+    .filter(id => !found.has(id)).map(id => ({id,reason:"Not found"}));
+  let updated = 0;
+  for (const id of ids) {
+    const product = found.get(id);
+    if (!product) continue;
+    const variantsResult = await c.env.DB.prepare("SELECT id, variant_name, price_modifier FROM product_variants WHERE product_id = ? AND is_active = 1 ORDER BY sort_order")
+      .bind(id).all<{id:string;variant_name:string;price_modifier:number}>();
+    if (!variantsResult.success) return c.json({success:false,error:{code:"DATABASE_ERROR",message:"Could not load product variants"}},503);
+    const oldBase = Number(product.base_price);
+    const sets: string[] = [];
+    const values: unknown[] = [];
+    let change = "Bulk " + action;
+    if (action.startsWith("price_")) {
+      const value = Number(body.value);
+      let next = action === "price_set" ? value : action === "price_pct" ? oldBase * (1 + value / 100) : oldBase + value;
+      const factor = body.round_to_rupee === false ? 100 : 1;
+      next = Math.sign(next) * Math.floor(Math.abs(next) * factor + 0.5) / factor;
+      if (next < 0) { skipped.push({id,reason:"Price would go below zero"}); continue; }
+      if (action === "price_pct") {
+        for (const variant of variantsResult.results) {
+          const absolute = (oldBase + Number(variant.price_modifier)) * (1 + value / 100);
+          const rounded = Math.sign(absolute) * Math.floor(Math.abs(absolute) * factor + 0.5) / factor;
+          await c.env.DB.prepare("UPDATE product_variants SET price_modifier = ? WHERE id = ? AND product_id = ?")
+            .bind(rounded - next, variant.id, id).run();
+        }
+      }
+      sets.push("base_price = ?"); values.push(next);
+    } else if (action === "category") {
+      sets.push("category_id = ?"); values.push(body.category_id ?? null);
+    } else if (action === "channel_hide" || action === "channel_show") {
+      let prices: Record<string, unknown> = {};
+      try { prices = product.channel_prices ? JSON.parse(String(product.channel_prices)) as Record<string,unknown> : {}; } catch { prices = {}; }
+      const entry = isRecord(prices[channel]) ? {...prices[channel] as Record<string,unknown>} : {};
+      if (action === "channel_hide") entry.available = false;
+      else delete entry.available;
+      if (Object.keys(entry).length) prices[channel] = entry; else delete prices[channel];
+      sets.push("channel_prices = ?"); values.push(Object.keys(prices).length ? JSON.stringify(prices) : null);
+    } else if (action === "remove" || action === "restore") {
+      sets.push("is_active = ?"); values.push(action === "restore" ? 1 : 0);
+    }
+    if (sets.length) {
+      const result = await c.env.DB.prepare(`UPDATE products SET ${sets.join(", ")}, updated_at = CURRENT_TIMESTAMP WHERE id = ? AND tenant_id = ?`)
+        .bind(...values,id,tenantId).run();
+      if (!result.success) return c.json({success:false,error:{code:"DATABASE_ERROR",message:"Could not update products"}},503);
+    }
+    try { await appendProductVersion(c,tenantId,id,change); }
+    catch { return c.json({success:false,error:{code:"DATABASE_ERROR",message:"Bulk changes applied but product history could not be recorded"}},503); }
+    updated++;
+  }
+
+  const fresh: unknown[] = [];
+  for (let start = 0; start < ids.length; start += 400) {
+    const chunk = ids.slice(start,start+400).filter(id=>found.has(id));
+    if (!chunk.length) continue;
+    const placeholders=chunk.map(()=>"?").join(",");
+    const rows=await c.env.DB.prepare(`SELECT id, name, description, base_price, cost_price, tax_rate, tax_class_id, channel_prices,
+      category_id, brand_id, barcode, sku, unit, is_veg, is_active, print_to_kitchen, track_stock, low_stock_threshold, sort_order
+      FROM products WHERE tenant_id = ? AND id IN (${placeholders}) ORDER BY sort_order, name`)
+      .bind(tenantId,...chunk).all<Record<string,unknown>>();
+    if (!rows.success) return c.json({success:false,error:{code:"DATABASE_ERROR",message:"Could not reload updated products"}},503);
+    for (const row of rows.results) {
+      const variants=await c.env.DB.prepare("SELECT id,variant_name,price_modifier FROM product_variants WHERE product_id=? AND is_active=1 ORDER BY sort_order")
+        .bind(row.id).all<{id:string;variant_name:string;price_modifier:number}>();
+      if (!variants.success) return c.json({success:false,error:{code:"DATABASE_ERROR",message:"Could not reload product variants"}},503);
+      fresh.push({...row,base_price:Number(row.base_price),cost_price:row.cost_price==null?null:Number(row.cost_price),
+        tax_rate:row.tax_rate==null?null:Number(row.tax_rate),channel_prices:row.channel_prices?JSON.parse(String(row.channel_prices)):{},
+        is_veg:row.is_veg==null?null:row.is_veg===1,is_active:row.is_active===1,print_to_kitchen:row.print_to_kitchen===1,
+        track_stock:row.track_stock===1,variants:variants.results.map(v=>({id:v.id,name:v.variant_name,price:Number(row.base_price)+Number(v.price_modifier)}))});
+    }
+  }
+  return c.json({updated,skipped,products:fresh});
+});
+
+
 export default catalog;
