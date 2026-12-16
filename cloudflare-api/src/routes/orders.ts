@@ -402,7 +402,7 @@ orders.post("/orders/:id/items/status", requireBusinessPermission("kitchen.updat
 
 
 async function applyOrderItemAction(c: Context<BusinessAuthEnv>, mode: "void" | "comp") {
-  const tenantId=c.get("businessPrincipal").tenantId, orderId=c.req.param("id");
+  const tenantId=c.get("businessPrincipal").tenantId, orderId=c.req.param("id") ?? "";
   const body=await c.req.json<unknown>().catch(()=>null);
   if(!UUID_RE.test(orderId)||!body||typeof body!=="object"||Array.isArray(body)) return c.json({success:false,error:{code:"VALIDATION_ERROR",message:"Invalid order item action"}},400);
   const input=body as Record<string,unknown>, items=input.items, reason=input.reason, waste=input.waste===true;
