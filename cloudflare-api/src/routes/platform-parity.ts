@@ -98,20 +98,57 @@ r.put("/platform/businesses/:id",async c=>{
  return c.json({success:true});
 });
 
-r.get("/platform/plans",async c=>{
- await ensurePlatformPlans(c.env.DB);
- const rows=await c.env.DB.prepare("SELECT * FROM plans ORDER BY sort_order,name").all<any>();
- return c.json(rows.results.map((x:any)=>({...x,features:parse(x.features,[]),limits:parse(x.limits,{}),billing_options:parse(x.billing_options,null),is_active:!!x.is_active})));
-});
-r.put("/platform/plans/:key",async c=>{
+const FEATURE_CATALOG=[
+ ["tables","Tables & dine-in"],["kitchen","Kitchen display & KOTs"],["online_orders","Online channel integrations"],
+ ["qr_ordering","QR table ordering"],["online_store","Online store"],["inventory","Stock & inventory"],
+ ["customers","Customers & CRM"],["loyalty","Loyalty points & rewards"],["offers","Offers & discounts"],
+ ["email","Customer emails"],["brands","Multiple brands"],["staff","Staff accounts"],
+ ["custom_roles","Custom roles & permissions"],["reports","Sales reports"],["advanced_reports","Advanced reports"],
+ ["menu_ocr","Menu photo scanning"],["integrations","Webhooks & integrations"],["audit_log","Audit log"]
+] as const;
+const platformPlanList=async(db:D1Database)=>{
+ await ensurePlatformPlans(db);
+ const [rows,counts]=await Promise.all([
+  db.prepare("SELECT * FROM plans ORDER BY sort_order,name").all<any>(),
+  db.prepare("SELECT plan_key,COUNT(*) AS total FROM tenant_configs WHERE status<>'deleted' GROUP BY plan_key").all<any>()
+ ]);
+ const countMap=new Map((counts.results||[]).map((x:any)=>[x.plan_key,Number(x.total)]));
+ const plans=(rows.results||[]).map((x:any)=>{
+  const features=parse<string[]>(x.features,[]),limits=parse(x.limits,{}),billing=parse<Array<{months:number;price?:number|null;label?:string|null}>|null>(x.billing_options,null);
+  const options=billing?.length?billing:[1,3,6,12].map(months=>({months}));
+  const monthly=Math.round(Number(x.price_monthly||0)*100);
+  const price_options=options.map((option:any)=>{
+   const full=monthly*option.months,price=option.price==null?full:Math.round(Number(option.price)*100);
+   return {months:option.months,price:price/100,label:option.label||({1:"Monthly",3:"Quarterly",6:"Half-yearly",12:"Yearly"} as any)[option.months]||`${option.months} months`,
+    per_month:Math.round(price/option.months)/100,saving:Math.max(0,full-price)/100};
+  });
+  return {key:x.key,name:x.name,description:x.description,price_monthly:Number(x.price_monthly||0),features,limits,
+   is_active:!!x.is_active,sort_order:Number(x.sort_order||0),businesses:countMap.get(x.key)||0,billing_options:billing,price_options};
+ });
+ return {plans,features:FEATURE_CATALOG.map(([key,name])=>({key,name}))};
+};
+r.get("/platform/plans",async c=>c.json(await platformPlanList(c.env.DB)));
+const savePlan=async(c:any,key:string,b:any)=>{
  const denied=writeOnly(c);if(denied)return denied;
- const key=c.req.param("key"),b=await c.req.json<any>().catch(()=>null);
- if(!/^[a-z0-9_]{2,40}$/.test(key)||!b||typeof b.name!=="string"||b.name.trim().length<2||b.name.length>60||!Number.isFinite(Number(b.price_monthly))||Number(b.price_monthly)<0||!Array.isArray(b.features)||!b.limits||typeof b.limits!=="object")return fail(c,422,"VALIDATION_ERROR","Invalid plan details");
+ if(!/^[a-z0-9_]{2,40}$/.test(key)||!b||typeof b.name!=="string"||b.name.trim().length<2||b.name.length>60||
+  typeof b.price_monthly!=="number"||!Number.isFinite(b.price_monthly)||b.price_monthly<0||!Array.isArray(b.features)||
+  !b.features.every((x:any)=>typeof x==="string"&&FEATURE_CATALOG.some(f=>f[0]===x))||
+  !b.limits||typeof b.limits!=="object"||Array.isArray(b.limits)||
+  (b.billing_options!=null&&(!Array.isArray(b.billing_options)||!b.billing_options.every((x:any)=>Number.isInteger(x.months)&&x.months>=1&&x.months<=60&&(x.price==null||(typeof x.price==="number"&&Number.isFinite(x.price)&&x.price>=0))))))
+  return fail(c,422,"VALIDATION_ERROR","Invalid plan details");
  await c.env.DB.prepare(`INSERT INTO plans(key,name,description,price_monthly,features,limits,is_active,sort_order,billing_options)
  VALUES(?,?,?,?,?,?,?,?,?) ON CONFLICT(key) DO UPDATE SET name=excluded.name,description=excluded.description,price_monthly=excluded.price_monthly,features=excluded.features,limits=excluded.limits,is_active=excluded.is_active,sort_order=excluded.sort_order,billing_options=excluded.billing_options,updated_at=CURRENT_TIMESTAMP`)
- .bind(key,b.name.trim(),b.description??null,Number(b.price_monthly),JSON.stringify([...new Set(b.features)]),JSON.stringify(b.limits),b.is_active===false?0:1,Number(b.sort_order)||0,b.billing_options?JSON.stringify(b.billing_options):null).run();
+ .bind(key,b.name.trim(),b.description??null,b.price_monthly,JSON.stringify([...new Set(b.features)]),JSON.stringify(b.limits),b.is_active===false?0:1,Number(b.sort_order)||0,b.billing_options?.length?JSON.stringify(b.billing_options):null).run();
  await audit(c,"plan.save",null,{key});
- return c.json({success:true,key});
+ return c.json(await platformPlanList(c.env.DB));
+};
+r.post("/platform/plans",async c=>{
+ const b=await c.req.json<any>().catch(()=>null);
+ return savePlan(c,b?.key,b);
+});
+r.put("/platform/plans/:key",async c=>{
+ const b=await c.req.json<any>().catch(()=>null);
+ return savePlan(c,c.req.param("key"),b);
 });
 
 r.get("/platform/subscription-requests",async c=>{
