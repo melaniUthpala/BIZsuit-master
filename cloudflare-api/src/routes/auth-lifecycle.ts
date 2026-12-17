@@ -1,0 +1,270 @@
+import { Hono } from "hono";
+import { verifyPassword } from "../lib/password-hash";
+import { issueBizSuitTokenPair, verifyBizSuitToken } from "../lib/jwt";
+
+type Env = {
+  Bindings: {
+    DB: D1Database;
+    JWT_SECRET: string;
+  };
+  Variables: {
+    authUser?: { id: string; email: string; full_name: string | null; profile_photo: string | null; platform_role: string | null };
+    authClaims?: Awaited<ReturnType<typeof verifyBizSuitToken>>;
+  };
+};
+
+const router = new Hono<Env>();
+const encoder = new TextEncoder();
+
+function jsonError(c: any, status: number, detail: string) {
+  return c.json({ detail }, status);
+}
+
+async function rateLimit(db: D1Database, secret: string, scope: string, identifier: string, maxHits: number) {
+  const keyMaterial = await crypto.subtle.importKey("raw", encoder.encode(secret), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+  const digest = new Uint8Array(await crypto.subtle.sign("HMAC", keyMaterial, encoder.encode(scope + ":" + identifier)));
+  const key = Array.from(digest, (b) => b.toString(16).padStart(2, "0")).join("");
+  const now = Math.floor(Date.now() / 1000);
+  const start = now - (now % 900);
+  const row = await db.prepare(`
+    INSERT INTO auth_rate_limits (bucket_key, window_started_at, hit_count)
+    VALUES (?, ?, 1)
+    ON CONFLICT(bucket_key) DO UPDATE SET
+      hit_count = CASE WHEN auth_rate_limits.window_started_at <= ? THEN 1 ELSE auth_rate_limits.hit_count + 1 END,
+      window_started_at = CASE WHEN auth_rate_limits.window_started_at <= ? THEN excluded.window_started_at ELSE auth_rate_limits.window_started_at END
+    WHERE auth_rate_limits.window_started_at <= ? OR auth_rate_limits.hit_count < ?
+    RETURNING hit_count
+  `).bind(key, start, now - 900, now - 900, now - 900, maxHits).first();
+  return row !== null;
+}
+
+async function issueTokens(c: any, user: any, membership: any | null, sessionId: string) {
+  const platform = !membership;
+  const identity = {
+    sub: user.id,
+    tenant_id: membership?.tenant_id ?? null,
+    role: membership?.role ?? user.platform_role ?? "platform",
+    staff_id: membership?.id ?? null,
+    sid: sessionId,
+    sv: Number(membership?.session_version ?? 1),
+  };
+  const pair = await issueBizSuitTokenPair(identity, c.env.JWT_SECRET);
+  const response: Record<string, unknown> = {
+    success: true,
+    ...{ access_token: pair.accessToken, refresh_token: pair.refreshToken },
+    token_type: "bearer",
+    account_type: platform ? "platform" : "business",
+    tenant_id: membership?.tenant_id ?? null,
+    role: membership?.role ?? null,
+    platform_role: user.platform_role ?? null,
+    user: {
+      id: user.id,
+      email: user.email,
+      full_name: user.full_name ?? membership?.full_name ?? null,
+      profile_photo: user.profile_photo ?? null,
+      role: membership?.role ?? null,
+      staff_id: membership?.id ?? null,
+    },
+    business_name: membership?.business_name ?? null,
+    subscription: null,
+  };
+  return response;
+}
+
+async function requireAccess(c: any, next: () => Promise<void>) {
+  const header = c.req.header("Authorization") || "";
+  const match = /^Bearer\s+(.+)$/i.exec(header);
+  if (!match) return jsonError(c, 401, "Not authenticated");
+  try {
+    const claims = await verifyBizSuitToken(match[1], c.env.JWT_SECRET, "access");
+    const session = await c.env.DB.prepare(`
+      SELECT s.id, s.user_id, s.tenant_id, s.staff_id, s.kind, s.revoked_at,
+             gu.is_active AS user_active, tc.status AS tenant_status,
+             tc.session_version, u.role AS membership_role, u.is_active AS membership_active
+      FROM user_sessions s
+      INNER JOIN global_users gu ON gu.id = s.user_id
+      LEFT JOIN tenant_configs tc ON tc.vendor_id = s.tenant_id
+      LEFT JOIN users u ON u.id = s.staff_id AND u.tenant_id = s.tenant_id
+      WHERE s.id = ? AND s.user_id = ? LIMIT 1
+    `).bind(claims.sid, claims.sub).first<any>();
+    if (!session || session.revoked_at || session.user_active !== 1) return jsonError(c, 401, "Session expired. Please sign in again.");
+    if (claims.tenant_id) {
+      if (session.kind !== "business" || session.tenant_id !== claims.tenant_id ||
+          session.staff_id !== claims.staff_id || session.membership_active !== 1 ||
+          session.tenant_status !== "active" || Number(session.session_version ?? 1) !== claims.sv ||
+          session.membership_role !== claims.role) {
+        return jsonError(c, 401, "Business session is no longer active. Please sign in again.");
+      }
+    } else if (session.kind !== "platform" || !claims.role) {
+      return jsonError(c, 401, "Platform session is no longer active.");
+    }
+    c.set("authClaims", claims);
+    c.set("authUser", { id: claims.sub });
+    await next();
+  } catch {
+    return jsonError(c, 401, "Invalid or expired access token");
+  }
+}
+
+router.post("/login", async (c) => {
+  const body = await c.req.json<{ email?: unknown; password?: unknown }>().catch(() => ({} as { email?: unknown; password?: unknown }));
+  const identifier = typeof body.email === "string" ? body.email.trim().toLowerCase() : "";
+  if (identifier.length < 3 || identifier.length > 254 || typeof body.password !== "string" || body.password.length < 1 || body.password.length > 128) {
+    return jsonError(c, 422, "Please provide a valid email/phone and password.");
+  }
+  if (!(await rateLimit(c.env.DB, c.env.JWT_SECRET, "login", identifier, 20))) {
+    return jsonError(c, 429, "Too many sign-in attempts. Please try again later.");
+  }
+  const user = await c.env.DB.prepare(`
+    SELECT id, email, phone, full_name, profile_photo, password_hash, is_active, platform_role
+    FROM global_users
+    WHERE lower(email) = ? OR phone = ? LIMIT 1
+  `).bind(identifier, identifier.replace(/\s/g, "")).first<any>();
+  if (!user || user.is_active !== 1 || !(await verifyPassword(body.password, user.password_hash))) {
+    return jsonError(c, 401, "Incorrect email/phone or password. If this account still uses the legacy password format, complete password reset first.");
+  }
+
+  let membership: any | null = null;
+  if (!user.platform_role) {
+    membership = await c.env.DB.prepare(`
+      SELECT u.id, u.tenant_id, u.full_name, u.role, tc.session_version,
+             COALESCE(bs.business_name, gv.name) AS business_name, tc.status AS tenant_status
+      FROM users u
+      INNER JOIN global_vendors gv ON gv.id = u.tenant_id
+      LEFT JOIN business_settings bs ON bs.tenant_id = u.tenant_id
+      LEFT JOIN tenant_configs tc ON tc.vendor_id = u.tenant_id
+      WHERE lower(u.username) = lower(?) AND u.is_active = 1
+      ORDER BY u.created_at ASC LIMIT 1
+    `).bind(user.email).first<any>();
+    if (!membership) return jsonError(c, 401, "This account is not active for any business.");
+    if (membership.tenant_status && membership.tenant_status !== "active") return jsonError(c, 403, "This business account is suspended.");
+  }
+
+  const sessionId = crypto.randomUUID();
+  const device = (c.req.header("user-agent") || "Unknown device").slice(0, 120);
+  const ip = (c.req.header("CF-Connecting-IP") || "").slice(0, 64) || null;
+  await c.env.DB.prepare(`
+    INSERT INTO user_sessions (id, user_id, tenant_id, staff_id, kind, device, ip, last_seen_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+  `).bind(sessionId, user.id, membership?.tenant_id ?? null, membership?.id ?? null, membership ? "business" : "platform", device, ip, new Date().toISOString()).run();
+  return c.json(await issueTokens(c, user, membership, sessionId));
+});
+
+router.post("/refresh", async (c) => {
+  const body = await c.req.json<{ refresh_token?: unknown }>().catch(() => ({} as { refresh_token?: unknown }));
+  if (typeof body.refresh_token !== "string" || body.refresh_token.length < 10 || body.refresh_token.length > 2048) {
+    return jsonError(c, 422, "A valid refresh token is required.");
+  }
+  try {
+    const claims = await verifyBizSuitToken(body.refresh_token, c.env.JWT_SECRET, "refresh");
+    const row = await c.env.DB.prepare(`
+      SELECT s.id, s.user_id, s.tenant_id, s.staff_id, s.kind, s.revoked_at,
+             gu.email, gu.full_name, gu.profile_photo, gu.platform_role, gu.is_active,
+             tc.status AS tenant_status, tc.session_version,
+             u.role, u.full_name AS member_name, u.is_active AS membership_active,
+             COALESCE(bs.business_name, gv.name) AS business_name
+      FROM user_sessions s
+      INNER JOIN global_users gu ON gu.id = s.user_id
+      LEFT JOIN tenant_configs tc ON tc.vendor_id = s.tenant_id
+      LEFT JOIN users u ON u.id = s.staff_id AND u.tenant_id = s.tenant_id
+      LEFT JOIN global_vendors gv ON gv.id = s.tenant_id
+      LEFT JOIN business_settings bs ON bs.tenant_id = s.tenant_id
+      WHERE s.id = ? AND s.user_id = ? LIMIT 1
+    `).bind(claims.sid, claims.sub).first<any>();
+    if (!row || row.revoked_at || row.is_active !== 1) return jsonError(c, 401, "Session expired. Please sign in again.");
+    let membership: any | null = null;
+    if (claims.tenant_id) {
+      if (row.kind !== "business" || row.tenant_id !== claims.tenant_id || row.staff_id !== claims.staff_id ||
+          row.membership_active !== 1 || row.tenant_status !== "active" ||
+          Number(row.session_version ?? 1) !== claims.sv || row.role !== claims.role) {
+        return jsonError(c, 401, "Business membership is no longer active. Please sign in again.");
+      }
+      membership = { id: row.staff_id, tenant_id: row.tenant_id, role: row.role, full_name: row.member_name,
+        business_name: row.business_name, session_version: row.session_version };
+    } else if (row.kind !== "platform" || !row.platform_role) {
+      return jsonError(c, 401, "Platform session is no longer active.");
+    }
+    await c.env.DB.prepare("UPDATE user_sessions SET last_seen_at = ? WHERE id = ? AND revoked_at IS NULL")
+      .bind(new Date().toISOString(), row.id).run();
+    return c.json(await issueTokens(c, row, membership, row.id));
+  } catch {
+    return jsonError(c, 401, "Session expired. Please sign in again.");
+  }
+});
+
+router.post("/logout", async (c) => {
+  const header = c.req.header("Authorization") || "";
+  const match = /^Bearer\s+(.+)$/i.exec(header);
+  if (match) {
+    try {
+      const claims = await verifyBizSuitToken(match[1], c.env.JWT_SECRET, "access");
+      await c.env.DB.prepare(`
+        UPDATE user_sessions SET revoked_at = ?, revoked_reason = 'Signed out'
+        WHERE id = ? AND user_id = ? AND revoked_at IS NULL
+      `).bind(new Date().toISOString(), claims.sid, claims.sub).run();
+    } catch {
+      // Match the source API: logout is idempotent for invalid or expired access tokens.
+    }
+  }
+  return c.json({ success: true });
+});
+
+router.get("/me", requireAccess, async (c) => {
+  const claims = c.get("authClaims")!;
+  const user = await c.env.DB.prepare("SELECT id, email, phone, full_name, profile_photo, platform_role FROM global_users WHERE id = ?")
+    .bind(claims.sub).first<any>();
+  if (!user) return jsonError(c, 401, "Account not found");
+  if (!claims.tenant_id) return c.json({ id: user.id, email: user.email, full_name: user.full_name, platform_role: user.platform_role, account_type: "platform" });
+  const member = await c.env.DB.prepare("SELECT id, full_name, role, tenant_id FROM users WHERE id = ? AND tenant_id = ? AND is_active = 1")
+    .bind(claims.staff_id, claims.tenant_id).first<any>();
+  if (!member) return jsonError(c, 401, "Business membership not found");
+  return c.json({ account_type: "business", staff_id: member.id, id: user.id, email: user.email, phone: user.phone,
+    full_name: user.full_name || member.full_name, profile_photo: user.profile_photo, role: member.role, tenant_id: member.tenant_id });
+});
+
+router.get("/businesses", requireAccess, async (c) => {
+  const claims = c.get("authClaims")!;
+  if (!claims.tenant_id) return c.json([]);
+  const user = await c.env.DB.prepare("SELECT email FROM global_users WHERE id = ? AND is_active = 1").bind(claims.sub).first<{ email: string }>();
+  if (!user) return jsonError(c, 401, "Account not found");
+  const rows = await c.env.DB.prepare(`
+    SELECT u.tenant_id, COALESCE(bs.business_name, gv.name) AS business_name, gv.business_type,
+           u.role, CASE WHEN tc.status IS NULL OR tc.status = 'active' THEN 1 ELSE 0 END AS active
+    FROM users u INNER JOIN global_vendors gv ON gv.id = u.tenant_id
+    LEFT JOIN business_settings bs ON bs.tenant_id = u.tenant_id
+    LEFT JOIN tenant_configs tc ON tc.vendor_id = u.tenant_id
+    WHERE lower(u.username) = lower(?) AND u.is_active = 1 ORDER BY u.created_at
+  `).bind(user.email).all<any>();
+  return c.json((rows.results || []).map((r: any) => ({ ...r, active: r.active === 1 })));
+});
+
+router.post("/switch-business", requireAccess, async (c) => {
+  const claims = c.get("authClaims")!;
+  const body = await c.req.json<{ tenant_id?: unknown }>().catch(() => ({} as { tenant_id?: unknown }));
+  if (typeof body.tenant_id !== "string" || body.tenant_id.length < 1 || body.tenant_id.length > 64) {
+    return jsonError(c, 422, "A valid business is required.");
+  }
+  const user = await c.env.DB.prepare("SELECT id, email, full_name, profile_photo, platform_role, is_active FROM global_users WHERE id = ?")
+    .bind(claims.sub).first<any>();
+  if (!user || user.is_active !== 1 || user.platform_role) return jsonError(c, 401, "Account not available.");
+  const membership = await c.env.DB.prepare(`
+    SELECT u.id, u.tenant_id, u.full_name, u.role, tc.session_version,
+           COALESCE(bs.business_name, gv.name) AS business_name, tc.status AS tenant_status
+    FROM users u INNER JOIN global_vendors gv ON gv.id = u.tenant_id
+    LEFT JOIN business_settings bs ON bs.tenant_id = u.tenant_id
+    LEFT JOIN tenant_configs tc ON tc.vendor_id = u.tenant_id
+    WHERE u.tenant_id = ? AND lower(u.username) = lower(?) AND u.is_active = 1 LIMIT 1
+  `).bind(body.tenant_id, user.email).first<any>();
+  if (!membership) return jsonError(c, 403, "You do not have access to this business.");
+  if (membership.tenant_status && membership.tenant_status !== "active") return jsonError(c, 403, "This business account is suspended.");
+  const sessionId = crypto.randomUUID();
+  await c.env.DB.prepare(`
+    INSERT INTO user_sessions (id, user_id, tenant_id, staff_id, kind, device, ip, last_seen_at)
+    VALUES (?, ?, ?, ?, 'business', ?, ?, ?)
+  `).bind(sessionId, user.id, membership.tenant_id, membership.id,
+    (c.req.header("user-agent") || "Unknown device").slice(0, 120),
+    (c.req.header("CF-Connecting-IP") || "").slice(0, 64) || null, new Date().toISOString()).run();
+  return c.json(await issueTokens(c, user, membership, sessionId));
+});
+
+export default router;
