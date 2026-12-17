@@ -53,10 +53,12 @@ async function listCustomers(c: Context<BusinessAuthEnv>) {
   const rows = await c.env.DB.prepare(`SELECT ${FIELDS} FROM customers WHERE ${clause} ORDER BY ${order} LIMIT ? OFFSET ?`)
     .bind(...args, limit, offset).all<Record<string, unknown>>();
   if (!rows.success || !total || !counts) return c.json({ success: false, error: { code: "DATABASE_ERROR", message: "Could not load customers" } }, 503);
-  return c.json({ success: true, items: rows.results.map(serialize), total: total.total, counts: {
+  c.header("X-Total-Count", String(total.total));
+  c.header("X-Counts", JSON.stringify({
     Gold: counts.Gold || 0, Silver: counts.Silver || 0, Bronze: counts.Bronze || 0,
     all: counts.all_count || 0, opted_in: counts.opted_in || 0,
-  }, limit, offset });
+  }));
+  return c.json(rows.results.map(serialize));
 }
 
 async function getCustomer(c: Context<BusinessAuthEnv>) {
@@ -69,7 +71,7 @@ async function getCustomer(c: Context<BusinessAuthEnv>) {
   const orders = await c.env.DB.prepare(`SELECT id,code,invoice_no,total_amount,type,channel,status,created_at
     FROM orders WHERE customer_id=? AND tenant_id=? ORDER BY created_at DESC LIMIT 50`).bind(id, tenantId).all<Record<string, unknown>>();
   if (!orders.success) return c.json({ success: false, error: { code: "DATABASE_ERROR", message: "Could not load customer orders" } }, 503);
-  return c.json({ success: true, customer: { ...serialize(row), orders: orders.results } });
+  return c.json({ ...serialize(row), orders: orders.results });
 }
 
 async function createCustomer(c: Context<BusinessAuthEnv>) {
@@ -92,7 +94,7 @@ async function createCustomer(c: Context<BusinessAuthEnv>) {
   const result = await c.env.DB.prepare("INSERT INTO customers (id,tenant_id,name,phone,email,notes,marketing_opt_in) VALUES (?,?,?,?,?,?,?)")
     .bind(id, tenantId, name.trim(), normalizedPhone, email ?? null, notes ?? null, marketing === true ? 1 : 0).run();
   if (!result.success) return c.json({ success: false, error: { code: "DATABASE_ERROR", message: "Could not create customer" } }, 503);
-  return c.json({ success: true, customer: { id, name: name.trim(), phone: normalizedPhone, email: email ?? null, notes: notes ?? null, marketing_opt_in: marketing === true, points: 0, total_spent: 0, visits: 0, tier: "Bronze" } }, 201);
+  return c.json({ id, name: name.trim(), phone: normalizedPhone, email: email ?? null, notes: notes ?? null, marketing_opt_in: marketing === true, points: 0, total_spent: 0, visits: 0, tier: "Bronze" }, 201);
 }
 
 async function updateCustomer(c: Context<BusinessAuthEnv>) {
@@ -134,7 +136,7 @@ async function updateCustomer(c: Context<BusinessAuthEnv>) {
   const result=await c.env.DB.prepare(`UPDATE customers SET ${sets.join(",")} WHERE id=? AND tenant_id=?`).bind(...values,id,tenantId).run();
   if (!result.success) return c.json({ success:false,error:{code:"DATABASE_ERROR",message:"Could not update customer"} },503);
   const updated=await c.env.DB.prepare(`SELECT ${FIELDS} FROM customers WHERE id=? AND tenant_id=?`).bind(id,tenantId).first<Record<string,unknown>>();
-  return c.json({success:true,customer:updated?serialize(updated):null});
+  return c.json(updated?serialize(updated):null);
 }
 
 customers.get("/customers", requireBusinessPermission("customers.view"), listCustomers);
@@ -143,11 +145,11 @@ customers.get("/customers/lookup", requireBusinessPermission("customers.view"), 
   if(!PHONE_RE.test(phone)) return c.json({success:false,error:{code:"VALIDATION_ERROR",message:"Invalid phone number"}},400);
   const row=await c.env.DB.prepare(`SELECT ${FIELDS} FROM customers WHERE tenant_id=? AND phone=? LIMIT 1`).bind(tenantId,phone.replace(/\s/g,"")).first<Record<string,unknown>>();
   if(!row) return c.json({success:false,error:{code:"NOT_FOUND",message:"Customer not found"}},404);
-  return c.json({success:true,customer:serialize(row)});
+  return c.json(serialize(row));
 });
 customers.get("/customers/:id", requireBusinessPermission("customers.view"), getCustomer);
 customers.post("/customers", requireBusinessPermission("customers.manage"), createCustomer);
-customers.patch("/customers/:id", requireBusinessPermission("customers.manage"), updateCustomer);
+customers.patch("/customers/:id", requireBusinessPermission("customers.manage"), updateCustomer);\ncustomers.put("/customers/:id", requireBusinessPermission("customers.manage"), updateCustomer);
 customers.get("/crm/customers", requireBusinessPermission("customers.view"), listCustomers);
 customers.get("/crm/customers/lookup", requireBusinessPermission("customers.view"), async (c) => {
   const tenantId=c.get("businessPrincipal").tenantId, phone=c.req.query("phone")||"";
@@ -158,6 +160,6 @@ customers.get("/crm/customers/lookup", requireBusinessPermission("customers.view
 });
 customers.get("/crm/customers/:id", requireBusinessPermission("customers.view"), getCustomer);
 customers.post("/crm/customers", requireBusinessPermission("customers.manage"), createCustomer);
-customers.patch("/crm/customers/:id", requireBusinessPermission("customers.manage"), updateCustomer);
+customers.patch("/crm/customers/:id", requireBusinessPermission("customers.manage"), updateCustomer);\ncustomers.put("/crm/customers/:id", requireBusinessPermission("customers.manage"), updateCustomer);
 
 export default customers;
