@@ -77,7 +77,7 @@ async function requireAccess(c: any, next: () => Promise<void>) {
   if (!match) return jsonError(c, 401, "Not authenticated");
   try {
     const claims = await verifyBizSuitToken(match[1], c.env.JWT_SECRET, "access");
-    const session = await c.env.DB.prepare(`
+    const session = (await c.env.DB.prepare(`
       SELECT s.id, s.user_id, s.tenant_id, s.staff_id, s.kind, s.revoked_at,
              gu.is_active AS user_active, tc.status AS tenant_status,
              tc.session_version, u.role AS membership_role, u.is_active AS membership_active
@@ -170,7 +170,7 @@ router.post("/refresh", async (c) => {
       LEFT JOIN global_vendors gv ON gv.id = s.tenant_id
       LEFT JOIN business_settings bs ON bs.tenant_id = s.tenant_id
       WHERE s.id = ? AND s.user_id = ? LIMIT 1
-    `).bind(claims.sid, claims.sub).first();
+    `).bind(claims.sid, claims.sub).first()) as any;
     if (!row || row.revoked_at || row.is_active !== 1) return jsonError(c, 401, "Session expired. Please sign in again.");
     let membership: any | null = null;
     if (claims.tenant_id) {
