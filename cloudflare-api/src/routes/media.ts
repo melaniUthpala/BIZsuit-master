@@ -9,7 +9,7 @@ const router = new Hono<Env>();
 const MAX_BYTES = 10 * 1024 * 1024;
 const TYPES = new Set(["image/jpeg", "image/png", "image/webp"]);
 const keyFor = (tenantId: string, id: string) => `${tenantId}/${id}`;
-const fail = (c: any, status: number, code: string, message: string) =>
+const fail = (c: any, status: 400 | 404 | 413 | 415 | 503, code: string, message: string) =>
   c.json({ success: false, error: { code, message } }, status);
 
 router.post("/media/upload", requireBusinessAuth, requireBusinessRoles("owner", "manager"), async (c) => {
@@ -27,7 +27,7 @@ router.post("/media/upload", requireBusinessAuth, requireBusinessRoles("owner", 
     httpMetadata: { contentType: file.type.toLowerCase(), cacheControl: "private, no-store" },
     customMetadata: { tenantId, originalName: (file.name || "upload").replace(/[\\/\\r\\n]/g, "_").slice(0, 120) },
   });
-  return c.json({ id, content_type: file.type.toLowerCase(), size: file.size }, 201);
+  return c.json({ id, content_type: contentType, size: file.size }, 201);
 });
 
 router.get("/media/:id", requireBusinessAuth, async (c) => {
