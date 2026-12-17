@@ -58,15 +58,65 @@ r.get("/platform/overview",async c=>{
  return c.json({businesses:Object.fromEntries(businesses.results.map((x:any)=>[x.status,Number(x.n)])),payment_requests:Object.fromEntries(requests.results.map((x:any)=>[x.status,Number(x.n)])),total_businesses:Number(owners?.n||0),subscription_records:Number(revenue?.n||0),renewals_due_7_days:Number(expiring?.n||0)});
 });
 
+
+const businessAccess=(paidUntil:string|null,graceDays:number,kind:string|null)=>{
+ if(!paidUntil)return {state:"lapsed",kind,paid_until:null,days_left:0,locked:true};
+ const paid=Date.parse(paidUntil),now=Date.now(),lockAt=paid+graceDays*86400000;
+ const days=(paid-now)/86400000;
+ const state=now>=lockAt?"lapsed":now>=paid?"grace":kind==="trial"||kind==="development"?kind:"active";
+ return {state,kind,label:kind==="trial"?"Free demo":kind==="development"?"Development access":null,
+  paid_until:new Date(paid).toISOString(),lock_at:new Date(lockAt).toISOString(),
+  days_left:kind==="development"?null:days>0?Math.max(0,Math.ceil(days)):0,locked:now>=lockAt};
+};
 r.get("/platform/businesses",async c=>{
- const q=(c.req.query("q")||"").trim(),status=c.req.query("status"),limit=Math.min(200,Math.max(1,Number(c.req.query("limit")||50))),offset=Math.max(0,Number(c.req.query("offset")||0));
- const rows=await c.env.DB.prepare(`SELECT gv.id,gv.name,gv.business_type,gv.created_at,tc.status,tc.status_reason,tc.plan_key,tc.paid_until,tc.admin_notes,
- (SELECT COUNT(*) FROM users u WHERE u.tenant_id=gv.id AND u.is_active=1) AS staff_count,
- (SELECT username FROM users u WHERE u.tenant_id=gv.id AND u.role='owner' ORDER BY created_at LIMIT 1) AS owner_email
+ const q=(c.req.query("q")||"").trim().slice(0,80),status=c.req.query("status")||"",plan=c.req.query("plan")||"";
+ const access=c.req.query("access")||"",limit=Math.min(200,Math.max(1,Number(c.req.query("limit")||50))),offset=Math.max(0,Number(c.req.query("offset")||0));
+ const withCounts=c.req.query("with_counts")==="true";
+ if(status&&!["active","suspended","deleted"].includes(status))return fail(c,422,"INVALID_STATUS","Invalid business status");
+ if(access&&!["locked","trial","development","active","expiring"].includes(access))return fail(c,422,"INVALID_ACCESS","Invalid access filter");
+ const setting=await c.env.DB.prepare("SELECT value FROM platform_settings WHERE key='grace_days'").first<any>();
+ const graceDays=Math.max(0,Math.min(60,Number(parse(setting?.value,0)||0)));
+ const rows=await c.env.DB.prepare(`SELECT gv.id,gv.name,COALESCE(gv.business_type,'restaurant') AS business_type,gv.created_at,
+  COALESCE(tc.status,'active') AS status,tc.status_reason,tc.plan_key,tc.paid_until,tc.lapsed_at,tc.admin_notes,
+  (SELECT u.id FROM users u WHERE u.tenant_id=gv.id AND u.role='owner' ORDER BY u.created_at LIMIT 1) AS owner_id,
+  (SELECT u.username FROM users u WHERE u.tenant_id=gv.id AND u.role='owner' ORDER BY u.created_at LIMIT 1) AS owner_email,
+  (SELECT u.full_name FROM users u WHERE u.tenant_id=gv.id AND u.role='owner' ORDER BY u.created_at LIMIT 1) AS owner_name,
+  (SELECT gu.phone FROM users u JOIN global_users gu ON lower(gu.email)=lower(u.username) WHERE u.tenant_id=gv.id AND u.role='owner' ORDER BY u.created_at LIMIT 1) AS owner_phone,
+  (SELECT COUNT(*) FROM users u WHERE u.tenant_id=gv.id AND u.is_active=1) AS staff_count,
+  (SELECT MAX(o.created_at) FROM orders o WHERE o.tenant_id=gv.id) AS last_activity_at,
+  COALESCE(tc.paid_until,(SELECT MAX(s.end_date) FROM subscriptions s WHERE s.vendor_id=gv.id)) AS effective_paid_until,
+  (SELECT s.snap_entitlements FROM subscriptions s WHERE s.vendor_id=gv.id AND s.start_date<=? AND s.end_date>? ORDER BY s.start_date DESC LIMIT 1) AS current_snapshot,
+  (SELECT s.snap_entitlements FROM subscriptions s WHERE s.vendor_id=gv.id ORDER BY s.start_date DESC LIMIT 1) AS latest_snapshot
  FROM global_vendors gv LEFT JOIN tenant_configs tc ON tc.vendor_id=gv.id
- WHERE (?='' OR gv.name LIKE '%'||?||'%' OR gv.id LIKE '%'||?||'%')
- AND (? IS NULL OR tc.status=?) ORDER BY gv.created_at DESC LIMIT ? OFFSET ?`).bind(q,q,q,status||null,status||null,limit,offset).all<any>();
- return c.json(rows.results);
+ WHERE (?='' OR gv.name LIKE '%'||?||'%' OR gv.id LIKE '%'||?||'%' OR EXISTS(SELECT 1 FROM users u WHERE u.tenant_id=gv.id AND u.role='owner' AND u.username LIKE '%'||?||'%'))
+ AND (?='' OR COALESCE(tc.status,'active')=?)
+ AND (?='' OR COALESCE(tc.plan_key,'pro')=?) ORDER BY gv.created_at DESC LIMIT 10000`)
+ .bind(new Date().toISOString(),new Date().toISOString(),q,q,q,q,status,status,plan,plan).all<any>();
+ const all=(rows.results||[]).map((row:any)=>{
+  const current=parse<any>(row.current_snapshot,null),latest=parse<any>(row.latest_snapshot,{});
+  const kind=current?.kind||latest?.kind||null,paidUntil=row.effective_paid_until||null;
+  const accessInfo=businessAccess(paidUntil,graceDays,kind);
+  return {id:row.id,name:row.name,business_type:row.business_type,status:row.status,status_reason:row.status_reason,
+   plan_key:row.plan_key||"pro",owner:{name:row.owner_name||null,email:row.owner_email||null,phone:row.owner_phone||null},
+   staff_count:Number(row.staff_count||0),created_at:row.created_at,paid_until:paidUntil,
+   subscription_status:!paidUntil?"none":["lapsed","grace"].includes(accessInfo.state)?"expired":"active",
+   last_activity_at:row.last_activity_at||null,access:accessInfo,locked:accessInfo.locked,lapsed_at:row.lapsed_at||null};
+ });
+ const counts:Record<string,number>={all:all.length,locked:0,trial:0,development:0,active:0,expiring:0};
+ const now=Date.now();
+ for(const item of all){
+  if(item.locked)counts.locked++;
+  if(item.access.state==="trial")counts.trial++;
+  if(item.access.state==="development")counts.development++;
+  if(item.paid_until&&Date.parse(item.paid_until)>now)counts.active++;
+  if(item.paid_until&&Date.parse(item.paid_until)>now&&Date.parse(item.paid_until)<=now+7*86400000)counts.expiring++;
+ }
+ const filtered=access==="locked"?all.filter(x=>x.locked):
+  access==="trial"?all.filter(x=>x.access.state==="trial"):
+  access==="development"?all.filter(x=>x.access.state==="development"):
+  access==="active"?all.filter(x=>x.paid_until&&Date.parse(x.paid_until)>now):
+  access==="expiring"?all.filter(x=>x.paid_until&&Date.parse(x.paid_until)>now&&Date.parse(x.paid_until)<=now+7*86400000):all;
+ return c.json({total:filtered.length,items:filtered.slice(offset,offset+limit),counts:withCounts?counts:null});
 });
 r.get("/platform/businesses/:id",async c=>{
  const id=c.req.param("id");if(!uuid(id))return fail(c,422,"INVALID_ID","Invalid business id");
