@@ -13,7 +13,7 @@ APP_VERSION_CODE=1
 
 Replace the example with the actual deployed BIZsuit API URL. Before building, open `https://YOUR-REAL-BIZSUIT-API-DOMAIN/health` and confirm the response reports `status: "ok"`, `checks.database: "ok"`, and a version. The Android build script performs this check itself and stops if the API is unreachable, the database is unhealthy, or the URL points to the incomplete Cloudflare Worker.
 
-For a same-Wi-Fi demonstration only, the URL may use the host PC's LAN address, for example `http://192.168.1.20:8000/api/v1`. The Android phone and API host must remain on the same network. Do not use this LAN option if Sir will install the APK somewhere else.
+For a same-Wi-Fi demonstration only, the URL may use the host PC's LAN address, for example `http://192.168.1.20:8000/api/v1`. The Android phone and API host must remain on the same network. Do not use this LAN option if Sir will install the APK somewhere else. On Windows, run `ipconfig` and use the **IPv4 Address** under the active Wi-Fi/Ethernet adapter (not the Docker virtual adapter); make sure Windows Firewall allows inbound TCP port 8000. Example: `APK_API_URL=http://192.168.1.20:8000/api/v1`.
 
 ## 2. Build the APK on Windows / macOS / Linux
 
