@@ -33,6 +33,11 @@ describe("Cloudflare platform parity routes", () => {
     ["POST","/api/v1/platform/tax/presets"],
     ["POST","/api/v1/platform/tax/presets/FOOD/rates"],
     ["GET","/api/v1/platform/jobs"],
+    ["POST","/api/v1/platform/jobs/subscription-check"],
+    ["POST","/api/v1/platform/businesses/00000000-0000-4000-8000-000000000000/quote"],
+    ["POST","/api/v1/platform/businesses/00000000-0000-4000-8000-000000000000/subscriptions"],
+    ["POST","/api/v1/platform/businesses/00000000-0000-4000-8000-000000000000/demo"],
+    ["POST","/api/v1/platform/businesses/00000000-0000-4000-8000-000000000000/development"],
   ])("%s %s requires platform authentication", async (method,path) => {
     const response=await app.request(path,{method},env);
     expect(response.status).toBe(401);
