@@ -107,14 +107,15 @@ This section supersedes the older scaffold-only checklist above where they confl
 - [x] Tenant-prefixed authenticated R2 media upload/read/delete handlers; actual R2 binding and bucket provisioning remain outstanding.
 
 ### Current automated verification
-The last fully successful CI run before the newest owner-watch, payroll, and legacy AI-alias commits was run `50009452215` on commit `61c7253`. New commits trigger fresh validation; only the latest run matching the current PR head can be used as the final verification result. CI validates D1 migration SQL against SQLite, production dependency audit, TypeScript, and unit tests. It does not validate live Cloudflare bindings, PostgreSQL data transfer, or full client/server contract parity.
+Latest successful CI for the current PR head `3dc2100df558991e178f9b0e497cfc92b507d116` is run `50022887161`. D1 migration validation, production dependency audit, TypeScript typecheck, and unit tests all passed. CI does not validate live Cloudflare bindings, PostgreSQL data transfer, provider delivery, or full client/server contract parity.
 
 ### Still incomplete — do not switch production
 - [ ] Complete final ORM-vs-all-67-Alembic schema reconciliation, including every column, constraint, index, default, trigger/immutability rule and tenant relationship. The checked-in D1 schema must not be assumed equivalent just because its migration applies to SQLite.
 - [ ] Implement and independently verify a repeatable PostgreSQL snapshot export → D1 import pipeline with parent-first ordering, exact decimal/JSON conversion, row-count checks, per-tenant checks, financial/inventory/loyalty/payroll reconciliation and orphan detection.
-- [ ] Port and test inbound aggregator/channel webhooks with HMAC verification, replay/idempotency protection and safe order/payment/stock settlement parity.
+- [x] Add signed inbound aggregator/channel webhook intake with HMAC verification, tenant-scoped product/customer resolution, channel pricing, rate limiting and external-order idempotency.
+- [ ] Complete prepaid aggregator invoice/payment/stock/loyalty/offer settlement parity and verify real-provider onboarding/webhooks.
 - [ ] Complete frontend/mobile endpoint-by-endpoint contract tests. The production API URL remains unchanged.
-- [ ] Wire transactional email events (receipts, welcome, loyalty, offer announcements and reminders) through a durable/retryable provider workflow, respecting customer marketing consent. Current email routes support template editing, preview, test send and logs only.
+- [ ] Wire transactional email events (receipts, welcome, loyalty, offer announcements and reminders) through a durable/retryable provider workflow, respecting customer marketing consent. Current email routes support template editing, preview, test send, logs, and online-order accepted/rejected notifications; durable retries and receipt/welcome/loyalty/offer/reminder event coverage remain incomplete.
 - [ ] Provision and test the private R2 bucket, media bulk copy, retention, malware scanning and restore.
 - [ ] Deploy an isolated staging Worker with staging-only D1/KV/R2/secrets, run smoke and cross-tenant tests, backup/restore and rollback rehearsal.
 - [ ] Obtain owner approval before production data import, API-origin switch or production deployment.
