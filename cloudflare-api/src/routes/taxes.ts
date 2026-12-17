@@ -32,11 +32,11 @@ r.use("*", requireBusinessAuth);
 
 async function overview(c: any) {
   const tenant = c.get("businessPrincipal").tenantId;
-  const settings = await c.env.DB.prepare("SELECT gst_registration,gstin,prices_include_tax,default_tax_class_id FROM business_settings WHERE tenant_id=?").bind(tenant).first<any>();
+  const settings = await c.env.DB.prepare("SELECT gst_registration,gstin,prices_include_tax,default_tax_class_id FROM business_settings WHERE tenant_id=?").bind(tenant).first();
   if (!settings) return null;
-  const classes = await c.env.DB.prepare("SELECT * FROM tax_classes WHERE tenant_id=? ORDER BY is_active DESC,name COLLATE NOCASE").bind(tenant).all<any>();
-  const rates = await c.env.DB.prepare("SELECT tr.* FROM tax_class_rates tr JOIN tax_classes tc ON tc.id=tr.tax_class_id WHERE tc.tenant_id=? ORDER BY tr.effective_from DESC").bind(tenant).all<any>();
-  const counts = await c.env.DB.prepare("SELECT tax_class_id,COUNT(*) AS n FROM products WHERE tenant_id=? AND is_active=1 GROUP BY tax_class_id").bind(tenant).all<any>();
+  const classes = await c.env.DB.prepare("SELECT * FROM tax_classes WHERE tenant_id=? ORDER BY is_active DESC,name COLLATE NOCASE").bind(tenant).all();
+  const rates = await c.env.DB.prepare("SELECT tr.* FROM tax_class_rates tr JOIN tax_classes tc ON tc.id=tr.tax_class_id WHERE tc.tenant_id=? ORDER BY tr.effective_from DESC").bind(tenant).all();
+  const counts = await c.env.DB.prepare("SELECT tax_class_id,COUNT(*) AS n FROM products WHERE tenant_id=? AND is_active=1 GROUP BY tax_class_id").bind(tenant).all();
   const countMap = new Map(counts.results.map((x: any) => [x.tax_class_id ?? null, Number(x.n)]));
   const now = new Date().toISOString();
   const byClass = new Map<string, any[]>();
@@ -68,8 +68,8 @@ async function overview(c: any) {
 
 r.get("/taxes", requireBusinessPermission("menu.view"), async (c) => { const data = await overview(c); return data ? c.json(data) : fail(c, 503, "SETTINGS_UNAVAILABLE", "Business settings are not configured"); });
 r.get("/taxes/presets", requireBusinessPermission("menu.view"), async (c) => {
-  const rows = await c.env.DB.prepare("SELECT key,name,hsn_sac,description FROM tax_presets WHERE is_active=1 ORDER BY sort_order,name").all<any>();
-  const rates = await c.env.DB.prepare("SELECT * FROM tax_preset_rates ORDER BY effective_from DESC").all<any>();
+  const rows = await c.env.DB.prepare("SELECT key,name,hsn_sac,description FROM tax_presets WHERE is_active=1 ORDER BY sort_order,name").all();
+  const rates = await c.env.DB.prepare("SELECT * FROM tax_preset_rates ORDER BY effective_from DESC").all();
   const now = new Date().toISOString();
   return c.json(rows.results.map((p: any) => {
     const current = currentAt(rates.results.filter((x: any) => x.preset_key === p.key), now);
@@ -91,7 +91,7 @@ r.post("/taxes", requireBusinessPermission("settings.manage"), async (c) => {
   if (presetKey) {
     const preset = await c.env.DB.prepare("SELECT key FROM tax_presets WHERE key=? AND is_active=1").bind(presetKey).first();
     if (!preset) return fail(c, 404, "PRESET_NOT_FOUND", "Tax preset not found");
-    const found = await c.env.DB.prepare("SELECT * FROM tax_preset_rates WHERE preset_key=? ORDER BY effective_from").bind(presetKey).all<any>();
+    const found = await c.env.DB.prepare("SELECT * FROM tax_preset_rates WHERE preset_key=? ORDER BY effective_from").bind(presetKey).all();
     versions = found.results;
     if (!versions.length) return fail(c, 404, "PRESET_RATE_NOT_FOUND", "Tax preset has no published rates");
   } else {
@@ -116,7 +116,7 @@ r.post("/taxes", requireBusinessPermission("settings.manage"), async (c) => {
 r.put("/taxes/:id", requireBusinessPermission("settings.manage"), async (c) => {
   const p = c.get("businessPrincipal"), id = c.req.param("id"), b = object(await c.req.json().catch(() => null));
   if (!UUID.test(id) || !b) return fail(c, 422, "VALIDATION_ERROR", "Invalid tax class or body");
-  const row = await c.env.DB.prepare("SELECT * FROM tax_classes WHERE id=? AND tenant_id=?").bind(id, p.tenantId).first<any>();
+  const row = await c.env.DB.prepare("SELECT * FROM tax_classes WHERE id=? AND tenant_id=?").bind(id, p.tenantId).first();
   if (!row) return fail(c, 404, "NOT_FOUND", "Tax class not found");
   const name = b.name === undefined ? row.name : b.name;
   const hsn = b.hsn_sac === undefined ? row.hsn_sac : b.hsn_sac || null;
@@ -126,7 +126,7 @@ r.put("/taxes/:id", requireBusinessPermission("settings.manage"), async (c) => {
       (b.follow_preset !== undefined && typeof b.follow_preset !== "boolean") || (b.is_active !== undefined && typeof b.is_active !== "boolean"))
     return fail(c, 422, "VALIDATION_ERROR", "Invalid tax class fields");
   if (!active) {
-    const settings = await c.env.DB.prepare("SELECT default_tax_class_id FROM business_settings WHERE tenant_id=?").bind(p.tenantId).first<any>();
+    const settings = await c.env.DB.prepare("SELECT default_tax_class_id FROM business_settings WHERE tenant_id=?").bind(p.tenantId).first();
     if (settings?.default_tax_class_id === id) return fail(c, 409, "DEFAULT_TAX_CLASS", "Choose another default tax class before deactivating this class");
   }
   await c.env.DB.prepare("UPDATE tax_classes SET name=?,hsn_sac=?,follow_preset=?,is_active=?,updated_at=CURRENT_TIMESTAMP WHERE id=? AND tenant_id=?")
@@ -142,11 +142,11 @@ r.post("/taxes/:id/rates", requireBusinessPermission("settings.manage"), async (
   if (!Number.isFinite(rate) || rate < 0 || rate > 100 || !effective || (b.note !== undefined && b.note !== null && (typeof b.note !== "string" || b.note.length > 300)) ||
       (b.igst_only !== undefined && typeof b.igst_only !== "boolean"))
     return fail(c, 422, "VALIDATION_ERROR", "Invalid rate, effective date, note or IGST option");
-  const row = await c.env.DB.prepare("SELECT id,name FROM tax_classes WHERE id=? AND tenant_id=?").bind(id, p.tenantId).first<any>();
+  const row = await c.env.DB.prepare("SELECT id,name FROM tax_classes WHERE id=? AND tenant_id=?").bind(id, p.tenantId).first();
   if (!row) return fail(c, 404, "NOT_FOUND", "Tax class not found");
   const now = new Date(), effectiveMs = Date.parse(effective);
   if (effectiveMs < now.getTime() - 5 * 60_000) return fail(c, 409, "RATE_IN_PAST", "A rate change cannot start in the past");
-  const rates = await c.env.DB.prepare("SELECT id,effective_from FROM tax_class_rates WHERE tax_class_id=?").bind(id).all<any>();
+  const rates = await c.env.DB.prepare("SELECT id,effective_from FROM tax_class_rates WHERE tax_class_id=?").bind(id).all();
   if (rates.results.some((x: any) => x.effective_from === effective)) return fail(c, 409, "RATE_EXISTS", "A rate change is already scheduled at that time");
   const latest = currentAt(rates.results, now.toISOString());
   if (latest && effective <= latest.effective_from) return fail(c, 409, "RATE_ORDER", "A new rate must start after the rate currently in effect");
@@ -162,7 +162,7 @@ r.delete("/taxes/:id/rates/:rateId", requireBusinessPermission("settings.manage"
   const p = c.get("businessPrincipal"), id = c.req.param("id"), rateId = c.req.param("rateId");
   if (!UUID.test(id) || !UUID.test(rateId)) return fail(c, 422, "VALIDATION_ERROR", "Invalid tax class or rate id");
   const row = await c.env.DB.prepare("SELECT tr.id,tr.effective_from,tr.total_rate,tc.name FROM tax_class_rates tr JOIN tax_classes tc ON tc.id=tr.tax_class_id WHERE tr.id=? AND tr.tax_class_id=? AND tc.tenant_id=?")
-    .bind(rateId, id, p.tenantId).first<any>();
+    .bind(rateId, id, p.tenantId).first();
   if (!row) return fail(c, 404, "NOT_FOUND", "Rate not found");
   if (Date.parse(row.effective_from) <= Date.now()) return fail(c, 409, "RATE_ALREADY_EFFECTIVE", "Only upcoming rate changes can be cancelled");
   await c.env.DB.prepare("DELETE FROM tax_class_rates WHERE id=? AND tax_class_id=?").bind(rateId, id).run();
