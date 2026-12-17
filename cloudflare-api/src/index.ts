@@ -44,8 +44,8 @@ type Variables = {
 
 const app = new Hono<{ Bindings: Bindings; Variables: Variables }>();
 
-// Never use wildcard CORS with authenticated business data. Configure a comma-separated
-// allowlist in Worker vars/secrets for each environment.
+// Keep browser clients compatible with the FastAPI contract while restricting
+// credentialed access to an explicit origin allowlist.
 app.use(
   "*",
   cors({
@@ -62,8 +62,8 @@ app.use(
       return [...configured, ...developmentOrigins].includes(origin) ? origin : "";
     },
     allowMethods: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
-    allowHeaders: ["Authorization", "Content-Type", "X-Trace-ID"],
-    exposeHeaders: ["X-Trace-ID"],
+    allowHeaders: ["Authorization", "Content-Type", "X-Trace-ID", "X-BIZsuit-Signature"],
+    exposeHeaders: ["X-Trace-ID", "X-Total-Count", "X-Counts"],
     maxAge: 86400,
   }),
 );
@@ -111,7 +111,7 @@ app.get("/", (c) =>
     service: c.env.APP_NAME || "BIZsuit",
     runtime: "cloudflare-workers",
     environment: c.env.APP_ENV || "development",
-    message: "BIZsuit Cloudflare API scaffold",
+    message: "BIZsuit Cloudflare API",
   }),
 );
 
