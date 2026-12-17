@@ -1,5 +1,5 @@
 import { Hono } from "hono";
-import { verifyPassword } from "../lib/password-hash";
+import { hashPassword, verifyPassword } from "../lib/password-hash";
 import { issueBizSuitTokenPair, verifyBizSuitToken } from "../lib/jwt";
 
 type Env = {
@@ -48,7 +48,7 @@ async function provisionBusiness(db:D1Database, user:any, businessName:string, b
     db.prepare("INSERT INTO user_sessions (id,user_id,tenant_id,staff_id,kind,device,ip,last_seen_at) VALUES (?,?,?,?,'business',?,?,?)").bind(sessionId,user.id,tenantId,staffId,device,ip,now)
   ];
   await db.batch(statements);
-  return { id:staffId,tenant_id:tenantId,role:"owner",full_name:user.full_name,business_name:businessName,session_version:1 };
+  return { id:staffId,tenant_id:tenantId,role:"owner",full_name:user.full_name,business_name:businessName,session_version:1,session_id:sessionId };
 }
 
 const encoder = new TextEncoder();
@@ -323,13 +323,13 @@ router.post("/register", async (c) => {
   if(!(await rateLimit(c.env.DB,c.env.JWT_SECRET,"register-ip",ip,5))) return jsonError(c,429,"Too many registration attempts. Please try again later.");
   const existing=await c.env.DB.prepare("SELECT id FROM global_users WHERE lower(email)=? OR phone=? LIMIT 1").bind(email,phone).first();
   if(existing) return jsonError(c,409,"An account with this email or phone number already exists.");
-  const user={id:crypto.randomUUID(),email,phone,full_name:ownerName,profile_photo:photo,password_hash:await (await import("../lib/password-hash")).hashPassword(body.password)};
+  const user={id:crypto.randomUUID(),email,phone,full_name:ownerName,profile_photo:photo,password_hash:await hashPassword(body.password)};
   const businessName=vendorName;
   try {
     await c.env.DB.prepare("INSERT INTO global_users (id,email,phone,full_name,profile_photo,password_hash,is_active) VALUES (?,?,?,?,?,?,1)")
       .bind(user.id,user.email,user.phone,user.full_name,user.profile_photo,user.password_hash).run();
     const membership=await provisionBusiness(c.env.DB,user,businessName,String(businessType),(c.req.header("user-agent")||"Unknown device").slice(0,120),ip);
-    return c.json(await issueTokens(c,user,membership,membership.session_id??""));
+    return c.json(await issueTokens(c,user,membership,membership.session_id));
   } catch(error) {
     await c.env.DB.prepare("DELETE FROM global_users WHERE id=?").bind(user.id).run().catch(()=>undefined);
     console.error("BIZsuit registration failed",{message:error instanceof Error?error.message:"unknown"});
