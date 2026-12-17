@@ -149,7 +149,8 @@ customers.get("/customers/lookup", requireBusinessPermission("customers.view"), 
 });
 customers.get("/customers/:id", requireBusinessPermission("customers.view"), getCustomer);
 customers.post("/customers", requireBusinessPermission("customers.manage"), createCustomer);
-customers.patch("/customers/:id", requireBusinessPermission("customers.manage"), updateCustomer);\ncustomers.put("/customers/:id", requireBusinessPermission("customers.manage"), updateCustomer);
+customers.patch("/customers/:id", requireBusinessPermission("customers.manage"), updateCustomer);
+customers.put("/customers/:id", requireBusinessPermission("customers.manage"), updateCustomer);
 customers.get("/crm/customers", requireBusinessPermission("customers.view"), listCustomers);
 customers.get("/crm/customers/lookup", requireBusinessPermission("customers.view"), async (c) => {
   const tenantId=c.get("businessPrincipal").tenantId, phone=c.req.query("phone")||"";
@@ -160,6 +161,7 @@ customers.get("/crm/customers/lookup", requireBusinessPermission("customers.view
 });
 customers.get("/crm/customers/:id", requireBusinessPermission("customers.view"), getCustomer);
 customers.post("/crm/customers", requireBusinessPermission("customers.manage"), createCustomer);
-customers.patch("/crm/customers/:id", requireBusinessPermission("customers.manage"), updateCustomer);\ncustomers.put("/crm/customers/:id", requireBusinessPermission("customers.manage"), updateCustomer);
+customers.patch("/crm/customers/:id", requireBusinessPermission("customers.manage"), updateCustomer);
+customers.put("/crm/customers/:id", requireBusinessPermission("customers.manage"), updateCustomer);
 
 export default customers;
