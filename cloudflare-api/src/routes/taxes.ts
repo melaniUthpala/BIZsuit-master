@@ -33,7 +33,7 @@ r.use("*", requireBusinessAuth);
 async function overview(c: any) {
   const tenant = c.get("businessPrincipal").tenantId;
   const settings = await c.env.DB.prepare("SELECT gst_registration,gstin,prices_include_tax,default_tax_class_id FROM business_settings WHERE tenant_id=?").bind(tenant).first<any>();
-  if (!settings) return fail(c, 503, "SETTINGS_UNAVAILABLE", "Business settings are not configured");
+  if (!settings) return null;
   const classes = await c.env.DB.prepare("SELECT * FROM tax_classes WHERE tenant_id=? ORDER BY is_active DESC,name COLLATE NOCASE").bind(tenant).all<any>();
   const rates = await c.env.DB.prepare("SELECT tr.* FROM tax_class_rates tr JOIN tax_classes tc ON tc.id=tr.tax_class_id WHERE tc.tenant_id=? ORDER BY tr.effective_from DESC").bind(tenant).all<any>();
   const counts = await c.env.DB.prepare("SELECT tax_class_id,COUNT(*) AS n FROM products WHERE tenant_id=? AND is_active=1 GROUP BY tax_class_id").bind(tenant).all<any>();
@@ -66,7 +66,7 @@ async function overview(c: any) {
   };
 }
 
-r.get("/taxes", requireBusinessPermission("menu.view"), async (c) => c.json(await overview(c)));
+r.get("/taxes", requireBusinessPermission("menu.view"), async (c) => { const data = await overview(c); return data ? c.json(data) : fail(c, 503, "SETTINGS_UNAVAILABLE", "Business settings are not configured"); });
 r.get("/taxes/presets", requireBusinessPermission("menu.view"), async (c) => {
   const rows = await c.env.DB.prepare("SELECT key,name,hsn_sac,description FROM tax_presets WHERE is_active=1 ORDER BY sort_order,name").all<any>();
   const rates = await c.env.DB.prepare("SELECT * FROM tax_preset_rates ORDER BY effective_from DESC").all<any>();
@@ -87,7 +87,7 @@ r.post("/taxes", requireBusinessPermission("settings.manage"), async (c) => {
   if (hsn && !/^\d{4,8}$/.test(hsn)) return fail(c, 422, "INVALID_HSN", "HSN/SAC must contain 4-8 digits");
   if ((!presetKey && (rate === null || !Number.isFinite(rate) || rate < 0 || rate > 100)) || (presetKey && rate !== null))
     return fail(c, 422, "VALIDATION_ERROR", "Choose a preset or enter a rate from 0 to 100");
-  let components: unknown[] = [], versions: any[] = [];
+  let versions: any[] = [];
   if (presetKey) {
     const preset = await c.env.DB.prepare("SELECT key FROM tax_presets WHERE key=? AND is_active=1").bind(presetKey).first();
     if (!preset) return fail(c, 404, "PRESET_NOT_FOUND", "Tax preset not found");
@@ -110,7 +110,7 @@ r.post("/taxes", requireBusinessPermission("settings.manage"), async (c) => {
   ];
   await c.env.DB.batch(statements);
   await recordAudit(c, "tax.class_update", id, `Created ${b.name.trim()}`);
-  return c.json(await overview(c), 201);
+  const data = await overview(c); return data ? c.json(data, 201) : fail(c, 503, "SETTINGS_UNAVAILABLE", "Business settings are not configured");
 });
 
 r.put("/taxes/:id", requireBusinessPermission("settings.manage"), async (c) => {
@@ -132,7 +132,7 @@ r.put("/taxes/:id", requireBusinessPermission("settings.manage"), async (c) => {
   await c.env.DB.prepare("UPDATE tax_classes SET name=?,hsn_sac=?,follow_preset=?,is_active=?,updated_at=CURRENT_TIMESTAMP WHERE id=? AND tenant_id=?")
     .bind(name.trim(), hsn, follow, active, id, p.tenantId).run();
   await recordAudit(c, "tax.class_update", id, name.trim());
-  return c.json(await overview(c));
+  const data = await overview(c); return data ? c.json(data) : fail(c, 503, "SETTINGS_UNAVAILABLE", "Business settings are not configured");
 });
 
 r.post("/taxes/:id/rates", requireBusinessPermission("settings.manage"), async (c) => {
