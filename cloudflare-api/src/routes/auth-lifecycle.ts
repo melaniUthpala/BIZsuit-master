@@ -1,5 +1,5 @@
 import { Hono } from "hono";
-import { verifyPassword } from "../lib/password-hash";
+import { hashPassword, verifyPassword } from "../lib/password-hash";
 import { issueBizSuitTokenPair, verifyBizSuitToken } from "../lib/jwt";
 
 type Env = {
@@ -14,6 +14,43 @@ type Env = {
 };
 
 const router = new Hono<Env>();
+const OWNER_PERMISSIONS = [
+  "orders.create","orders.view_all","orders.pay","orders.discount","orders.void_item","orders.cancel","orders.reprint","orders.accept_online",
+  "tables.view","tables.manage","tables.transfer","kitchen.view","kitchen.update","menu.view","menu.manage",
+  "inventory.view","inventory.manage","customers.view","customers.view_contact","customers.manage","offers.apply","offers.manage",
+  "reports.view","reports.view_own","staff.view","staff.manage","staff.self","settings.manage","channels.manage","email.manage","audit.view"
+];
+const BUILTIN_ROLES = [
+  { key:"owner", name:"Owner", description:"Full access to everything.", permissions:OWNER_PERMISSIONS },
+  { key:"manager", name:"Manager", description:"Runs daily operations and reports.", permissions:OWNER_PERMISSIONS.filter(p=>!["settings.manage","channels.manage","audit.view"].includes(p)) },
+  { key:"cashier", name:"Cashier", description:"Billing, payments and customer service.", permissions:["orders.create","orders.view_all","orders.pay","orders.discount","orders.reprint","orders.accept_online","tables.view","tables.transfer","kitchen.view","kitchen.update","menu.view","inventory.view","customers.view","customers.view_contact","customers.manage","offers.apply","reports.view_own","staff.self"] },
+  { key:"waiter", name:"Captain / Waiter", description:"Takes orders and manages tables.", permissions:["orders.create","tables.view","tables.transfer","kitchen.view","kitchen.update","menu.view","customers.view","offers.apply","reports.view_own","staff.self"] },
+  { key:"kitchen", name:"Kitchen", description:"Kitchen display and staff self-service.", permissions:["kitchen.view","kitchen.update","menu.view","staff.self"] }
+];
+const DEFAULT_CHANNELS = [
+  ["POS","Counter / In-store",1],["QR","QR ordering",0],["ONLINE","Online store",0],["DELIVERY","Delivery",0],["OTHER","Other orders",1]
+] as const;
+
+async function provisionBusiness(db:D1Database, user:any, businessName:string, businessType:string, device:string, ip:string|null) {
+  const tenantId=crypto.randomUUID(), staffId=crypto.randomUUID(), locationId=crypto.randomUUID(), sessionId=crypto.randomUUID();
+  const now=new Date().toISOString();
+  const trialDays=7;
+  const paidUntil=new Date(Date.now()+trialDays*86400000).toISOString();
+  const statements:D1PreparedStatement[]=[
+    db.prepare("INSERT INTO global_vendors (id,name,plan_type,business_type) VALUES (?,?,?,?)").bind(tenantId,businessName,"free",businessType),
+    db.prepare("INSERT INTO tenant_configs (vendor_id,db_url,status,paid_until,session_version) VALUES (?,NULL,'active',?,1)").bind(tenantId,paidUntil),
+    db.prepare("INSERT INTO locations (id,tenant_id,name) VALUES (?,?,?)").bind(locationId,tenantId,"Main Branch"),
+    db.prepare("INSERT INTO users (id,tenant_id,username,full_name,role,location_id,password_hash,is_active) VALUES (?,?,?,?,?,?,?,1)").bind(staffId,tenantId,user.email,user.full_name,"owner",locationId,user.password_hash),
+    db.prepare("INSERT INTO business_settings (tenant_id,business_name,business_type,phone,email,currency_symbol,default_tax_rate,gst_registration) VALUES (?,?,?,?,?,'Rs.',0,'unregistered')").bind(tenantId,businessName,businessType,user.phone,user.email),
+    ...BUILTIN_ROLES.map(role=>db.prepare("INSERT INTO roles (id,tenant_id,key,name,description,permissions,is_system) VALUES (?,?,?,?,?,?,1)").bind(crypto.randomUUID(),tenantId,role.key,role.name,role.description,JSON.stringify(role.permissions))),
+    ...DEFAULT_CHANNELS.map(([code,name,enabled])=>db.prepare("INSERT INTO sales_channels (id,tenant_id,code,name,enabled,commission_pct,webhook_secret) VALUES (?,?,?,?,?,0,?)").bind(crypto.randomUUID(),tenantId,code,name,enabled,crypto.randomUUID()+crypto.randomUUID())),
+    db.prepare("INSERT INTO subscriptions (id,vendor_id,snap_entitlements,start_date,end_date) VALUES (?,?,?,?,?)").bind(crypto.randomUUID(),tenantId,JSON.stringify({kind:"trial",plan_key:"pro",plan_name:"Free trial",features:[],limits:{}}),now,paidUntil),
+    db.prepare("INSERT INTO user_sessions (id,user_id,tenant_id,staff_id,kind,device,ip,last_seen_at) VALUES (?,?,?,?,'business',?,?,?)").bind(sessionId,user.id,tenantId,staffId,device,ip,now)
+  ];
+  await db.batch(statements);
+  return { id:staffId,tenant_id:tenantId,role:"owner",full_name:user.full_name,business_name:businessName,session_version:1,session_id:sessionId };
+}
+
 const encoder = new TextEncoder();
 
 function jsonError(c: any, status: number, detail: string) {
@@ -265,6 +302,55 @@ router.post("/switch-business", requireAccess, async (c) => {
     (c.req.header("user-agent") || "Unknown device").slice(0, 120),
     (c.req.header("CF-Connecting-IP") || "").slice(0, 64) || null, new Date().toISOString()).run();
   return c.json(await issueTokens(c, user, membership, sessionId));
+});
+
+
+router.post("/register", async (c) => {
+  const body=await c.req.json<{vendor_name?:unknown;owner_name?:unknown;email?:unknown;phone?:unknown;password?:unknown;business_type?:unknown;profile_photo?:unknown}>().catch(()=>({} as any));
+  const vendorName=typeof body.vendor_name==="string"?body.vendor_name.trim():"";
+  const ownerName=typeof body.owner_name==="string"?body.owner_name.trim():null;
+  const email=typeof body.email==="string"?body.email.trim().toLowerCase():"";
+  const phone=typeof body.phone==="string"?body.phone.replace(/\s/g,""):"";
+  const businessType=body.business_type??"restaurant";
+  const photo=body.profile_photo??null;
+  if(vendorName.length<2||vendorName.length>100||! /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)||email.length>254||
+    !/^\+?[0-9]{6,16}$/.test(phone)||typeof body.password!=="string"||body.password.length<8||body.password.length>64||
+    !["restaurant","retail","cloud_kitchen","cafe"].includes(String(businessType))||
+    (ownerName!==null&&ownerName.length>80)||(photo!==null&&(typeof photo!=="string"||photo.length>700000||!photo.startsWith("data:image/jpeg;base64,")))) {
+    return jsonError(c,422,"Please check the registration details and try again.");
+  }
+  const ip=(c.req.header("CF-Connecting-IP")||"unknown").slice(0,64);
+  if(!(await rateLimit(c.env.DB,c.env.JWT_SECRET,"register-ip",ip,5))) return jsonError(c,429,"Too many registration attempts. Please try again later.");
+  const existing=await c.env.DB.prepare("SELECT id FROM global_users WHERE lower(email)=? OR phone=? LIMIT 1").bind(email,phone).first();
+  if(existing) return jsonError(c,409,"An account with this email or phone number already exists.");
+  const user={id:crypto.randomUUID(),email,phone,full_name:ownerName,profile_photo:photo,password_hash:await hashPassword(body.password)};
+  const businessName=vendorName;
+  try {
+    await c.env.DB.prepare("INSERT INTO global_users (id,email,phone,full_name,profile_photo,password_hash,is_active) VALUES (?,?,?,?,?,?,1)")
+      .bind(user.id,user.email,user.phone,user.full_name,user.profile_photo,user.password_hash).run();
+    const membership=await provisionBusiness(c.env.DB,user,businessName,String(businessType),(c.req.header("user-agent")||"Unknown device").slice(0,120),ip);
+    return c.json(await issueTokens(c,user,membership,membership.session_id));
+  } catch(error) {
+    await c.env.DB.prepare("DELETE FROM global_users WHERE id=?").bind(user.id).run().catch(()=>undefined);
+    console.error("BIZsuit registration failed",{message:error instanceof Error?error.message:"unknown"});
+    return jsonError(c,500,"Registration could not be completed. Please try again.");
+  }
+});
+
+router.post("/businesses", requireAccess, async (c) => {
+  const claims=c.get("authClaims")!;
+  const body=await c.req.json<{business_name?:unknown;business_type?:unknown}>().catch(()=>({} as {business_name?:unknown;business_type?:unknown}));
+  const name=typeof body.business_name==="string"?body.business_name.trim():"";
+  const type=body.business_type??"restaurant";
+  if(name.length<2||name.length>100||!["restaurant","retail","cloud_kitchen","cafe"].includes(String(type))) return jsonError(c,422,"Please provide a valid business name and type.");
+  const user=await c.env.DB.prepare("SELECT id,email,phone,full_name,profile_photo,password_hash,is_active,platform_role FROM global_users WHERE id=?").bind(claims.sub).first() as any;
+  if(!user||user.is_active!==1||user.platform_role) return jsonError(c,401,"Account not available.");
+  const current=await c.env.DB.prepare("SELECT role FROM users WHERE id=? AND tenant_id=? AND is_active=1").bind(claims.staff_id,claims.tenant_id).first() as any;
+  if(!current||current.role!=="owner") return jsonError(c,403,"Only a business owner can add another business to this account.");
+  const ip=(c.req.header("CF-Connecting-IP")||"").slice(0,64)||null;
+  const membership=await provisionBusiness(c.env.DB,user,name,String(type),(c.req.header("user-agent")||"Unknown device").slice(0,120),ip);
+  const session=await c.env.DB.prepare("SELECT id FROM user_sessions WHERE tenant_id=? AND staff_id=? ORDER BY created_at DESC LIMIT 1").bind(membership.tenant_id,membership.id).first<{id:string}>();
+  return c.json(await issueTokens(c,user,membership,session?.id||""));
 });
 
 export default router;
