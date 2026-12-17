@@ -17,6 +17,10 @@ migrations_dir = "migrations"
 binding = "CACHE"
 id = "084b08b9583742a5a63b1077424dc1d9"
 
+# Workers AI powers the optional AI menu scanner. First use requires accepting the model license.
+[ai]
+binding = "AI"
+
 # R2 is optional and is intentionally not bound until a bucket is provisioned.
 # Add JWT_SECRET with: npx wrangler secret put JWT_SECRET
 # Never commit production secrets to Git.
