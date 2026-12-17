@@ -59,7 +59,7 @@ async function listCustomers(c: Context<BusinessAuthEnv>) {
   }, limit, offset });
 }
 
-async function getCustomer(c: Parameters<Parameters<typeof customers.get>[1]>[0]) {
+async function getCustomer(c: Context<BusinessAuthEnv>) {
   const tenantId = c.get("businessPrincipal").tenantId;
   const id = c.req.param("id") || "";
   if (!UUID_RE.test(id)) return c.json({ success: false, error: { code: "VALIDATION_ERROR", message: "Invalid customer id" } }, 400);
