@@ -1,6 +1,7 @@
 import { Hono } from "hono";
 import { verifyBizSuitToken } from "../lib/jwt";
 import { hashPassword } from "../lib/password-hash";
+import { runSubscriptionCheck } from "../lib/subscription-jobs";
 
 type Env = {
   Bindings: { DB: D1Database; JWT_SECRET: string };
@@ -708,33 +709,10 @@ r.post("/platform/businesses/:id/development",async c=>{
 });
 r.post("/platform/jobs/subscription-check",async c=>{
  const denied=writeOnly(c);if(denied)return denied;
- const started=Date.now(),settings=await c.env.DB.prepare("SELECT value FROM platform_settings WHERE key='grace_days'").first<any>();
- const grace=Math.max(0,Number(parse(settings?.value,0)||0)),nowMs=Date.now();
- const cutoff=new Date(nowMs-grace*86400000).toISOString(),nowIso=new Date(nowMs).toISOString();
- const [rows,renewals]=await Promise.all([
-  c.env.DB.prepare("SELECT vendor_id,paid_until FROM tenant_configs WHERE status='active' AND paid_until IS NOT NULL AND paid_until<=?").bind(cutoff).all<any>(),
-  c.env.DB.prepare("SELECT COUNT(*) AS n FROM tenant_configs WHERE status='active' AND paid_until>? AND paid_until<=?").bind(nowIso,new Date(nowMs+7*86400000).toISOString()).first<any>()
- ]);
- const locked:string[]=[];
- for(const row of rows.results||[]){
-  const subs=await c.env.DB.prepare("SELECT snap_entitlements FROM subscriptions WHERE vendor_id=? ORDER BY start_date DESC LIMIT 1").bind(row.vendor_id).first<any>();
-  if(parse<any>(subs?.snap_entitlements,{}).kind==="development")continue;
-  const now=new Date().toISOString();
-  const result=await c.env.DB.batch([
-   c.env.DB.prepare("UPDATE user_sessions SET revoked_at=?,revoked_reason='Subscription expired' WHERE tenant_id=? AND revoked_at IS NULL").bind(now,row.vendor_id),
-   c.env.DB.prepare("UPDATE tenant_configs SET session_version=session_version+1,lapsed_at=COALESCE(lapsed_at,?) WHERE vendor_id=?").bind(now,row.vendor_id)
-  ]);
-  if(result.every((x:any)=>x.success))locked.push(row.vendor_id);
- }
- const ranAt=new Date().toISOString();
- const summary={last_run_at:ranAt,businesses_checked:(rows.results||[]).length,locked_now:locked.length,
-  renewals_due_soon:Number(renewals?.n||0),duration_ms:Date.now()-started,by:c.get("platform").email};
- await c.env.DB.prepare("INSERT INTO platform_settings(key,value) VALUES('jobs.subscription_check',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value,updated_at=CURRENT_TIMESTAMP").bind(JSON.stringify(summary)).run();
- await audit(c,"jobs.subscription_check",null,summary);
- return c.json({...summary,locked_business_ids:locked});
+ const summary=await runSubscriptionCheck(c.env.DB,c.get("platform").email);
+ await audit(c,"jobs.subscription_check",null,{businesses_checked:summary.businesses_checked,locked_now:summary.locked_now,renewals_due_soon:summary.renewals_due_soon});
+ return c.json(summary);
 });
-
-
 
 const temporaryPassword=()=>{
  const alphabet="ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789!@#$%";
