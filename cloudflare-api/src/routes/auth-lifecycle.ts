@@ -353,4 +353,89 @@ router.post("/businesses", requireAccess, async (c) => {
   return c.json(await issueTokens(c,user,membership,session?.id||""));
 });
 
+
+router.put("/profile-photo", requireAccess, async (c) => {
+  const claims=c.get("authClaims")!;
+  const body=await c.req.json<{profile_photo?:unknown}>().catch(()=>({} as {profile_photo?:unknown}));
+  const photo=body.profile_photo??null;
+  if(photo!==null&&(typeof photo!=="string"||photo.length>700000||!photo.startsWith("data:image/jpeg;base64,"))) {
+    return jsonError(c,422,"Please upload a valid JPEG profile photo.");
+  }
+  await c.env.DB.prepare("UPDATE global_users SET profile_photo=? WHERE id=? AND is_active=1").bind(photo,claims.sub).run();
+  return c.json({success:true,profile_photo:photo});
+});
+
+router.post("/change-password", requireAccess, async (c) => {
+  const claims=c.get("authClaims")!;
+  const body=await c.req.json<{current_password?:unknown;new_password?:unknown}>().catch(()=>({} as {current_password?:unknown;new_password?:unknown}));
+  if(typeof body.current_password!=="string"||body.current_password.length<1||body.current_password.length>128||
+     typeof body.new_password!=="string"||body.new_password.length<8||body.new_password.length>64) {
+    return jsonError(c,422,"Please provide your current password and a new password of 8-64 characters.");
+  }
+  if(!(await rateLimit(c.env.DB,c.env.JWT_SECRET,"change-password",claims.sub,5))) return jsonError(c,429,"Too many attempts. Please try again later.");
+  const user=await c.env.DB.prepare("SELECT password_hash,is_active FROM global_users WHERE id=?").bind(claims.sub).first<{password_hash:string;is_active:number}>();
+  if(!user||user.is_active!==1) return jsonError(c,401,"Account not available.");
+  if(!(await verifyPassword(body.current_password,user.password_hash))) {
+    return jsonError(c,400,"Current password is incorrect. If your account still uses the legacy password format, reset your password first.");
+  }
+  const hashed=await hashPassword(body.new_password);
+  const now=new Date().toISOString();
+  await c.env.DB.batch([
+    c.env.DB.prepare("UPDATE global_users SET password_hash=? WHERE id=?").bind(hashed,claims.sub),
+    c.env.DB.prepare("UPDATE users SET password_hash=? WHERE lower(username)= (SELECT lower(email) FROM global_users WHERE id=?)").bind(hashed,claims.sub),
+    c.env.DB.prepare("UPDATE user_sessions SET revoked_at=?,revoked_reason='Password changed' WHERE user_id=? AND id<>? AND revoked_at IS NULL").bind(now,claims.sub,claims.sid)
+  ]);
+  return c.json({success:true});
+});
+
+router.get("/sessions", requireAccess, async (c) => {
+  const claims=c.get("authClaims")!;
+  const rows=await c.env.DB.prepare(`
+    SELECT id,tenant_id,staff_id,kind,device,ip,created_at,last_seen_at
+    FROM user_sessions WHERE user_id=? AND revoked_at IS NULL
+    ORDER BY COALESCE(last_seen_at,created_at) DESC LIMIT 50
+  `).bind(claims.sub).all();
+  return c.json((rows.results||[]).map((row:any)=>({...row,current:row.id===claims.sid})));
+});
+
+router.delete("/sessions/:session_id", requireAccess, async (c) => {
+  const claims=c.get("authClaims")!;
+  const sessionId=c.req.param("session_id");
+  if(sessionId.length>64) return jsonError(c,404,"Session not found.");
+  const now=new Date().toISOString();
+  const result=await c.env.DB.prepare(`
+    UPDATE user_sessions SET revoked_at=?,revoked_reason='Signed out from another device'
+    WHERE id=? AND user_id=? AND revoked_at IS NULL
+  `).bind(now,sessionId,claims.sub).run();
+  if(!result.meta.changes) return jsonError(c,404,"Session not found.");
+  return c.json({success:true});
+});
+
+router.post("/delete-account", requireAccess, async (c) => {
+  const claims=c.get("authClaims")!;
+  const body=await c.req.json<{password?:unknown;confirm?:unknown}>().catch(()=>({} as {password?:unknown;confirm?:unknown}));
+  if(typeof body.password!=="string"||body.password.length<1||body.password.length>128||body.confirm!=="DELETE") {
+    return jsonError(c,422,"Password and confirm='DELETE' are required.");
+  }
+  if(!(await rateLimit(c.env.DB,c.env.JWT_SECRET,"delete-account",claims.sub,5))) return jsonError(c,429,"Too many attempts. Please try again later.");
+  const user=await c.env.DB.prepare("SELECT id,email,password_hash,is_active FROM global_users WHERE id=?").bind(claims.sub).first<any>();
+  if(!user||user.is_active!==1||!(await verifyPassword(body.password,user.password_hash))) return jsonError(c,400,"Password is incorrect.");
+  const member=claims.tenant_id?await c.env.DB.prepare("SELECT id,role,tenant_id FROM users WHERE id=? AND tenant_id=? AND is_active=1").bind(claims.staff_id,claims.tenant_id).first<any>():null;
+  if(!member) return jsonError(c,403,"Only an active business account can request deletion.");
+  const now=new Date().toISOString();
+  const erasedEmail="deleted-"+crypto.randomUUID().replace(/-/g,"").slice(0,16)+"@deleted.invalid";
+  const randomHash=await hashPassword(crypto.randomUUID()+crypto.randomUUID());
+  const statements:D1PreparedStatement[]=[];
+  if(member.role==="owner") {
+    statements.push(c.env.DB.prepare("UPDATE tenant_configs SET status='deleted',status_reason='Owner requested account deletion' WHERE vendor_id=?").bind(member.tenant_id));
+    statements.push(c.env.DB.prepare("UPDATE users SET is_active=0,full_name=NULL,username='deleted-'||substr(id,1,8)||'@deleted.invalid',password_hash=? WHERE tenant_id=?").bind(randomHash,member.tenant_id));
+  } else {
+    statements.push(c.env.DB.prepare("UPDATE users SET is_active=0,full_name=NULL,username=?,password_hash=? WHERE id=? AND tenant_id=?").bind(erasedEmail,randomHash,member.id,member.tenant_id));
+  }
+  statements.push(c.env.DB.prepare("UPDATE global_users SET email=?,phone=NULL,full_name=NULL,profile_photo=NULL,password_hash=?,is_active=0 WHERE id=?").bind(erasedEmail,randomHash,claims.sub));
+  statements.push(c.env.DB.prepare("UPDATE user_sessions SET revoked_at=?,revoked_reason='Account deleted' WHERE user_id=? AND revoked_at IS NULL").bind(now,claims.sub));
+  await c.env.DB.batch(statements);
+  return c.json({success:true,business_closed:member.role==="owner"});
+});
+
 export default router;
