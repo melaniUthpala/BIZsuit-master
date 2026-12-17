@@ -53,10 +53,12 @@ async function listCustomers(c: Context<BusinessAuthEnv>) {
   const rows = await c.env.DB.prepare(`SELECT ${FIELDS} FROM customers WHERE ${clause} ORDER BY ${order} LIMIT ? OFFSET ?`)
     .bind(...args, limit, offset).all<Record<string, unknown>>();
   if (!rows.success || !total || !counts) return c.json({ success: false, error: { code: "DATABASE_ERROR", message: "Could not load customers" } }, 503);
-  return c.json({ success: true, items: rows.results.map(serialize), total: total.total, counts: {
+  c.header("X-Total-Count", String(total.total));
+  c.header("X-Counts", JSON.stringify({
     Gold: counts.Gold || 0, Silver: counts.Silver || 0, Bronze: counts.Bronze || 0,
     all: counts.all_count || 0, opted_in: counts.opted_in || 0,
-  }, limit, offset });
+  }));
+  return c.json(rows.results.map(serialize));
 }
 
 async function getCustomer(c: Context<BusinessAuthEnv>) {
