@@ -65,7 +65,7 @@ async function sendResetEmail(apiKey: string, from: string, to: string, code: st
 }
 
 router.post("/forgot-password", async (c) => {
-  const body = await c.req.json<{ email?: unknown }>().catch(() => ({}));
+  const body: { email?: unknown } = await c.req.json<{ email?: unknown }>().catch((): { email?: unknown } => ({}));
   const email = normalizedEmail(body.email);
   if (!email) return c.json({ success: false, detail: "Please enter a valid email address." }, 422);
   const secret = c.env.JWT_SECRET;
@@ -106,7 +106,7 @@ router.post("/forgot-password", async (c) => {
 });
 
 router.post("/reset-password", async (c) => {
-  const body = await c.req.json<{ email?: unknown; code?: unknown; new_password?: unknown }>().catch(() => ({}));
+  const body: { email?: unknown; code?: unknown; new_password?: unknown } = await c.req.json<{ email?: unknown; code?: unknown; new_password?: unknown }>().catch((): { email?: unknown; code?: unknown; new_password?: unknown } => ({}));
   const email = normalizedEmail(body.email);
   if (!email || typeof body.code !== "string" || !/^\d{6}$/.test(body.code) ||
       typeof body.new_password !== "string" || body.new_password.length < 8 || body.new_password.length > 64) {
