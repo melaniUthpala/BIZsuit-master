@@ -119,8 +119,9 @@ sync.post("/sync/push", async (c) => {
       return c.json({success:false,error:{code:"AUTH_UNAVAILABLE",message:"Permission data is invalid"}},503);
     }
   } else {
-    permissions = principal.role === "manager" || principal.role === "cashier"
-      ? ["orders.manage","payments.manage"] : principal.role === "waiter" ? ["orders.manage"] : [];
+    permissions = principal.role === "owner" ? ["*"]
+      : principal.role === "manager" || principal.role === "cashier"
+        ? ["orders.manage","payments.manage"] : principal.role === "waiter" ? ["orders.manage"] : [];
   }
   const can = (permission:string) => permissions.includes("*") || permissions.includes(permission);
   if (!can("orders.manage")) return c.json({success:false,error:{code:"FORBIDDEN",message:"You cannot create orders"}},403);
