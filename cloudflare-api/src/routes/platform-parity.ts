@@ -251,16 +251,36 @@ r.post("/platform/subscription-requests/:id/review",async c=>{
  if(b.action==="reject"&&(typeof b.note!=="string"||b.note.trim().length<2))return fail(c,422,"NOTE_REQUIRED","A rejection reason is required");
  const now=new Date().toISOString(),p=c.get("platform");
  if(b.action==="approve"){
-  const plan=await c.env.DB.prepare("SELECT key,name,price_monthly,features,limits FROM plans WHERE key=? AND is_active=1").bind(req.plan_key).first<any>();
+  const plan=await c.env.DB.prepare("SELECT key,name,price_monthly,features,limits,billing_options FROM plans WHERE key=? AND is_active=1").bind(req.plan_key).first<any>();
   if(!plan)return fail(c,404,"PLAN_NOT_FOUND","Plan not found or inactive");
   const config=await c.env.DB.prepare("SELECT paid_until FROM tenant_configs WHERE vendor_id=?").bind(req.vendor_id).first<any>();
-  const start=Math.max(Date.now(),Date.parse(config?.paid_until||"")||0),end=new Date(start+Number(req.months)*30*86400000).toISOString();
-  const snapshot={kind:"paid",plan_key:plan.key,plan_name:plan.name,features:parse(plan.features,[]),limits:parse(plan.limits,{}),months:req.months,amount_paid:Number(b.amount_paid??req.amount),paid_at:now};
-  await c.env.DB.batch([
+  if(!config)return fail(c,404,"NOT_FOUND","Business not found");
+  let offer:any=null,extraDays=0,discount=0;
+  if(req.offer_code&&!b.ignore_offer){
+   offer=await c.env.DB.prepare("SELECT * FROM subscription_offers WHERE upper(code)=?").bind(String(req.offer_code).toUpperCase()).first<any>();
+   if(!offer)return fail(c,404,"OFFER_NOT_FOUND","Subscription offer not found");
+   const paid=await c.env.DB.prepare("SELECT snap_entitlements FROM subscriptions WHERE vendor_id=?").bind(req.vendor_id).all<any>();
+   const hasPaid=(paid.results||[]).some((x:any)=>parse<any>(x.snap_entitlements,{}).kind==="paid");
+   const keys=parse<string[]|null>(offer.plan_keys,null);
+   if(!offer.is_active||(offer.starts_at&&Date.parse(offer.starts_at)>Date.now())||(offer.ends_at&&Date.parse(offer.ends_at)<=Date.now())||
+    (offer.max_redemptions&&Number(offer.redemptions)>=Number(offer.max_redemptions))||(keys?.length&&!keys.includes(plan.key))||
+    Number(req.months)<Number(offer.min_months||1)||(offer.new_businesses_only&&hasPaid))return fail(c,409,"OFFER_NOT_ELIGIBLE","The claimed offer is no longer valid; retry while ignoring the offer");
+   extraDays=Number(offer.extra_days||0);
+   const list=planPrice(plan,Number(req.months));
+   discount=offer.discount_type==="percent"?Math.round(list*Math.min(100,Number(offer.discount_value))/100):offer.discount_type==="flat"?Math.min(list,Math.round(Number(offer.discount_value)*100)):0;
+  }
+  const start=Math.max(Date.now(),Date.parse(config.paid_until||"")||0),end=new Date(start+(Number(req.months)*30+extraDays)*86400000).toISOString();
+  const snapshot={kind:"paid",plan_key:plan.key,plan_name:plan.name,features:parse(plan.features,[]),limits:parse(plan.limits,{}),
+   months:req.months,amount_paid:Number(b.amount_paid??req.amount),method:req.method,reference:req.reference,note:b.note??req.note,
+   offer:offer?serializeOffer(offer):null,paid_at:now,list_price:planPrice(plan,Number(req.months))/100,discount:discount/100,extra_days:extraDays};
+  const statements=[
    c.env.DB.prepare("INSERT INTO subscriptions(id,vendor_id,snap_entitlements,start_date,end_date) VALUES(?,?,?,?,?)").bind(crypto.randomUUID(),req.vendor_id,JSON.stringify(snapshot),new Date(start).toISOString(),end),
    c.env.DB.prepare("UPDATE tenant_configs SET paid_until=?,status='active',lapsed_at=NULL,plan_key=? WHERE vendor_id=?").bind(end,plan.key,req.vendor_id),
    c.env.DB.prepare("UPDATE subscription_requests SET status='approved',reviewed_by=?,review_note=?,reviewed_at=? WHERE id=? AND status='pending'").bind(p.email,b.note??null,now,id)
-  ]);
+  ];
+  if(offer)statements.push(c.env.DB.prepare("UPDATE subscription_offers SET redemptions=redemptions+1 WHERE id=? AND (max_redemptions IS NULL OR redemptions<max_redemptions)").bind(offer.id));
+  const saved=await c.env.DB.batch(statements);
+  if(saved.some((x:any)=>!x.success))return fail(c,503,"DATABASE_ERROR","Could not approve payment request");
  }else{
   await c.env.DB.prepare("UPDATE subscription_requests SET status='rejected',reviewed_by=?,review_note=?,reviewed_at=? WHERE id=? AND status='pending'").bind(p.email,b.note.trim(),now,id).run();
  }
