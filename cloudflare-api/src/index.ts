@@ -13,6 +13,7 @@ import kitchenRoutes from "./routes/kitchen";
 import offerRoutes from "./routes/offers";
 import publicRoutes from "./routes/public";
 import syncRoutes from "./routes/sync";
+import adminParityRoutes from "./routes/admin-parity";
 
 type Bindings = {
   DB: D1Database;
@@ -23,6 +24,7 @@ type Bindings = {
   JWT_SECRET: string;
   RESEND_API_KEY?: string;
   EMAIL_FROM?: string;
+  MEDIA?: R2Bucket;
 };
 
 type Variables = {
@@ -80,6 +82,7 @@ app.route("/api/v1", offerRoutes);
 app.route("/api/v1", publicRoutes);
 app.route("/api/v1", syncRoutes);
 app.route("/api/v1", reportRoutes);
+app.route("/api/v1", adminParityRoutes);
 app.route("/api/v1/auth", authLifecycleRoutes);
 app.route("/api/v1/auth", passwordResetRoutes);
 
