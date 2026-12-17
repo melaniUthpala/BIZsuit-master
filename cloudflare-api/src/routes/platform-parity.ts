@@ -477,6 +477,58 @@ r.put("/platform/settings",async c=>{
 
 
 // Platform device/session controls and tax preset publishing.
+
+r.get("/platform/businesses/:id/orders",async c=>{
+ const id=c.req.param("id"),q=(c.req.query("q")||"").trim().slice(0,60),status=c.req.query("status")||"";
+ const includeArchived=c.req.query("include_archived")!=="false",limit=Math.min(500,Math.max(1,Number(c.req.query("limit")||100)));
+ if(!uuid(id))return fail(c,422,"INVALID_ID","Invalid business id");
+ if(status&&!["placed","open","completed","cancelled","merged"].includes(status))return fail(c,422,"INVALID_STATUS","Invalid bill status");
+ const idsParam=c.req.query("ids"),ids=idsParam?idsParam.split(",").map((x)=>x.trim()).filter(Boolean):[];
+ if(ids.length>500||ids.some((x)=>!uuid(x)))return fail(c,422,"INVALID_IDS","Invalid bill identifiers");
+ const exists=await c.env.DB.prepare("SELECT id FROM global_vendors WHERE id=?").bind(id).first();
+ if(!exists)return fail(c,404,"NOT_FOUND","Business not found");
+ let sql="SELECT id,code,invoice_no,status,total_amount,customer_name,channel,created_at,archived_at,archived_reason FROM orders WHERE tenant_id=?";
+ const values:any[]=[id];
+ if(status){sql+=" AND status=?";values.push(status);}
+ if(!includeArchived)sql+=" AND archived_at IS NULL";
+ if(q){sql+=" AND (COALESCE(code,'') LIKE '%'||?||'%' OR COALESCE(invoice_no,'') LIKE '%'||?||'%' OR COALESCE(customer_name,'') LIKE '%'||?||'%')";values.push(q,q,q);}
+ if(ids.length){sql+=" AND id IN ("+ids.map(()=>"?").join(",")+")";values.push(...ids);}
+ sql+=" ORDER BY created_at DESC LIMIT ?";values.push(limit);
+ const rows=await c.env.DB.prepare(sql).bind(...values).all<any>();
+ return c.json((rows.results||[]).map((x:any)=>({id:x.id,code:x.code,invoice_no:x.invoice_no,status:x.status,total:Number(x.total_amount||0),
+  customer_name:x.customer_name,channel:x.channel,created_at:x.created_at,archived:!!x.archived_at,archived_reason:x.archived_reason||null})));
+});
+const updateBillArchive=async(c:any,action:"archive"|"unarchive")=>{
+ const denied=writeOnly(c);if(denied)return denied;
+ const businessId=c.req.param("id"),body=await c.req.json<any>().catch(()=>null);
+ if(!uuid(businessId)||!body||!Array.isArray(body.order_ids)||body.order_ids.length<1||body.order_ids.length>500||
+  body.order_ids.some((x:any)=>typeof x!=="string"||!uuid(x))||typeof body.reason!=="string"||body.reason.trim().length<3||body.reason.length>200)
+  return fail(c,422,"VALIDATION_ERROR","Invalid bill record action");
+ const unique=[...new Set(body.order_ids)] as string[];
+ const placeholders=unique.map(()=>"?").join(",");
+ const rows=await c.env.DB.prepare("SELECT id,status,code,invoice_no,total_amount,customer_name,channel FROM orders WHERE tenant_id=? AND id IN ("+placeholders+")").bind(businessId,...unique).all<any>();
+ const found=rows.results||[],foundIds=new Set(found.map((x:any)=>x.id));
+ const missing=unique.filter(x=>!foundIds.has(x));
+ if(!found.length)return fail(c,404,"NOT_FOUND","None of these bills exist for this business");
+ if(action==="archive"&&found.some((x:any)=>!["completed","cancelled","merged"].includes(x.status)))
+  return fail(c,409,"OPEN_BILLS","Open bills must be settled or cancelled before archiving");
+ const now=new Date().toISOString();
+ const result=await c.env.DB.prepare(action==="archive"
+  ?"UPDATE orders SET archived_at=?,archived_reason=? WHERE tenant_id=? AND id IN ("+placeholders+") AND archived_at IS NULL"
+  :"UPDATE orders SET archived_at=NULL,archived_reason=NULL WHERE tenant_id=? AND id IN ("+placeholders+") AND archived_at IS NOT NULL")
+  .bind(...(action==="archive"?[now,body.reason.trim(),businessId,...unique]:[businessId,...unique])).run();
+ if(!result.success)return fail(c,503,"DATABASE_ERROR","Could not update bill archive state");
+ const snapshots=found.map((x:any)=>({id:x.id,code:x.code,invoice_no:x.invoice_no,status:x.status,total:Number(x.total_amount||0),customer_name:x.customer_name,channel:x.channel}));
+ await audit(c,"records."+action,businessId,{reason:body.reason.trim(),bills:snapshots});
+ return c.json({[action]:result.meta?.changes??0,skipped_missing:missing,warning:null});
+};
+r.post("/platform/businesses/:id/orders/archive",async c=>updateBillArchive(c,"archive"));
+r.post("/platform/businesses/:id/orders/unarchive",async c=>updateBillArchive(c,"unarchive"));
+r.post("/platform/businesses/:id/orders/delete",async c=>{
+ const denied=writeOnly(c);if(denied)return denied;
+ return fail(c,501,"DELETE_NOT_PORTED","Permanent bill deletion is disabled until stock, loyalty and offer reversals are ported and verified");
+});
+
 r.get("/platform/businesses/:id/sessions", async c => {
  const id=c.req.param("id"); if(!uuid(id)) return fail(c,422,"INVALID_ID","Invalid business id");
  const includeEnded=c.req.query("include_ended")==="true";
