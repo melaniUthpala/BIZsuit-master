@@ -1,0 +1,180 @@
+import { Hono } from "hono";
+import { verifyBizSuitToken } from "../lib/jwt";
+
+type Env = {
+  Bindings: { DB: D1Database; JWT_SECRET: string };
+  Variables: { platform: { id: string; email: string; role: "super_admin" | "support" } };
+};
+const r = new Hono<Env>();
+const fail = (c:any,status:number,code:string,message:string)=>c.json({success:false,error:{code,message}},status);
+const parse = <T>(v:unknown,fallback:T):T=>{try{return (typeof v==="string"?JSON.parse(v):v) as T ?? fallback;}catch{return fallback;}};
+const uuid=(v:string)=>/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(v);
+const adminOnly=(c:any)=>c.get("platform").role==="super_admin";
+
+r.use("*",async(c,next)=>{
+ const token=/^Bearer ([A-Za-z0-9._-]+)$/.exec(c.req.header("Authorization")||"")?.[1];
+ if(!token)return fail(c,401,"UNAUTHENTICATED","Authentication required");
+ try{
+  const claims=await verifyBizSuitToken(token,c.env.JWT_SECRET,"access");
+  if(claims.tenant_id!==null||claims.staff_id!==null)return fail(c,403,"PLATFORM_ONLY","Platform account required");
+  const row=await c.env.DB.prepare(`SELECT gu.id,gu.email,gu.platform_role,gu.is_active,s.kind,s.revoked_at
+   FROM user_sessions s JOIN global_users gu ON gu.id=s.user_id
+   WHERE s.id=? AND s.user_id=? LIMIT 1`).bind(claims.sid,claims.sub).first<any>();
+  if(!row||row.is_active!==1||row.kind!=="platform"||row.revoked_at||!["super_admin","support"].includes(row.platform_role))
+   return fail(c,401,"SESSION_INVALID","Platform session is no longer active");
+  c.set("platform",{id:row.id,email:row.email,role:row.platform_role});
+  await next();
+ }catch{return fail(c,401,"INVALID_TOKEN","Invalid or expired access token");}
+});
+const writeOnly=(c:any)=>adminOnly(c)?null:fail(c,403,"FORBIDDEN","Only super admins can change platform data");
+const audit=async(c:any,action:string,target:string|null,details:unknown)=>{
+ const p=c.get("platform");
+ await c.env.DB.prepare("INSERT INTO platform_audit_logs(id,actor_user_id,actor_email,action,target_tenant_id,details) VALUES(?,?,?,?,?,?)")
+ .bind(crypto.randomUUID(),p.id,p.email,action,target,details===undefined?null:JSON.stringify(details)).run();
+};
+
+r.get("/platform/me",c=>c.json({user_id:c.get("platform").id,email:c.get("platform").email,platform_role:c.get("platform").role,can_edit:adminOnly(c)}));
+
+r.get("/platform/overview",async c=>{
+ const [businesses,requests,owners,revenue,expiring]=await Promise.all([
+  c.env.DB.prepare("SELECT status,COUNT(*) AS n FROM tenant_configs GROUP BY status").all<any>(),
+  c.env.DB.prepare("SELECT status,COUNT(*) AS n FROM subscription_requests GROUP BY status").all<any>(),
+  c.env.DB.prepare("SELECT COUNT(*) AS n FROM global_vendors").first<any>(),
+  c.env.DB.prepare("SELECT COUNT(*) AS n FROM subscriptions").first<any>(),
+  c.env.DB.prepare("SELECT COUNT(*) AS n FROM tenant_configs WHERE paid_until IS NOT NULL AND paid_until>? AND paid_until<=?").bind(new Date().toISOString(),new Date(Date.now()+7*86400000).toISOString()).first<any>()
+ ]);
+ return c.json({businesses:Object.fromEntries(businesses.results.map((x:any)=>[x.status,Number(x.n)])),payment_requests:Object.fromEntries(requests.results.map((x:any)=>[x.status,Number(x.n)])),total_businesses:Number(owners?.n||0),subscription_records:Number(revenue?.n||0),renewals_due_7_days:Number(expiring?.n||0)});
+});
+
+r.get("/platform/businesses",async c=>{
+ const q=(c.req.query("q")||"").trim(),status=c.req.query("status"),limit=Math.min(200,Math.max(1,Number(c.req.query("limit")||50))),offset=Math.max(0,Number(c.req.query("offset")||0));
+ const rows=await c.env.DB.prepare(`SELECT gv.id,gv.name,gv.business_type,gv.created_at,tc.status,tc.status_reason,tc.plan_key,tc.paid_until,tc.admin_notes,
+ (SELECT COUNT(*) FROM users u WHERE u.tenant_id=gv.id AND u.is_active=1) AS staff_count,
+ (SELECT username FROM users u WHERE u.tenant_id=gv.id AND u.role='owner' ORDER BY created_at LIMIT 1) AS owner_email
+ FROM global_vendors gv LEFT JOIN tenant_configs tc ON tc.vendor_id=gv.id
+ WHERE (?='' OR gv.name LIKE '%'||?||'%' OR gv.id LIKE '%'||?||'%')
+ AND (? IS NULL OR tc.status=?) ORDER BY gv.created_at DESC LIMIT ? OFFSET ?`).bind(q,q,q,status||null,status||null,limit,offset).all<any>();
+ return c.json(rows.results);
+});
+r.get("/platform/businesses/:id",async c=>{
+ const id=c.req.param("id");if(!uuid(id))return fail(c,422,"INVALID_ID","Invalid business id");
+ const business=await c.env.DB.prepare(`SELECT gv.*,tc.status,tc.status_reason,tc.plan_key,tc.feature_overrides,tc.limit_overrides,tc.admin_notes,tc.paid_until,tc.session_version
+ FROM global_vendors gv LEFT JOIN tenant_configs tc ON tc.vendor_id=gv.id WHERE gv.id=?`).bind(id).first<any>();
+ if(!business)return fail(c,404,"NOT_FOUND","Business not found");
+ const [staff,subs,settings]=await Promise.all([
+  c.env.DB.prepare("SELECT id,username,full_name,role,is_active,created_at FROM users WHERE tenant_id=? ORDER BY created_at").bind(id).all<any>(),
+  c.env.DB.prepare("SELECT id,start_date,end_date,snap_entitlements FROM subscriptions WHERE vendor_id=? ORDER BY start_date DESC LIMIT 24").bind(id).all<any>(),
+  c.env.DB.prepare("SELECT business_name,business_type,currency_symbol,phone,email,address FROM business_settings WHERE tenant_id=?").bind(id).first<any>()
+ ]);
+ return c.json({...business,feature_overrides:parse(business.feature_overrides,{}),limit_overrides:parse(business.limit_overrides,{}),staff:staff.results,subscriptions:subs.results.map((x:any)=>({...x,snap_entitlements:parse(x.snap_entitlements,{})})),settings});
+});
+r.put("/platform/businesses/:id",async c=>{
+ const denied=writeOnly(c);if(denied)return denied;
+ const id=c.req.param("id");if(!uuid(id))return fail(c,422,"INVALID_ID","Invalid business id");
+ const body=await c.req.json<any>().catch(()=>null);if(!body||typeof body!=="object"||Array.isArray(body))return fail(c,422,"VALIDATION_ERROR","Invalid business update");
+ const current=await c.env.DB.prepare("SELECT status FROM tenant_configs WHERE vendor_id=?").bind(id).first<any>();
+ if(!current)return fail(c,404,"NOT_FOUND","Business not found");
+ const status=body.status??current.status;
+ if(!["active","suspended","deleted"].includes(status))return fail(c,422,"VALIDATION_ERROR","Invalid status");
+ if(body.plan_key!==undefined&&body.plan_key!==null&&!await c.env.DB.prepare("SELECT key FROM plans WHERE key=?").bind(body.plan_key).first())return fail(c,404,"PLAN_NOT_FOUND","Plan not found");
+ const feature=body.feature_overrides===undefined?undefined:JSON.stringify(body.feature_overrides);
+ const limits=body.limit_overrides===undefined?undefined:JSON.stringify(body.limit_overrides);
+ await c.env.DB.prepare(`UPDATE tenant_configs SET status=?,status_reason=?,plan_key=COALESCE(?,plan_key),
+ feature_overrides=COALESCE(?,feature_overrides),limit_overrides=COALESCE(?,limit_overrides),admin_notes=COALESCE(?,admin_notes)
+ WHERE vendor_id=?`).bind(status,body.status_reason??null,body.plan_key??null,feature??null,limits??null,body.admin_notes??null,id).run();
+ await audit(c,"business.update",id,{status,plan_key:body.plan_key??null});
+ return c.json({success:true});
+});
+
+r.get("/platform/plans",async c=>{
+ const rows=await c.env.DB.prepare("SELECT * FROM plans ORDER BY sort_order,name").all<any>();
+ return c.json(rows.results.map((x:any)=>({...x,features:parse(x.features,[]),limits:parse(x.limits,{}),billing_options:parse(x.billing_options,null),is_active:!!x.is_active})));
+});
+r.put("/platform/plans/:key",async c=>{
+ const denied=writeOnly(c);if(denied)return denied;
+ const key=c.req.param("key"),b=await c.req.json<any>().catch(()=>null);
+ if(!/^[a-z0-9_]{2,40}$/.test(key)||!b||typeof b.name!=="string"||b.name.trim().length<2||b.name.length>60||!Number.isFinite(Number(b.price_monthly))||Number(b.price_monthly)<0||!Array.isArray(b.features)||!b.limits||typeof b.limits!=="object")return fail(c,422,"VALIDATION_ERROR","Invalid plan details");
+ await c.env.DB.prepare(`INSERT INTO plans(key,name,description,price_monthly,features,limits,is_active,sort_order,billing_options)
+ VALUES(?,?,?,?,?,?,?,?,?) ON CONFLICT(key) DO UPDATE SET name=excluded.name,description=excluded.description,price_monthly=excluded.price_monthly,features=excluded.features,limits=excluded.limits,is_active=excluded.is_active,sort_order=excluded.sort_order,billing_options=excluded.billing_options,updated_at=CURRENT_TIMESTAMP`)
+ .bind(key,b.name.trim(),b.description??null,Number(b.price_monthly),JSON.stringify([...new Set(b.features)]),JSON.stringify(b.limits),b.is_active===false?0:1,Number(b.sort_order)||0,b.billing_options?JSON.stringify(b.billing_options):null).run();
+ await audit(c,"plan.save",null,{key});
+ return c.json({success:true,key});
+});
+
+r.get("/platform/subscription-requests",async c=>{
+ const status=c.req.query("status")||"pending",q=(c.req.query("q")||"").trim();
+ if(!["pending","approved","rejected","all"].includes(status))return fail(c,422,"INVALID_STATUS","Invalid status filter");
+ const rows=await c.env.DB.prepare(`SELECT sr.*,gv.name AS business_name FROM subscription_requests sr JOIN global_vendors gv ON gv.id=sr.vendor_id
+ WHERE (?='all' OR sr.status=?) AND (?='' OR gv.name LIKE '%'||?||'%' OR sr.reference LIKE '%'||?||'%')
+ ORDER BY sr.created_at DESC LIMIT 500`).bind(status,status,q,q,q).all<any>();
+ return c.json(rows.results);
+});
+r.post("/platform/subscription-requests/:id/review",async c=>{
+ const denied=writeOnly(c);if(denied)return denied;
+ const id=c.req.param("id"),b=await c.req.json<any>().catch(()=>null);
+ if(!uuid(id)||!b||!["approve","reject"].includes(b.action))return fail(c,422,"VALIDATION_ERROR","Invalid payment review");
+ const req=await c.env.DB.prepare("SELECT * FROM subscription_requests WHERE id=?").bind(id).first<any>();
+ if(!req)return fail(c,404,"NOT_FOUND","Payment request not found");
+ if(req.status!=="pending")return fail(c,409,"ALREADY_REVIEWED","Payment request was already reviewed");
+ if(b.action==="reject"&&(typeof b.note!=="string"||b.note.trim().length<2))return fail(c,422,"NOTE_REQUIRED","A rejection reason is required");
+ const now=new Date().toISOString(),p=c.get("platform");
+ if(b.action==="approve"){
+  const plan=await c.env.DB.prepare("SELECT key,name,price_monthly,features,limits FROM plans WHERE key=? AND is_active=1").bind(req.plan_key).first<any>();
+  if(!plan)return fail(c,404,"PLAN_NOT_FOUND","Plan not found or inactive");
+  const config=await c.env.DB.prepare("SELECT paid_until FROM tenant_configs WHERE vendor_id=?").bind(req.vendor_id).first<any>();
+  const start=Math.max(Date.now(),Date.parse(config?.paid_until||"")||0),end=new Date(start+Number(req.months)*30*86400000).toISOString();
+  const snapshot={kind:"paid",plan_key:plan.key,plan_name:plan.name,features:parse(plan.features,[]),limits:parse(plan.limits,{}),months:req.months,amount_paid:Number(b.amount_paid??req.amount),paid_at:now};
+  await c.env.DB.batch([
+   c.env.DB.prepare("INSERT INTO subscriptions(id,vendor_id,snap_entitlements,start_date,end_date) VALUES(?,?,?,?,?)").bind(crypto.randomUUID(),req.vendor_id,JSON.stringify(snapshot),new Date(start).toISOString(),end),
+   c.env.DB.prepare("UPDATE tenant_configs SET paid_until=?,status='active',lapsed_at=NULL,plan_key=? WHERE vendor_id=?").bind(end,plan.key,req.vendor_id),
+   c.env.DB.prepare("UPDATE subscription_requests SET status='approved',reviewed_by=?,review_note=?,reviewed_at=? WHERE id=? AND status='pending'").bind(p.email,b.note??null,now,id)
+  ]);
+ }else{
+  await c.env.DB.prepare("UPDATE subscription_requests SET status='rejected',reviewed_by=?,review_note=?,reviewed_at=? WHERE id=? AND status='pending'").bind(p.email,b.note.trim(),now,id).run();
+ }
+ await audit(c,"subscription_request."+b.action,req.vendor_id,{request_id:id,reference:req.reference});
+ return c.json({success:true,status:b.action==="approve"?"approved":"rejected"});
+});
+
+r.get("/platform/owner-requests",async c=>{
+ const status=c.req.query("status")||"pending";
+ const rows=await c.env.DB.prepare(`SELECT o.*,g.name AS business_name FROM owner_requests o JOIN global_vendors g ON g.id=o.vendor_id
+ WHERE (?='all' OR o.status=?) ORDER BY o.created_at DESC LIMIT 500`).bind(status,status).all<any>();
+ return c.json(rows.results.map((x:any)=>({...x,order_ids:parse(x.order_ids,[])})));
+});
+r.post("/platform/owner-requests/:id/resolve",async c=>{
+ const denied=writeOnly(c);if(denied)return denied;
+ const id=c.req.param("id"),b=await c.req.json<any>().catch(()=>null);
+ if(!uuid(id)||!b||!["none","archive","delete"].includes(b.action)||typeof b.response!=="string"||b.response.trim().length<2)return fail(c,422,"VALIDATION_ERROR","Invalid resolution");
+ const row=await c.env.DB.prepare("SELECT * FROM owner_requests WHERE id=? AND status='pending'").bind(id).first<any>();
+ if(!row)return fail(c,404,"NOT_FOUND","Pending owner request not found");
+ const ids=parse<string[]>(row.order_ids,[]);
+ if(b.action==="archive"&&ids.length){
+  const stmts=ids.map(orderId=>c.env.DB.prepare("UPDATE orders SET archived_at=CURRENT_TIMESTAMP WHERE id=? AND tenant_id=?").bind(orderId,row.vendor_id));
+  await c.env.DB.batch(stmts);
+ }
+ if(b.action==="delete")return fail(c,409,"DELETE_REQUIRES_RECORDS_SERVICE","Permanent deletion must use the audited records service; this endpoint will not bypass stock/loyalty reversal.");
+ const now=new Date().toISOString();
+ await c.env.DB.prepare("UPDATE owner_requests SET status=?,action_taken=?,response=?,handled_by=?,handled_at=? WHERE id=? AND status='pending'")
+ .bind(b.action==="none"?"rejected":"done",b.action==="archive"?"archived":"none",b.response.trim(),c.get("platform").email,now,id).run();
+ await audit(c,"owner_request.resolve",row.vendor_id,{request_id:id,action:b.action,response:b.response.trim()});
+ return c.json({success:true,status:b.action==="none"?"rejected":"done"});
+});
+r.get("/platform/audit",async c=>{
+ const rows=await c.env.DB.prepare("SELECT * FROM platform_audit_logs ORDER BY created_at DESC LIMIT 500").all<any>();
+ return c.json(rows.results.map((x:any)=>({...x,details:parse(x.details,null)})));
+});
+r.get("/platform/settings",async c=>{
+ const rows=await c.env.DB.prepare("SELECT key,value FROM platform_settings").all<any>();
+ return c.json(Object.fromEntries(rows.results.map((x:any)=>[x.key,parse(x.value,x.value)])));
+});
+r.put("/platform/settings",async c=>{
+ const denied=writeOnly(c);if(denied)return denied;
+ const b=await c.req.json<any>().catch(()=>null);
+ if(!b||!Number.isInteger(b.trial_days)||b.trial_days<0||b.trial_days>365||!Number.isInteger(b.grace_days)||b.grace_days<0||b.grace_days>60||!Number.isInteger(b.reminder_days)||b.reminder_days<0||b.reminder_days>60)return fail(c,422,"VALIDATION_ERROR","Invalid platform settings");
+ const entries=[["trial_days",b.trial_days],["grace_days",b.grace_days],["reminder_days",b.reminder_days]];
+ await c.env.DB.batch(entries.map(([k,v])=>c.env.DB.prepare("INSERT INTO platform_settings(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value,updated_at=CURRENT_TIMESTAMP").bind(k,String(v))));
+ await audit(c,"platform.settings",null,b);
+ return c.json({success:true});
+});
+export default r;
