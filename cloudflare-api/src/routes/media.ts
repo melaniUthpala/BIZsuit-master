@@ -1,5 +1,5 @@
 import { Hono } from "hono";
-import { requireBusinessAuth, requireBusinessRoles } from "../lib/business-auth";
+import { requireBusinessAuth, requireBusinessRoles, type BusinessAuthEnv } from "../lib/business-auth";
 
 type Env = {
   Bindings: { DB: D1Database; JWT_SECRET: string; MEDIA?: R2Bucket };
