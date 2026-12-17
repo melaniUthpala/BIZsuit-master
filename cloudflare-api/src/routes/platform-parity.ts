@@ -209,13 +209,37 @@ r.put("/platform/plans/:key",async c=>{
  return savePlan(c,c.req.param("key"),b);
 });
 
+
 r.get("/platform/subscription-requests",async c=>{
- const status=c.req.query("status")||"pending",q=(c.req.query("q")||"").trim();
+ const status=c.req.query("status")||"pending",q=(c.req.query("q")||"").trim().slice(0,80);
+ const limit=Math.min(500,Math.max(1,Number(c.req.query("limit")||100))),offset=Math.max(0,Number(c.req.query("offset")||0));
  if(!["pending","approved","rejected","all"].includes(status))return fail(c,422,"INVALID_STATUS","Invalid status filter");
- const rows=await c.env.DB.prepare(`SELECT sr.*,gv.name AS business_name FROM subscription_requests sr JOIN global_vendors gv ON gv.id=sr.vendor_id
- WHERE (?='all' OR sr.status=?) AND (?='' OR gv.name LIKE '%'||?||'%' OR sr.reference LIKE '%'||?||'%')
- ORDER BY sr.created_at DESC LIMIT 500`).bind(status,status,q,q,q).all<any>();
- return c.json(rows.results);
+ const where="(?='all' OR sr.status=?) AND (?='' OR gv.name LIKE '%'||?||'%' OR COALESCE(sr.reference,'') LIKE '%'||?||'%' OR COALESCE(sr.requested_by,'') LIKE '%'||?||'%')";
+ const [count,counts,rows]=await Promise.all([
+  c.env.DB.prepare(`SELECT COUNT(*) AS total FROM subscription_requests sr JOIN global_vendors gv ON gv.id=sr.vendor_id WHERE ${where}`).bind(status,status,q,q,q,q).first<any>(),
+  c.env.DB.prepare("SELECT status,COUNT(*) AS n FROM subscription_requests GROUP BY status").all<any>(),
+  c.env.DB.prepare(`SELECT sr.*,gv.name AS business_name FROM subscription_requests sr JOIN global_vendors gv ON gv.id=sr.vendor_id
+   WHERE ${where} ORDER BY sr.created_at DESC LIMIT ? OFFSET ?`).bind(status,status,q,q,q,q,limit,offset).all<any>()
+ ]);
+ c.header("X-Total-Count",String(count?.total||0));
+ const byStatus=Object.fromEntries((counts.results||[]).map((x:any)=>[x.status,Number(x.n)]));
+ c.header("X-Counts",JSON.stringify({...byStatus,all:Object.values(byStatus).reduce((a:any,b:any)=>a+Number(b),0)}));
+ const items=[];
+ for(const row of rows.results||[]){
+  let expected:any={};
+  if(row.status==="pending"){
+   const plan=await c.env.DB.prepare("SELECT price_monthly,billing_options FROM plans WHERE key=?").bind(row.plan_key).first<any>();
+   if(plan){
+    const opts=parse<Array<{months:number;price?:number|null}>>(plan.billing_options,[]);
+    const opt=opts.find((x)=>x.months===Number(row.months));
+    expected.expected_amount=opt?.price!=null?Number(opt.price):Number(plan.price_monthly||0)*Number(row.months);
+   }
+  }
+  items.push({id:row.id,business_id:row.vendor_id,business_name:row.business_name,plan_key:row.plan_key,months:Number(row.months),
+   offer_code:row.offer_code,amount:Number(row.amount),method:row.method,reference:row.reference,note:row.note,status:row.status,
+   requested_by:row.requested_by,reviewed_by:row.reviewed_by,review_note:row.review_note,created_at:row.created_at,reviewed_at:row.reviewed_at,...expected});
+ }
+ return c.json(items);
 });
 r.post("/platform/subscription-requests/:id/review",async c=>{
  const denied=writeOnly(c);if(denied)return denied;
