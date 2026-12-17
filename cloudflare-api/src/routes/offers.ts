@@ -1,4 +1,4 @@
-import { Hono } from "hono";
+import { Hono, type Context } from "hono";
 import { requireBusinessAuth, requireBusinessPermission, type BusinessAuthEnv } from "../lib/business-auth";
 
 const offers = new Hono<BusinessAuthEnv>();
@@ -54,7 +54,7 @@ function valuesFor(body:Record<string,unknown>,tenantId:string,userId:string,cre
   if(!create) delete vals.created_by;
   return vals;
 }
-async function list(c:Parameters<Parameters<typeof offers.get>[1]>[0]) {
+async function list(c:Context<BusinessAuthEnv>) {
   const tenantId=c.get("businessPrincipal").tenantId;
   const canManage=c.get("businessPrincipal").role==="owner"||c.get("businessPrincipal").role==="manager";
   const include=c.req.query("include_inactive")!=="false"&&canManage;
@@ -65,7 +65,7 @@ async function list(c:Parameters<Parameters<typeof offers.get>[1]>[0]) {
   if(ids.length){const marks=ids.map(()=>"?").join(",");const result=await c.env.DB.prepare(`SELECT offer_id,COUNT(*) AS total FROM offer_redemptions WHERE tenant_id=? AND offer_id IN (${marks}) GROUP BY offer_id`).bind(tenantId,...ids).all<{offer_id:string;total:number}>();for(const r of result.results)counts.set(r.offer_id,Number(r.total));}
   return c.json({success:true,items:rows.results.map(r=>serialize(r,counts.get(String(r.id))||0))});
 }
-async function save(c:Parameters<Parameters<typeof offers.post>[1]>[0], id?:string) {
+async function save(c:Context<BusinessAuthEnv>, id?:string) {
   const principal=c.get("businessPrincipal"),tenantId=principal.tenantId;
   const body=await c.req.json<unknown>().catch(()=>null);
   if(!body||typeof body!=="object"||Array.isArray(body))return c.json({success:false,error:{code:"VALIDATION_ERROR",message:"A JSON object is required"}},400);
@@ -73,7 +73,7 @@ async function save(c:Parameters<Parameters<typeof offers.post>[1]>[0], id?:stri
   if(problem)return c.json({success:false,error:{code:"VALIDATION_ERROR",message:problem}},400);
   for(const key of ["product_ids","category_ids"]){const ids=input[key] as string[]|undefined;if(ids?.length){const table=key==="product_ids"?"products":"product_categories";const found=await c.env.DB.prepare(`SELECT COUNT(*) AS total FROM ${table} WHERE tenant_id=? AND id IN (${ids.map(()=>"?").join(",")})`).bind(tenantId,...ids).first<{total:number}>();if(Number(found?.total)!==new Set(ids).size)return c.json({success:false,error:{code:"INVALID_REFERENCE",message:`One or more selected ${key} do not belong to this business`}},400);}}
   if(input.free_product_id){const product=await c.env.DB.prepare("SELECT id FROM products WHERE id=? AND tenant_id=?").bind(input.free_product_id,tenantId).first();if(!product)return c.json({success:false,error:{code:"INVALID_REFERENCE",message:"Free item does not belong to this business"}},400);}
-  const vals=valuesFor(input,tenantId,principal.userId, !id);
+  const isCreate=!id;\n  const vals=valuesFor(input,tenantId,principal.userId, isCreate);
   if(id){
     if(!UUID_RE.test(id))return c.json({success:false,error:{code:"VALIDATION_ERROR",message:"Invalid offer id"}},400);
     const existing=await c.env.DB.prepare("SELECT id FROM offers WHERE id=? AND tenant_id=?").bind(id,tenantId).first();if(!existing)return c.json({success:false,error:{code:"NOT_FOUND",message:"Offer not found"}},404);
@@ -87,7 +87,7 @@ async function save(c:Parameters<Parameters<typeof offers.post>[1]>[0], id?:stri
     id=idNew;
   }
   const row=await c.env.DB.prepare(`SELECT ${FIELDS} FROM offers WHERE id=? AND tenant_id=?`).bind(id,tenantId).first<Record<string,unknown>>();
-  return c.json({success:true,offer:row?serialize(row):null},id?200:201);
+  return c.json({success:true,offer:row?serialize(row):null},isCreate?201:200);
 }
 offers.get("/offers",requireBusinessPermission("offers.apply"),list);
 offers.post("/offers",requireBusinessPermission("offers.manage"),(c)=>save(c));
