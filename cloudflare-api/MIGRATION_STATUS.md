@@ -125,7 +125,7 @@ The FastAPI/PostgreSQL backend remains the live system of record. No production 
 ### Aggregator webhook status (2026-12-17)
 - [x] Add a tenant-scoped public Worker endpoint for signed aggregator order intake at `POST /api/v1/integrations/{channel}/orders/{tenant_id}`.
 - [x] Verify the FastAPI-compatible HMAC-SHA256 signature over the raw request body, enforce request-size limits, and apply per-tenant/channel KV rate limits (fail closed if KV is unavailable).
-- [x] Resolve products by tenant-scoped product ID, SKU/barcode or exact case-insensitive name; apply channel item overrides/markup and commission; create an order, token and optional KOT when auto-accept is enabled.
+- [x] Resolve products by tenant-scoped product ID, SKU/barcode or exact case-insensitive name; honor channel availability and explicit channel prices, match the FastAPI whole-rupee markup rounding, calculate commission, resolve/create a tenant customer by phone, and create an order, token and optional KOT when auto-accept is enabled.
 - [x] Add a unique tenant/channel/external-order index for retry-safe duplicate detection and tests for signature, channel, prepaid guard and valid unpaid order intake.
 - [ ] Prepaid aggregator orders are intentionally rejected until Worker invoice, payment, stock, loyalty and offer settlement is brought to parity. Send `prepaid:false` for supported unpaid intake. This is not full aggregator parity and must not be represented as such.
 - [ ] External partner onboarding/credentials and real-provider end-to-end webhook tests remain required.
