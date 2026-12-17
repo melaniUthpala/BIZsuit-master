@@ -237,4 +237,106 @@ r.put("/platform/settings",async c=>{
  await audit(c,"platform.settings",null,b);
  return c.json({success:true});
 });
+
+
+// Platform device/session controls and tax preset publishing.
+r.get("/platform/businesses/:id/sessions", async c => {
+ const id=c.req.param("id"); if(!uuid(id)) return fail(c,422,"INVALID_ID","Invalid business id");
+ const includeEnded=c.req.query("include_ended")==="true";
+ const business=await c.env.DB.prepare("SELECT id FROM global_vendors WHERE id=?").bind(id).first();
+ if(!business) return fail(c,404,"NOT_FOUND","Business not found");
+ const rows=await c.env.DB.prepare(`SELECT s.id,s.user_id,s.staff_id,s.kind,s.device,s.ip,s.created_at,s.last_seen_at,s.revoked_at,s.revoked_reason,
+ u.username AS email,u.full_name AS name,u.role
+ FROM user_sessions s LEFT JOIN users u ON u.id=s.staff_id AND u.tenant_id=s.tenant_id
+ WHERE s.tenant_id=? AND (?=1 OR s.revoked_at IS NULL)
+ ORDER BY COALESCE(s.last_seen_at,s.created_at) DESC LIMIT 200`).bind(id,includeEnded?1:0).all<any>();
+ return c.json(rows.results);
+});
+r.post("/platform/businesses/:id/sign-out", async c => {
+ const denied=writeOnly(c); if(denied)return denied;
+ const id=c.req.param("id"),b=await c.req.json<any>().catch(()=>null);
+ if(!uuid(id)||!b||typeof b.reason!=="string"||b.reason.trim().length<2||b.reason.length>120) return fail(c,422,"VALIDATION_ERROR","A sign-out reason is required");
+ if(!await c.env.DB.prepare("SELECT vendor_id FROM tenant_configs WHERE vendor_id=?").bind(id).first()) return fail(c,404,"NOT_FOUND","Business not found");
+ const now=new Date().toISOString();
+ const result=await c.env.DB.batch([
+  c.env.DB.prepare("UPDATE user_sessions SET revoked_at=?,revoked_reason=? WHERE tenant_id=? AND revoked_at IS NULL").bind(now,b.reason.trim(),id),
+  c.env.DB.prepare("UPDATE tenant_configs SET session_version=session_version+1 WHERE vendor_id=?").bind(id)
+ ]);
+ if(result.some((x:any)=>!x.success))return fail(c,503,"DATABASE_ERROR","Could not sign out business sessions");
+ const count=result[0]?.meta?.changes??0;
+ await audit(c,"business.sign_out",id,{devices:count,reason:b.reason.trim()});
+ return c.json({signed_out:count});
+});
+r.post("/platform/sessions/:session_id/revoke", async c => {
+ const denied=writeOnly(c); if(denied)return denied;
+ const id=c.req.param("session_id"),b=await c.req.json<any>().catch(()=>null);
+ if(!uuid(id)||!b||typeof b.reason!=="string"||b.reason.trim().length<2||b.reason.length>120) return fail(c,422,"VALIDATION_ERROR","A revocation reason is required");
+ const row=await c.env.DB.prepare("SELECT tenant_id,device FROM user_sessions WHERE id=?").bind(id).first<any>();
+ if(!row)return fail(c,404,"NOT_FOUND","Session not found");
+ const now=new Date().toISOString();
+ const result=await c.env.DB.prepare("UPDATE user_sessions SET revoked_at=?,revoked_reason=? WHERE id=? AND revoked_at IS NULL").bind(now,b.reason.trim(),id).run();
+ if(!result.success)return fail(c,503,"DATABASE_ERROR","Could not revoke session");
+ if(row.tenant_id) await c.env.DB.prepare("UPDATE tenant_configs SET session_version=session_version+1 WHERE vendor_id=?").bind(row.tenant_id).run();
+ await audit(c,"session.revoke",row.tenant_id,{session_id:id,device:row.device,reason:b.reason.trim()});
+ return c.json({signed_out:(result.meta?.changes??0)>0?1:0});
+});
+
+r.get("/platform/tax/presets", async c => {
+ const [presets,rates]=await Promise.all([
+  c.env.DB.prepare("SELECT * FROM tax_presets ORDER BY sort_order,name").all<any>(),
+  c.env.DB.prepare("SELECT * FROM tax_preset_rates ORDER BY effective_from").all<any>()
+ ]);
+ const now=Date.now();
+ return c.json(presets.results.map((preset:any)=>{
+  const versions=rates.results.filter((rate:any)=>rate.preset_key===preset.key);
+  const current=versions.filter((rate:any)=>Date.parse(rate.effective_from)<=now).sort((a:any,b:any)=>Date.parse(b.effective_from)-Date.parse(a.effective_from))[0];
+  return {...preset,is_active:!!preset.is_active,current_rate:current?Number(current.total_rate):null,
+   versions:versions.map((rate:any)=>({...rate,total_rate:Number(rate.total_rate),components:parse(rate.components,[]),upcoming:Date.parse(rate.effective_from)>now}))};
+ }));
+});
+r.post("/platform/tax/presets", async c => {
+ const denied=writeOnly(c); if(denied)return denied;
+ const b=await c.req.json<any>().catch(()=>null);
+ if(!b||typeof b.key!=="string"||!/^[A-Z0-9_]{2,40}$/.test(b.key)||typeof b.name!=="string"||b.name.trim().length<2||b.name.length>80||
+  (b.hsn_sac!=null&&(typeof b.hsn_sac!=="string"||b.hsn_sac.length>12))||
+  (b.description!=null&&(typeof b.description!=="string"||b.description.length>300))||
+  typeof b.rate!=="number"||!Number.isFinite(b.rate)||b.rate<0||b.rate>100||typeof b.effective_from!=="string"||!Number.isFinite(Date.parse(b.effective_from)))
+  return fail(c,422,"VALIDATION_ERROR","Invalid tax preset");
+ if(await c.env.DB.prepare("SELECT key FROM tax_presets WHERE key=?").bind(b.key).first())return fail(c,409,"DUPLICATE_PRESET","A tax preset with this key already exists");
+ const now=new Date().toISOString();
+ const result=await c.env.DB.batch([
+  c.env.DB.prepare("INSERT INTO tax_presets(key,name,hsn_sac,description,sort_order,is_active) VALUES(?,?,?,?,100,1)").bind(b.key,b.name.trim(),b.hsn_sac||null,b.description||null),
+  c.env.DB.prepare("INSERT INTO tax_preset_rates(id,preset_key,effective_from,components,total_rate,note) VALUES(?,?,?,?,?,'Initial rate')").bind(crypto.randomUUID(),b.key,new Date(b.effective_from).toISOString(),JSON.stringify([{name:"VAT",rate:b.rate}]),b.rate)
+ ]);
+ if(result.some((x:any)=>!x.success))return fail(c,409,"PRESET_CONFLICT","Could not create tax preset");
+ await audit(c,"tax.preset_create",null,{key:b.key,name:b.name.trim(),rate:b.rate});
+ return c.json({success:true,key:b.key},201);
+});
+r.post("/platform/tax/presets/:key/rates", async c => {
+ const denied=writeOnly(c); if(denied)return denied;
+ const key=c.req.param("key"),b=await c.req.json<any>().catch(()=>null);
+ if(!/^[A-Z0-9_]{2,40}$/.test(key)||!b||typeof b.rate!=="number"||!Number.isFinite(b.rate)||b.rate<0||b.rate>100||
+  typeof b.effective_from!=="string"||!Number.isFinite(Date.parse(b.effective_from))||
+  (b.note!=null&&(typeof b.note!=="string"||b.note.length>300)))return fail(c,422,"VALIDATION_ERROR","Invalid tax rate");
+ if(!await c.env.DB.prepare("SELECT key FROM tax_presets WHERE key=? AND is_active=1").bind(key).first())return fail(c,404,"PRESET_NOT_FOUND","Tax preset not found");
+ const effective=new Date(b.effective_from).toISOString();
+ if(Date.parse(effective)<Date.now()-5*60*1000)return fail(c,409,"RATE_IN_PAST","A new tax rate cannot start in the past");
+ if(await c.env.DB.prepare("SELECT id FROM tax_preset_rates WHERE preset_key=? AND effective_from=?").bind(key,effective).first())return fail(c,409,"RATE_EXISTS","A rate already exists for this effective date");
+ const id=crypto.randomUUID(),components=JSON.stringify([{name:"VAT",rate:b.rate}]);
+ const result=await c.env.DB.batch([
+  c.env.DB.prepare("INSERT INTO tax_preset_rates(id,preset_key,effective_from,components,total_rate,note) VALUES(?,?,?,?,?,?)").bind(id,key,effective,components,b.rate,b.note||null),
+  c.env.DB.prepare("INSERT INTO tax_class_rates(id,tax_class_id,effective_from,components,total_rate,note,source) SELECT lower(hex(randomblob(16))),id,?,?,?,?,'preset' FROM tax_classes WHERE preset_key=? AND follow_preset=1 AND is_active=1").bind(effective,components,b.rate,b.note||null,key)
+ ]);
+ if(result.some((x:any)=>!x.success))return fail(c,409,"RATE_CONFLICT","Could not publish tax rate");
+ await audit(c,"tax.publish_rate",null,{preset:key,rate:b.rate,effective_from:effective,classes_updated:result[1]?.meta?.changes??0});
+ return c.json({preset:key,rate:b.rate,effective_from:effective,classes_updated:result[1]?.meta?.changes??0},201);
+});
+
+r.get("/platform/jobs", async c => {
+ const rows=await c.env.DB.prepare("SELECT key,value FROM platform_settings WHERE key IN ('trial_days','grace_days','reminder_days','jobs.subscription_check')").all<any>();
+ const values=Object.fromEntries(rows.results.map((x:any)=>[x.key,parse(x.value,x.value)]));
+ return c.json({subscription_check:{schedule:"Manual until a Cloudflare Cron Trigger is configured",enabled:false,last_run:values["jobs.subscription_check"]??null,
+  settings:{trial_days:Number(values.trial_days??7),grace_days:Number(values.grace_days??0),reminder_days:Number(values.reminder_days??7)}}});
+});
+
 export default r;
