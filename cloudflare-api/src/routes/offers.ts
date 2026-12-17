@@ -73,7 +73,8 @@ async function save(c:Context<BusinessAuthEnv>, id?:string) {
   if(problem)return c.json({success:false,error:{code:"VALIDATION_ERROR",message:problem}},400);
   for(const key of ["product_ids","category_ids"]){const ids=input[key] as string[]|undefined;if(ids?.length){const table=key==="product_ids"?"products":"product_categories";const found=await c.env.DB.prepare(`SELECT COUNT(*) AS total FROM ${table} WHERE tenant_id=? AND id IN (${ids.map(()=>"?").join(",")})`).bind(tenantId,...ids).first<{total:number}>();if(Number(found?.total)!==new Set(ids).size)return c.json({success:false,error:{code:"INVALID_REFERENCE",message:`One or more selected ${key} do not belong to this business`}},400);}}
   if(input.free_product_id){const product=await c.env.DB.prepare("SELECT id FROM products WHERE id=? AND tenant_id=?").bind(input.free_product_id,tenantId).first();if(!product)return c.json({success:false,error:{code:"INVALID_REFERENCE",message:"Free item does not belong to this business"}},400);}
-  const isCreate=!id;\n  const vals=valuesFor(input,tenantId,principal.userId, isCreate);
+  const isCreate=!id;
+  const vals=valuesFor(input,tenantId,principal.userId, isCreate);
   if(id){
     if(!UUID_RE.test(id))return c.json({success:false,error:{code:"VALIDATION_ERROR",message:"Invalid offer id"}},400);
     const existing=await c.env.DB.prepare("SELECT id FROM offers WHERE id=? AND tenant_id=?").bind(id,tenantId).first();if(!existing)return c.json({success:false,error:{code:"NOT_FOUND",message:"Offer not found"}},404);
