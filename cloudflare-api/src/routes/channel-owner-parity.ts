@@ -129,12 +129,14 @@ r.get("/owner/requests", async (c) => {
 r.post("/owner/requests", async (c) => {
   const p = c.get("businessPrincipal"), b = obj(await c.req.json().catch(() => null));
   if (p.role !== "owner") return err(c, 403, "FORBIDDEN", "Only the owner can submit these requests");
-  if (!b || !["archive_bills", "delete_bills", "other"].includes(String(b.kind)) ||
+  if (!b) return err(c, 422, "VALIDATION_ERROR", "Invalid owner request");
+  const rawIds: unknown = b.order_ids ?? [];
+  if (!["archive_bills", "delete_bills", "other"].includes(String(b.kind)) ||
       typeof b.message !== "string" || b.message.trim().length < 5 || b.message.trim().length > 1000 ||
-      !Array.isArray(b.order_ids ?? []) || (b.order_ids ?? []).length > 500 ||
-      (b.order_ids ?? []).some((x: unknown) => typeof x !== "string" || !UUID.test(x)))
+      !Array.isArray(rawIds) || rawIds.length > 500 ||
+      rawIds.some((x: unknown) => typeof x !== "string" || !UUID.test(x)))
     return err(c, 422, "VALIDATION_ERROR", "Invalid owner request");
-  const ids = (b.order_ids ?? []) as string[];
+  const ids = rawIds as string[];
   if (b.kind !== "other" && !ids.length) return err(c, 422, "VALIDATION_ERROR", "Choose the bills");
   if (ids.length) {
     const found = await c.env.DB.prepare(`SELECT id FROM orders WHERE tenant_id=? AND id IN (${ids.map(() => "?").join(",")})`).bind(p.tenantId, ...ids).all<any>();
