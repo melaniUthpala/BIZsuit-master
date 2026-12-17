@@ -1,5 +1,6 @@
 import { Hono } from "hono";
 import { verifyBizSuitToken } from "../lib/jwt";
+import { hashPassword } from "../lib/password-hash";
 
 type Env = {
   Bindings: { DB: D1Database; JWT_SECRET: string };
@@ -490,6 +491,80 @@ r.post("/platform/jobs/subscription-check",async c=>{
  await c.env.DB.prepare("INSERT INTO platform_settings(key,value) VALUES('jobs.subscription_check',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value,updated_at=CURRENT_TIMESTAMP").bind(JSON.stringify({ran_at:ranAt,locked_count:locked.length})).run();
  await audit(c,"jobs.subscription_check",null,{locked_count:locked.length});
  return c.json({ran_at:ranAt,locked_count:locked.length,locked_business_ids:locked});
+});
+
+
+
+const temporaryPassword=()=>{
+ const alphabet="ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789!@#$%";
+ const bytes=crypto.getRandomValues(new Uint8Array(18));
+ return Array.from(bytes,(value)=>alphabet[value%alphabet.length]).join("");
+};
+const PLATFORM_OWNER_ROLES=[
+ {key:"owner",name:"Owner",permissions:["*"]},
+ {key:"manager",name:"Manager",permissions:["orders.create","orders.view_all","orders.pay","orders.discount","orders.void_item","orders.cancel","orders.reprint","orders.accept_online","tables.view","tables.manage","tables.transfer","kitchen.view","kitchen.update","menu.view","menu.manage","inventory.view","inventory.manage","customers.view","customers.view_contact","customers.manage","offers.apply","offers.manage","reports.view","reports.view_own","staff.view","staff.manage","staff.self","settings.manage","channels.manage","email.manage","audit.view"]},
+ {key:"cashier",name:"Cashier",permissions:["orders.create","orders.view_all","orders.pay","orders.discount","orders.reprint","orders.accept_online","tables.view","tables.transfer","kitchen.view","kitchen.update","menu.view","inventory.view","customers.view","customers.view_contact","customers.manage","offers.apply","reports.view_own","staff.self"]},
+ {key:"waiter",name:"Captain / Waiter",permissions:["orders.create","tables.view","tables.transfer","kitchen.view","kitchen.update","menu.view","customers.view","offers.apply","reports.view_own","staff.self"]},
+ {key:"kitchen",name:"Kitchen",permissions:["kitchen.view","kitchen.update","menu.view","staff.self"]}
+];
+r.post("/platform/businesses",async c=>{
+ const denied=writeOnly(c);if(denied)return denied;
+ const b=await c.req.json<any>().catch(()=>null);
+ if(!b||typeof b.business_name!=="string"||b.business_name.trim().length<2||b.business_name.length>100||
+  !["restaurant","retail","cloud_kitchen","cafe"].includes(b.business_type||"restaurant")||
+  typeof b.owner_name!=="string"||b.owner_name.trim().length<1||b.owner_name.length>80||
+  typeof b.owner_email!=="string"||!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(b.owner_email)||b.owner_email.length>254||
+  typeof b.owner_phone!=="string"||!/^\+?[0-9 ]{6,16}$/.test(b.owner_phone)||
+  (b.password!=null&&(typeof b.password!=="string"||b.password.length<8||b.password.length>64))||
+  (b.demo_days!=null&&(!Number.isInteger(b.demo_days)||b.demo_days<0||b.demo_days>365))||
+  (b.development!==undefined&&typeof b.development!=="boolean"))return fail(c,422,"VALIDATION_ERROR","Invalid business onboarding details");
+ const email=b.owner_email.trim().toLowerCase(),phone=b.owner_phone.trim(),planKey=typeof b.plan_key==="string"?b.plan_key:"starter";
+ const [existing,plan,trialSetting]=await Promise.all([
+  c.env.DB.prepare("SELECT id FROM global_users WHERE lower(email)=? OR phone=? LIMIT 1").bind(email,phone).first<any>(),
+  c.env.DB.prepare("SELECT key,name,features,limits FROM plans WHERE key=?").bind(planKey).first<any>(),
+  c.env.DB.prepare("SELECT value FROM platform_settings WHERE key='trial_days'").first<any>()
+ ]);
+ if(existing)return fail(c,409,"ACCOUNT_EXISTS","An account with this email or phone already exists");
+ if(!plan)return fail(c,404,"PLAN_NOT_FOUND","Plan not found");
+ const password=b.password||temporaryPassword(),passwordHash=await hashPassword(password);
+ const tenantId=crypto.randomUUID(),globalUserId=crypto.randomUUID(),staffId=crypto.randomUUID(),locationId=crypto.randomUUID();
+ const now=Date.now(),demoDays=b.demo_days===undefined||b.demo_days===null?Math.max(0,Number(parse(trialSetting?.value,7))):b.demo_days;
+ const development=b.development===true;
+ const paidDays=development?null:demoDays;
+ const paidUntil=development?"2099-12-31T00:00:00.000Z":paidDays?new Date(now+paidDays*86400000).toISOString():null;
+ const snapshot=development?{kind:"development",plan_key:plan.key,plan_name:plan.name,features:parse(plan.features,[]),limits:parse(plan.limits,[]),amount_paid:0}:
+  {kind:"trial",plan_key:plan.key,plan_name:plan.name,features:parse(plan.features,[]),limits:parse(plan.limits,[]),months:0,amount_paid:0};
+ const statements=[
+  c.env.DB.prepare("INSERT INTO global_vendors(id,name,plan_type,business_type) VALUES(?,?,?,?)").bind(tenantId,b.business_name.trim(),plan.key,b.business_type||"restaurant"),
+  c.env.DB.prepare("INSERT INTO global_users(id,email,phone,full_name,password_hash,is_active) VALUES(?,?,?,?,?,1)").bind(globalUserId,email,phone,b.owner_name.trim(),passwordHash),
+  c.env.DB.prepare("INSERT INTO tenant_configs(vendor_id,db_url,status,plan_key,paid_until,session_version) VALUES(?,NULL,'active',?,?,1)").bind(tenantId,plan.key,paidUntil),
+  c.env.DB.prepare("INSERT INTO locations(id,tenant_id,name) VALUES(?,?,?)").bind(locationId,tenantId,"Main Branch"),
+  c.env.DB.prepare("INSERT INTO users(id,tenant_id,username,full_name,role,location_id,password_hash,is_active) VALUES(?,?,?,?,?,?,?,1)").bind(staffId,tenantId,email,b.owner_name.trim(),"owner",locationId,passwordHash),
+  c.env.DB.prepare("INSERT INTO business_settings(tenant_id,business_name,business_type,phone,email,currency_symbol,default_tax_rate,gst_registration) VALUES(?,?,?,?,?,'Rs.',0,'unregistered')").bind(tenantId,b.business_name.trim(),b.business_type||"restaurant",phone,email),
+  ...PLATFORM_OWNER_ROLES.map(role=>c.env.DB.prepare("INSERT INTO roles(id,tenant_id,key,name,permissions,is_system) VALUES(?,?,?,?,?,1)").bind(crypto.randomUUID(),tenantId,role.key,role.name,JSON.stringify(role.permissions))),
+  ...[["POS","Counter / In-store",1],["QR","QR ordering",0],["ONLINE","Online store",0],["DELIVERY","Delivery",0],["OTHER","Other orders",1]].map(([code,name,enabled])=>c.env.DB.prepare("INSERT INTO sales_channels(id,tenant_id,code,name,enabled,commission_pct,webhook_secret) VALUES(?,?,?,?,?,0,?)").bind(crypto.randomUUID(),tenantId,code,name,enabled,crypto.randomUUID()+crypto.randomUUID()))
+ ];
+ if(paidUntil)statements.push(c.env.DB.prepare("INSERT INTO subscriptions(id,vendor_id,snap_entitlements,start_date,end_date) VALUES(?,?,?,?,?)").bind(crypto.randomUUID(),tenantId,JSON.stringify(snapshot),new Date(now).toISOString(),paidUntil));
+ const result=await c.env.DB.batch(statements);
+ if(result.some((x:any)=>!x.success))return fail(c,503,"DATABASE_ERROR","Could not create business");
+ await audit(c,"business.create",tenantId,{name:b.business_name.trim(),plan:plan.key,demo_days:demoDays,development});
+ return c.json({id:tenantId,owner_email:email,temporary_password:b.password?null:password},201);
+});
+r.post("/platform/businesses/:id/reset-owner-password",async c=>{
+ const denied=writeOnly(c);if(denied)return denied;
+ const id=c.req.param("id");if(!uuid(id))return fail(c,422,"INVALID_ID","Invalid business id");
+ const owner=await c.env.DB.prepare("SELECT id,username FROM users WHERE tenant_id=? AND role='owner' AND is_active=1 ORDER BY created_at LIMIT 1").bind(id).first<any>();
+ if(!owner)return fail(c,404,"OWNER_NOT_FOUND","This business has no active owner");
+ const password=temporaryPassword(),hash=await hashPassword(password),now=new Date().toISOString();
+ const result=await c.env.DB.batch([
+  c.env.DB.prepare("UPDATE users SET password_hash=? WHERE id=? AND tenant_id=?").bind(hash,owner.id,id),
+  c.env.DB.prepare("UPDATE global_users SET password_hash=? WHERE lower(email)=lower(?)").bind(hash,owner.username),
+  c.env.DB.prepare("UPDATE user_sessions SET revoked_at=?,revoked_reason='Owner password reset' WHERE tenant_id=? AND revoked_at IS NULL").bind(now,id),
+  c.env.DB.prepare("UPDATE tenant_configs SET session_version=session_version+1 WHERE vendor_id=?").bind(id)
+ ]);
+ if(result.some((x:any)=>!x.success))return fail(c,503,"DATABASE_ERROR","Could not reset owner password");
+ await audit(c,"business.reset_owner_password",id,{owner:owner.username});
+ return c.json({owner_email:owner.username,temporary_password:password});
 });
 
 export default r;
