@@ -340,4 +340,155 @@ r.get("/platform/jobs", async c => {
   settings:{trial_days:Number(values.trial_days??7),grace_days:Number(values.grace_days??0),reminder_days:Number(values.reminder_days??7)}}});
 });
 
+
+
+// Business subscription lifecycle parity (admin-controlled renewals, demos and development access).
+const planPrice=(plan:any,months:number)=>{
+ const monthly=Math.round(Number(plan.price_monthly||0)*100);
+ const options=parse<Array<{months:number;price?:number}>>(plan.billing_options,[]);
+ const option=options.find((x)=>x.months===months);
+ return option?.price!==undefined?Math.round(Number(option.price)*100):monthly*months;
+};
+r.post("/platform/businesses/:id/quote",async c=>{
+ const id=c.req.param("id"),b=await c.req.json<any>().catch(()=>null);
+ if(!uuid(id)||!b||typeof b.plan_key!=="string"||!Number.isInteger(b.months)||b.months<1||b.months>60)return fail(c,422,"VALIDATION_ERROR","Invalid subscription quote");
+ if(!await c.env.DB.prepare("SELECT vendor_id FROM tenant_configs WHERE vendor_id=?").bind(id).first())return fail(c,404,"NOT_FOUND","Business not found");
+ const plan=await c.env.DB.prepare("SELECT * FROM plans WHERE key=? AND is_active=1").bind(b.plan_key).first<any>();
+ if(!plan)return fail(c,404,"PLAN_NOT_FOUND","Plan not found");
+ const list=planPrice(plan,b.months);
+ let discount=0,extra=0,offer=null,offerError=null;
+ if(b.offer_code){
+  offer=await c.env.DB.prepare("SELECT * FROM subscription_offers WHERE upper(code)=?").bind(String(b.offer_code).trim().toUpperCase()).first<any>();
+  if(!offer)offerError="No offer with this code";
+  else {
+   const paid=await c.env.DB.prepare("SELECT snap_entitlements FROM subscriptions WHERE vendor_id=?").bind(id).all<any>();
+   const hasPaid=(paid.results||[]).some((x:any)=>parse<any>(x.snap_entitlements,{}).kind==="paid");
+   const planKeys=parse<string[]|null>(offer.plan_keys,null);
+   if(!offer.is_active||(offer.starts_at&&Date.parse(offer.starts_at)>Date.now())||(offer.ends_at&&Date.parse(offer.ends_at)<=Date.now())||
+    (offer.max_redemptions&&Number(offer.redemptions)>=Number(offer.max_redemptions))||(planKeys?.length&&!planKeys.includes(plan.key))||
+    b.months<Number(offer.min_months||1)||(offer.new_businesses_only&&hasPaid))offerError="Offer is not valid for this business and plan";
+   else {discount=offer.discount_type==="percent"?Math.round(list*Math.min(100,Number(offer.discount_value))/100):offer.discount_type==="flat"?Math.min(list,Math.round(Number(offer.discount_value)*100)):0;extra=Number(offer.extra_days||0);}
+  }
+ }
+ return c.json({plan_key:plan.key,plan_name:plan.name,months:b.months,list_price:list/100,discount:discount/100,extra_days:extra,amount:(list-discount)/100,
+  offer:offer&&!offerError?serializeOffer(offer):null,offer_error:offerError});
+});
+r.post("/platform/businesses/:id/subscriptions",async c=>{
+ const denied=writeOnly(c);if(denied)return denied;
+ const id=c.req.param("id"),b=await c.req.json<any>().catch(()=>null);
+ if(!uuid(id)||!b||typeof b.plan_key!=="string"||!Number.isInteger(b.months)||b.months<1||b.months>60||
+  typeof b.amount_paid!=="number"||!Number.isFinite(b.amount_paid)||b.amount_paid<0||b.amount_paid>10000000||
+  !["upi","bank_transfer","cash","card","cheque","free","other"].includes(b.payment_method||"upi")||
+  !["paid","complimentary","trial"].includes(b.kind||"paid")||!Number.isInteger(b.extra_days??0)||(b.extra_days??0)<0||(b.extra_days??0)>365||
+  (b.payment_reference!=null&&(typeof b.payment_reference!=="string"||b.payment_reference.length>100))||
+  (b.note!=null&&(typeof b.note!=="string"||b.note.length>300)))return fail(c,422,"VALIDATION_ERROR","Invalid subscription record");
+ const [config,plan]=await Promise.all([
+  c.env.DB.prepare("SELECT paid_until FROM tenant_configs WHERE vendor_id=?").bind(id).first<any>(),
+  c.env.DB.prepare("SELECT * FROM plans WHERE key=?").bind(b.plan_key).first<any>()
+ ]);
+ if(!config)return fail(c,404,"NOT_FOUND","Business not found");
+ if(!plan)return fail(c,404,"PLAN_NOT_FOUND","Plan not found");
+ let offer:any=null,discount=0,extraDays=Number(b.extra_days||0);
+ const list=planPrice(plan,b.months);
+ if(b.offer_code){
+  offer=await c.env.DB.prepare("SELECT * FROM subscription_offers WHERE upper(code)=?").bind(String(b.offer_code).trim().toUpperCase()).first<any>();
+  if(!offer)return fail(c,404,"OFFER_NOT_FOUND","Subscription offer not found");
+  const paid=await c.env.DB.prepare("SELECT snap_entitlements FROM subscriptions WHERE vendor_id=?").bind(id).all<any>();
+  const hasPaid=(paid.results||[]).some((x:any)=>parse<any>(x.snap_entitlements,{}).kind==="paid");
+  const planKeys=parse<string[]|null>(offer.plan_keys,null);
+  if(!offer.is_active||(offer.starts_at&&Date.parse(offer.starts_at)>Date.now())||(offer.ends_at&&Date.parse(offer.ends_at)<=Date.now())||
+   (offer.max_redemptions&&Number(offer.redemptions)>=Number(offer.max_redemptions))||(planKeys?.length&&!planKeys.includes(plan.key))||
+   b.months<Number(offer.min_months||1)||(offer.new_businesses_only&&hasPaid))return fail(c,409,"OFFER_NOT_ELIGIBLE","Subscription offer is not eligible");
+  discount=offer.discount_type==="percent"?Math.round(list*Math.min(100,Number(offer.discount_value))/100):offer.discount_type==="flat"?Math.min(list,Math.round(Number(offer.discount_value)*100)):0;
+  extraDays+=Number(offer.extra_days||0);
+ }
+ const now=Date.now(),requestedStart=b.start_date&&Number.isFinite(Date.parse(b.start_date))?Date.parse(b.start_date):now;
+ const start=Math.max(requestedStart,Date.parse(config.paid_until||"")||0),end=start+(b.months*30+extraDays)*86400000;
+ const nowIso=new Date().toISOString(),startIso=new Date(start).toISOString(),endIso=new Date(end).toISOString();
+ const snapshot={kind:b.kind||"paid",plan_key:plan.key,plan_name:plan.name,features:parse(plan.features,[]),limits:parse(plan.limits,{}),
+  months:b.months,amount_paid:b.amount_paid,method:b.payment_method||"upi",reference:b.payment_reference||null,note:b.note||null,
+  offer:offer?serializeOffer(offer):null,paid_at:nowIso};
+ const statements=[
+  c.env.DB.prepare("INSERT INTO subscriptions(id,vendor_id,snap_entitlements,start_date,end_date) VALUES(?,?,?,?,?)").bind(crypto.randomUUID(),id,JSON.stringify(snapshot),startIso,endIso),
+  c.env.DB.prepare("UPDATE tenant_configs SET paid_until=?,status='active',lapsed_at=NULL,plan_key=? WHERE vendor_id=?").bind(endIso,plan.key,id)
+ ];
+ if(offer)statements.push(c.env.DB.prepare("UPDATE subscription_offers SET redemptions=redemptions+1,updated_at=CURRENT_TIMESTAMP WHERE id=? AND (max_redemptions IS NULL OR redemptions<max_redemptions)").bind(offer.id));
+ const result=await c.env.DB.batch(statements);
+ if(result.some((x:any)=>!x.success))return fail(c,503,"DATABASE_ERROR","Could not record subscription");
+ await audit(c,"subscription.record",id,{plan:plan.key,months:b.months,amount:b.amount_paid,kind:snapshot.kind,paid_until:endIso});
+ return c.json({success:true,paid_until:endIso,start_date:startIso,amount_due:(list-discount)/100,extra_days:extraDays});
+});
+r.post("/platform/businesses/:id/demo",async c=>{
+ const denied=writeOnly(c);if(denied)return denied;
+ const id=c.req.param("id"),b=await c.req.json<any>().catch(()=>null);
+ if(!uuid(id)||!b||!Number.isInteger(b.days)||b.days<1||b.days>365||(b.plan_key!=null&&typeof b.plan_key!=="string")||
+  (b.note!=null&&(typeof b.note!=="string"||b.note.length>200)))return fail(c,422,"VALIDATION_ERROR","Invalid demo period");
+ const [config,plan]=await Promise.all([
+  c.env.DB.prepare("SELECT paid_until,plan_key FROM tenant_configs WHERE vendor_id=?").bind(id).first<any>(),
+  b.plan_key?c.env.DB.prepare("SELECT * FROM plans WHERE key=?").bind(b.plan_key).first<any>():Promise.resolve(null)
+ ]);
+ if(!config)return fail(c,404,"NOT_FOUND","Business not found");
+ if(b.plan_key&&!plan)return fail(c,404,"PLAN_NOT_FOUND","Plan not found");
+ const chosen=plan||await c.env.DB.prepare("SELECT * FROM plans WHERE key=?").bind(config.plan_key||"starter").first<any>();
+ const start=Math.max(Date.now(),Date.parse(config.paid_until||"")||0),end=start+b.days*86400000;
+ const startIso=new Date(start).toISOString(),endIso=new Date(end).toISOString(),now=new Date().toISOString();
+ const snapshot={kind:"trial",plan_key:chosen?.key||config.plan_key,plan_name:chosen?.name||"Demo",features:parse(chosen?.features,[]),limits:parse(chosen?.limits,{}),months:0,amount_paid:0,note:b.note||"Demo period"};
+ const result=await c.env.DB.batch([
+  c.env.DB.prepare("INSERT INTO subscriptions(id,vendor_id,snap_entitlements,start_date,end_date) VALUES(?,?,?,?,?)").bind(crypto.randomUUID(),id,JSON.stringify(snapshot),startIso,endIso),
+  c.env.DB.prepare("UPDATE tenant_configs SET paid_until=?,status='active',lapsed_at=NULL,plan_key=COALESCE(?,plan_key) WHERE vendor_id=?").bind(endIso,b.plan_key||null,id)
+ ]);
+ if(result.some((x:any)=>!x.success))return fail(c,503,"DATABASE_ERROR","Could not grant demo");
+ await audit(c,"subscription.demo",id,{days:b.days,plan_key:b.plan_key||null,note:b.note||null});
+ return c.json({success:true,paid_until:endIso,start_date:startIso});
+});
+r.post("/platform/businesses/:id/development",async c=>{
+ const denied=writeOnly(c);if(denied)return denied;
+ const id=c.req.param("id"),b=await c.req.json<any>().catch(()=>null);
+ if(!uuid(id)||!b||typeof b.enabled!=="boolean"||(b.note!=null&&(typeof b.note!=="string"||b.note.length>200)))return fail(c,422,"VALIDATION_ERROR","Invalid development access setting");
+ const config=await c.env.DB.prepare("SELECT paid_until,plan_key FROM tenant_configs WHERE vendor_id=?").bind(id).first<any>();
+ if(!config)return fail(c,404,"NOT_FOUND","Business not found");
+ const now=new Date().toISOString();
+ if(b.enabled){
+  const plan=await c.env.DB.prepare("SELECT * FROM plans WHERE key=?").bind(config.plan_key||"starter").first<any>();
+  const end="2099-12-31T00:00:00.000Z";
+  const snapshot={kind:"development",plan_key:plan?.key||config.plan_key,plan_name:plan?.name||"Development",features:parse(plan?.features,[]),limits:parse(plan?.limits,{}),amount_paid:0,note:b.note||null};
+  const result=await c.env.DB.batch([
+   c.env.DB.prepare("INSERT INTO subscriptions(id,vendor_id,snap_entitlements,start_date,end_date) VALUES(?,?,?,?,?)").bind(crypto.randomUUID(),id,JSON.stringify(snapshot),now,end),
+   c.env.DB.prepare("UPDATE tenant_configs SET paid_until=?,status='active',lapsed_at=NULL WHERE vendor_id=?").bind(end,id)
+  ]);
+  if(result.some((x:any)=>!x.success))return fail(c,503,"DATABASE_ERROR","Could not enable development access");
+ }else{
+  const rows=await c.env.DB.prepare("SELECT id,start_date,end_date,snap_entitlements FROM subscriptions WHERE vendor_id=? ORDER BY start_date DESC").bind(id).all<any>();
+  const development=(rows.results||[]).find((x:any)=>parse<any>(x.snap_entitlements,{}).kind==="development"&&Date.parse(x.end_date)>Date.now());
+  if(development)await c.env.DB.prepare("UPDATE subscriptions SET end_date=? WHERE id=? AND vendor_id=?").bind(now,development.id,id).run();
+  const previous=(rows.results||[]).find((x:any)=>x.id!==development?.id&&parse<any>(x.snap_entitlements,{}).kind!=="development");
+  const restored=previous?.end_date||now;
+  await c.env.DB.prepare("UPDATE tenant_configs SET paid_until=?,status='active',lapsed_at=NULL WHERE vendor_id=?").bind(restored,id).run();
+ }
+ await audit(c,"subscription.development",id,{enabled:b.enabled,note:b.note||null});
+ return c.json({success:true,enabled:b.enabled});
+});
+r.post("/platform/jobs/subscription-check",async c=>{
+ const denied=writeOnly(c);if(denied)return denied;
+ const settings=await c.env.DB.prepare("SELECT value FROM platform_settings WHERE key='grace_days'").first<any>();
+ const grace=Math.max(0,Number(parse(settings?.value,0)||0));
+ const cutoff=new Date(Date.now()-grace*86400000).toISOString();
+ const rows=await c.env.DB.prepare("SELECT vendor_id,paid_until FROM tenant_configs WHERE status='active' AND paid_until IS NOT NULL AND paid_until<=?").bind(cutoff).all<any>();
+ const locked:string[]=[];
+ for(const row of rows.results||[]){
+  const subs=await c.env.DB.prepare("SELECT snap_entitlements FROM subscriptions WHERE vendor_id=? ORDER BY start_date DESC LIMIT 1").bind(row.vendor_id).first<any>();
+  if(parse<any>(subs?.snap_entitlements,{}).kind==="development")continue;
+  const now=new Date().toISOString();
+  const result=await c.env.DB.batch([
+   c.env.DB.prepare("UPDATE user_sessions SET revoked_at=?,revoked_reason='Subscription expired' WHERE tenant_id=? AND revoked_at IS NULL").bind(now,row.vendor_id),
+   c.env.DB.prepare("UPDATE tenant_configs SET session_version=session_version+1,lapsed_at=COALESCE(lapsed_at,?) WHERE vendor_id=?").bind(now,row.vendor_id)
+  ]);
+  if(result.every((x:any)=>x.success))locked.push(row.vendor_id);
+ }
+ const ranAt=new Date().toISOString();
+ await c.env.DB.prepare("INSERT INTO platform_settings(key,value) VALUES('jobs.subscription_check',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value,updated_at=CURRENT_TIMESTAMP").bind(JSON.stringify({ran_at:ranAt,locked_count:locked.length})).run();
+ await audit(c,"jobs.subscription_check",null,{locked_count:locked.length});
+ return c.json({ran_at:ranAt,locked_count:locked.length,locked_business_ids:locked});
+});
+
 export default r;
