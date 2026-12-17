@@ -164,9 +164,9 @@ r.delete("/taxes/:id/rates/:rateId", requireBusinessPermission("settings.manage"
   const row = await c.env.DB.prepare("SELECT tr.id,tr.effective_from,tr.total_rate,tc.name FROM tax_class_rates tr JOIN tax_classes tc ON tc.id=tr.tax_class_id WHERE tr.id=? AND tr.tax_class_id=? AND tc.tenant_id=?")
     .bind(rateId, id, p.tenantId).first();
   if (!row) return fail(c, 404, "NOT_FOUND", "Rate not found");
-  if (Date.parse(row.effective_from) <= Date.now()) return fail(c, 409, "RATE_ALREADY_EFFECTIVE", "Only upcoming rate changes can be cancelled");
+  if (Date.parse(String(row.effective_from)) <= Date.now()) return fail(c, 409, "RATE_ALREADY_EFFECTIVE", "Only upcoming rate changes can be cancelled");
   await c.env.DB.prepare("DELETE FROM tax_class_rates WHERE id=? AND tax_class_id=?").bind(rateId, id).run();
-  await recordAudit(c, "tax.rate_schedule", id, `${row.name}: cancelled scheduled ${row.total_rate}%`);
+  await recordAudit(c, "tax.rate_schedule", id, `${String(row.name)}: cancelled scheduled ${String(row.total_rate)}%`);
   return c.json(await overview(c));
 });
 
