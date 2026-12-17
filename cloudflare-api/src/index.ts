@@ -21,6 +21,7 @@ import platformParityRoutes from "./routes/platform-parity";
 import aiMenuRoutes from "./routes/ai-menu";
 import mediaRoutes from "./routes/media";
 import ownerWatchRoutes from "./routes/owner-watch";
+import integrationsRoutes from "./routes/integrations";
 import subscriptionRoutes from "./routes/subscription";
 import { runSubscriptionCheck } from "./lib/subscription-jobs";
 
@@ -100,6 +101,7 @@ app.route("/api/v1", platformParityRoutes);
 app.route("/api/v1", aiMenuRoutes);
 app.route("/api/v1", mediaRoutes);
 app.route("/api/v1", ownerWatchRoutes);
+app.route("/api/v1", integrationsRoutes);
 app.route("/api/v1", subscriptionRoutes);
 app.route("/api/v1/auth", authLifecycleRoutes);
 app.route("/api/v1/auth", passwordResetRoutes);
