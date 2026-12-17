@@ -47,6 +47,12 @@ describe("signed aggregator webhook",()=>{
     const res=await a.request("/api/v1/integrations/SWIGGY/orders/"+TENANT,{method:"POST",headers:{"X-BIZsuit-Signature":await signed(body)},body},env);
     expect(res.status).toBe(422);
   });
+  it("rejects a malformed prepaid flag instead of treating it as unpaid",async()=>{
+    const {a,env}=app();
+    const body=JSON.stringify({...payload,prepaid:"false"});
+    const res=await a.request("/api/v1/integrations/SWIGGY/orders/"+TENANT,{method:"POST",headers:{"X-BIZsuit-Signature":await signed(body)},body},env);
+    expect(res.status).toBe(422);
+  });
   it("accepts a valid signed unpaid order and persists the external ID",async()=>{
     const {a,env}=app();
     const body=JSON.stringify(payload);
