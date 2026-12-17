@@ -151,12 +151,15 @@ sync.post("/sync/push", async (c) => {
       const channel = typeof input.channel === "string" ? input.channel.trim().toUpperCase() : "POS";
       const items = input.items;
       const payments = input.payments === undefined ? [] : input.payments;
+      const redeemPointsValue: unknown = input.redeem_points === undefined ? 0 : input.redeem_points;
       if (!orderType || !Array.isArray(items) || !items.length || items.length > 200 ||
           !Array.isArray(payments) || payments.length > 10 || input.offer_id || input.offer_code ||
-          Number(input.redeem_points || 0) > 0 || input.auto_offers === true) {
-        results.push({id,status:"error",code:400,error:"Invalid order. Offline auto-offers are disabled; explicit offer/loyalty redemption needs online review."});
+          typeof redeemPointsValue !== "number" || !Number.isSafeInteger(redeemPointsValue) ||
+          redeemPointsValue < 0 || input.auto_offers === true) {
+        results.push({id,status:"error",code:400,error:"Invalid order. Offline offer application is not yet supported; loyalty points must be a non-negative whole number."});
         continue;
       }
+      const redeemPoints: number = redeemPointsValue;
       if (payments.length && !can("payments.manage")) {
         results.push({id,status:"error",code:403,error:"You do not have permission to take payments"});
         continue;
@@ -221,15 +224,26 @@ sync.post("/sync/push", async (c) => {
       if (badItem) { results.push({id,status:"error",code:404,error:"One or more products or variants are unavailable"}); continue; }
 
       const discount = input.discount && typeof input.discount==="object" && !Array.isArray(input.discount) ? input.discount as Record<string,unknown> : null;
-      let discountAmount=0;
+      let manualDiscount=0;
       if (discount) {
         if ((discount.type!=="flat" && discount.type!=="percent") || typeof discount.value!=="number" ||
             !Number.isFinite(discount.value) || discount.value<0 || (discount.type==="percent" && discount.value>100)) {
           results.push({id,status:"error",code:400,error:"Invalid manual discount"}); continue;
         }
-        discountAmount=discount.type==="flat"?money(discount.value):money(subtotal*discount.value/100);
+        manualDiscount=discount.type==="flat"?money(discount.value):money(subtotal*discount.value/100);
       }
-      if (discountAmount>subtotal) { results.push({id,status:"error",code:400,error:"Discount cannot exceed subtotal"}); continue; }
+      let redemptionValue=0;
+      if (redeemPoints > 0) {
+        if (!customerId) { results.push({id,status:"error",code:400,error:"Add a customer to redeem loyalty points"}); continue; }
+        const loyalty=await c.env.DB.prepare("SELECT loyalty_enabled,loyalty_point_value FROM business_settings WHERE tenant_id=?")
+          .bind(tenantId).first<{loyalty_enabled:number;loyalty_point_value:number}>();
+        const customer=await c.env.DB.prepare("SELECT points FROM customers WHERE id=? AND tenant_id=?")
+          .bind(customerId,tenantId).first<{points:number}>();
+        if (!loyalty || loyalty.loyalty_enabled!==1) { results.push({id,status:"error",code:400,error:"Loyalty points are turned off in settings"}); continue; }
+        if (!customer || Number(customer.points)<redeemPoints) { results.push({id,status:"error",code:400,error:"Customer does not have enough points"}); continue; }
+        redemptionValue=money(redeemPoints*Number(loyalty.loyalty_point_value||0));
+      }
+      const discountAmount=Math.min(subtotal,money(manualDiscount+redemptionValue));
       const total=money(subtotal-discountAmount+taxAmount);
       let incoming=0,cashIncoming=0,badPayment=false;
       const paymentRows:Array<{method:string;amount:number;reference:string|null}>=[];
@@ -270,11 +284,11 @@ sync.post("/sync/push", async (c) => {
       }
 
       const statements:D1PreparedStatement[]=[
-        c.env.DB.prepare("INSERT INTO orders (id,tenant_id,location_id,table_id,customer_id,brand_id,code,type,channel,status,payment_status,customer_name,customer_phone,delivery_address,notes,subtotal,discount_amount,tax_amount,total_amount,commission_amount,created_by,waiter_id,settled_by,invoice_no,stock_deducted,created_at,completed_at,updated_at,bill_label,guests) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)")
+        c.env.DB.prepare("INSERT INTO orders (id,tenant_id,location_id,table_id,customer_id,brand_id,code,type,channel,status,payment_status,customer_name,customer_phone,delivery_address,notes,subtotal,discount_amount,tax_amount,total_amount,commission_amount,loyalty_points_redeemed,created_by,waiter_id,settled_by,invoice_no,stock_deducted,created_at,completed_at,updated_at,bill_label,guests) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)")
           .bind(id,tenantId,location.id,tableId,customerId,brandId,code,orderType,channel,fullyPaid?"completed":"open",fullyPaid?"paid":paid>0?"partial":"unpaid",
             typeof input.customer_name==="string"?input.customer_name.slice(0,100):null,typeof input.customer_phone==="string"?input.customer_phone.slice(0,20):null,
             typeof input.delivery_address==="string"?input.delivery_address.slice(0,500):null,typeof input.notes==="string"?input.notes.slice(0,500):null,
-            subtotal,discountAmount,taxAmount,total,money(total*Number(channelRow.commission_pct||0)/100),principal.staffId,principal.staffId,
+            subtotal,discountAmount,taxAmount,total,money(total*Number(channelRow.commission_pct||0)/100),redeemPoints,principal.staffId,principal.staffId,
             fullyPaid?principal.staffId:null,invoiceNo,fullyPaid?1:0,createdAt,fullyPaid?now:null,now,
             typeof input.bill_label==="string"?input.bill_label.slice(0,40):null,
             Number.isInteger(input.guests)&&Number(input.guests)>0&&Number(input.guests)<=500?Number(input.guests):null),
@@ -297,7 +311,7 @@ sync.post("/sync/push", async (c) => {
         if(customerId){
           const settings=await c.env.DB.prepare("SELECT loyalty_enabled,loyalty_points_per_100 FROM business_settings WHERE tenant_id=?").bind(tenantId).first<{loyalty_enabled:number;loyalty_points_per_100:number}>();
           const earned=settings?.loyalty_enabled?Math.floor(total/100)*Number(settings.loyalty_points_per_100||0):0;
-          statements.push(c.env.DB.prepare("UPDATE customers SET points=points+?,total_spent=total_spent+?,visits=visits+1,last_visit_at=?,updated_at=? WHERE id=? AND tenant_id=?").bind(earned,total,now,now,customerId,tenantId));
+          statements.push(c.env.DB.prepare("UPDATE customers SET points=MAX(0,points-?+?),total_spent=total_spent+?,visits=visits+1,last_visit_at=?,updated_at=? WHERE id=? AND tenant_id=?").bind(redeemPoints,earned,total,now,now,customerId,tenantId));
           statements.push(c.env.DB.prepare("UPDATE orders SET loyalty_points_earned=? WHERE id=? AND tenant_id=?").bind(earned,id,tenantId));
         }
       }
