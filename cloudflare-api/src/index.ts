@@ -12,6 +12,7 @@ import tableRoutes from "./routes/tables";
 import kitchenRoutes from "./routes/kitchen";
 import offerRoutes from "./routes/offers";
 import publicRoutes from "./routes/public";
+import syncRoutes from "./routes/sync";
 
 type Bindings = {
   DB: D1Database;
@@ -77,6 +78,7 @@ app.route("/api/v1", tableRoutes);
 app.route("/api/v1", kitchenRoutes);
 app.route("/api/v1", offerRoutes);
 app.route("/api/v1", publicRoutes);
+app.route("/api/v1", syncRoutes);
 app.route("/api/v1", reportRoutes);
 app.route("/api/v1/auth", authLifecycleRoutes);
 app.route("/api/v1/auth", passwordResetRoutes);
