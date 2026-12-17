@@ -19,6 +19,7 @@ import taxRoutes from "./routes/taxes";
 import channelOwnerParityRoutes from "./routes/channel-owner-parity";
 import platformParityRoutes from "./routes/platform-parity";
 import aiMenuRoutes from "./routes/ai-menu";
+import mediaRoutes from "./routes/media";
 
 type Bindings = {
   DB: D1Database;
@@ -94,6 +95,7 @@ app.route("/api/v1", taxRoutes);
 app.route("/api/v1", channelOwnerParityRoutes);
 app.route("/api/v1", platformParityRoutes);
 app.route("/api/v1", aiMenuRoutes);
+app.route("/api/v1", mediaRoutes);
 app.route("/api/v1/auth", authLifecycleRoutes);
 app.route("/api/v1/auth", passwordResetRoutes);
 
