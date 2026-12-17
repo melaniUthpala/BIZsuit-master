@@ -43,15 +43,15 @@ r.post("/email/templates/:key/preview",requireBusinessPermission("email.manage")
  return c.json({subject,text:heading+"\n\n"+body,html:"<!doctype html><html><body><main style=\"font-family:Arial,sans-serif;max-width:560px;margin:auto;padding:28px\"><h1>"+esc(heading)+"</h1><p>"+esc(body).replace(/\n/g,"<br>")+"</p><small>"+esc(v.business_name)+"</small></main></body></html>"});
 });
 r.post("/email/templates/:key/test",requireBusinessPermission("email.manage"),async c=>{
- const tenant=c.get("businessPrincipal").tenantId,key=c.req.param("key"),b=obj(await c.req.json().catch(()=>null));if(!keys.includes(key)||!email(b?.to))return fail(c,422,"VALIDATION_ERROR","Enter a valid destination email");
+ const tenant=c.get("businessPrincipal").tenantId,key=c.req.param("key"),b=obj(await c.req.json().catch(()=>null)),to=typeof b?.to==="string"?b.to:"";if(!keys.includes(key)||!email(to))return fail(c,422,"VALIDATION_ERROR","Enter a valid destination email");
  if(!c.env.RESEND_API_KEY||!c.env.EMAIL_FROM)return fail(c,503,"EMAIL_NOT_CONFIGURED","Set RESEND_API_KEY and EMAIL_FROM before sending");
  const row=await c.env.DB.prepare("SELECT * FROM email_templates WHERE tenant_id=? AND key=?").bind(tenant,key).first<any>(),s=await c.env.DB.prepare("SELECT business_name FROM business_settings WHERE tenant_id=?").bind(tenant).first<any>(),t={...defaults[key],...(row||{})};
  if(!t.enabled)return fail(c,409,"EMAIL_DISABLED","This template is disabled");
  const v:Record<string,string>={customer_name:"Customer",business_name:s?.business_name||"BIZsuit",business_phone:"",business_address:"",offer_name:"Test offer",offer_details:"Test offer details",offer_code:"TEST",offer_valid_until:"",visits:"5",points:"120",bill_no:"TEST-1",bill_total:"Rs.1,000",bill_date:new Date().toLocaleDateString("en-GB"),store_url:""};
  const subject=fill(t.subject,v),body=fill(t.body,v),html="<!doctype html><html><body><h1>"+esc(fill(t.heading,v))+"</h1><p>"+esc(body).replace(/\n/g,"<br>")+"</p></body></html>";
- const resp=await fetch("https://api.resend.com/emails",{method:"POST",headers:{"Authorization":"Bearer "+c.env.RESEND_API_KEY,"Content-Type":"application/json"},body:JSON.stringify({from:c.env.EMAIL_FROM,to:[b.to],subject,html,text:body})});
+ const resp=await fetch("https://api.resend.com/emails",{method:"POST",headers:{"Authorization":"Bearer "+c.env.RESEND_API_KEY,"Content-Type":"application/json"},body:JSON.stringify({from:c.env.EMAIL_FROM,to:[to],subject,html,text:body})});
  const result:any=await resp.json().catch(()=>({})),status=resp.ok?"sent":"failed",error=resp.ok?null:String(result.message||"Provider rejected email").slice(0,500);
- await c.env.DB.prepare("INSERT INTO email_logs(id,tenant_id,to_email,template_key,subject,status,error,context,sent_at) VALUES(?,?,?,?,?,?,?,?,?)").bind(crypto.randomUUID(),tenant,b.to,key,subject,status,error,JSON.stringify({test:true}),resp.ok?new Date().toISOString():null).run();
+ await c.env.DB.prepare("INSERT INTO email_logs(id,tenant_id,to_email,template_key,subject,status,error,context,sent_at) VALUES(?,?,?,?,?,?,?,?,?)").bind(crypto.randomUUID(),tenant,to,key,subject,status,error,JSON.stringify({test:true}),resp.ok?new Date().toISOString():null).run();
  return c.json({status,error},resp.ok?200:502);
 });
 r.get("/email/logs",requireBusinessPermission("email.manage"),async c=>{
