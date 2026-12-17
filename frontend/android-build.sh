@@ -29,7 +29,7 @@ if [[ ! "$API_URL" =~ ^https?://[^/]+/api/v1$ ]]; then
   echo "Received: $API_URL"
   exit 1
 fi
-if [[ "$API_URL" =~ ^https?://(localhost|127\\.0\\.0\\.1|0\\.0\\.0\\.0|10\\.0\\.2\\.2)(:|/) ]]; then
+if [[ "$API_URL" =~ ^https?://(localhost|127\.0\.0\.1|0\.0\.0\.0|10\.0\.2\.2)(:|/) ]]; then
   echo "ERROR: $API_URL is a local/emulator address and will not work on Sir's phone."
   echo "Use a reachable HTTPS API domain, or the PC's LAN IP when both devices share Wi-Fi."
   exit 1
