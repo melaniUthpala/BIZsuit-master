@@ -211,7 +211,8 @@ sync.post("/sync/push", async (c) => {
           variantId=variant.id; variantName=variant.variant_name; price+=Number(variant.price_modifier);
         }
         price=money(price*(1+Number(channelRow.price_adjust_pct||0)/100));
-        const qty=Number(item.quantity), lineSubtotal=money(price*qty), rate=Number(product.tax_rate||0), lineTax=money(lineSubtotal*rate/100);
+        // Match backend TaxResolver.for_product(): new bills are tax-free; keep legacy tax metadata out of new charges.
+        const qty=Number(item.quantity), lineSubtotal=money(price*qty), rate=0, lineTax=0;
         subtotal=money(subtotal+lineSubtotal); taxAmount=money(taxAmount+lineTax);
         const kitchen=product.print_to_kitchen===1; hasKitchen ||= kitchen;
         lines.push({productId:product.id,variantId,name:product.name,variantName,qty,price,rate,tax:lineTax,subtotal:lineSubtotal,notes:typeof item.notes==="string"?item.notes.slice(0,200):null,kitchen});
