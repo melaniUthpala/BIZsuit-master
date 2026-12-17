@@ -48,26 +48,34 @@ const audit=async(c:any,action:string,target:string|null,details:unknown)=>{
 r.get("/platform/me",c=>c.json({user_id:c.get("platform").id,email:c.get("platform").email,platform_role:c.get("platform").role,can_edit:adminOnly(c)}));
 
 r.get("/platform/overview",async c=>{
- const [businesses,requests,owners,revenue,expiring]=await Promise.all([
+ await ensurePlatformPlans(c.env.DB);
+ const now=new Date(),monthStart=new Date(Date.UTC(now.getUTCFullYear(),now.getUTCMonth(),1)).toISOString(),nowIso=now.toISOString();
+ const [statuses,plans,types,newBusinesses,subscriptions,expiring,locked,pending,settings]=await Promise.all([
   c.env.DB.prepare("SELECT status,COUNT(*) AS n FROM tenant_configs GROUP BY status").all<any>(),
-  c.env.DB.prepare("SELECT status,COUNT(*) AS n FROM subscription_requests GROUP BY status").all<any>(),
-  c.env.DB.prepare("SELECT COUNT(*) AS n FROM global_vendors").first<any>(),
-  c.env.DB.prepare("SELECT COUNT(*) AS n FROM subscriptions").first<any>(),
-  c.env.DB.prepare("SELECT COUNT(*) AS n FROM tenant_configs WHERE paid_until IS NOT NULL AND paid_until>? AND paid_until<=?").bind(new Date().toISOString(),new Date(Date.now()+7*86400000).toISOString()).first<any>()
+  c.env.DB.prepare("SELECT COALESCE(plan_key,'pro') AS plan_key,COUNT(*) AS n FROM tenant_configs WHERE status='active' GROUP BY COALESCE(plan_key,'pro')").all<any>(),
+  c.env.DB.prepare("SELECT COALESCE(gv.business_type,'restaurant') AS business_type,COUNT(*) AS n FROM global_vendors gv LEFT JOIN tenant_configs tc ON tc.vendor_id=gv.id WHERE COALESCE(tc.status,'active')<>'deleted' GROUP BY gv.business_type").all<any>(),
+  c.env.DB.prepare("SELECT COUNT(*) AS n FROM global_vendors WHERE created_at>=?").bind(monthStart).first<any>(),
+  c.env.DB.prepare("SELECT snap_entitlements,start_date FROM subscriptions").all<any>(),
+  c.env.DB.prepare("SELECT COUNT(*) AS n FROM tenant_configs WHERE paid_until>? AND paid_until<=? AND status='active'").bind(nowIso,new Date(now.getTime()+7*86400000).toISOString()).first<any>(),
+  c.env.DB.prepare("SELECT COUNT(*) AS n FROM tenant_configs WHERE status='active' AND (lapsed_at IS NOT NULL OR paid_until IS NULL OR datetime(paid_until,'+'||(SELECT COALESCE(value,'0') FROM platform_settings WHERE key='grace_days')||' days')<=datetime('now'))").first<any>(),
+  c.env.DB.prepare("SELECT COUNT(*) AS n FROM subscription_requests WHERE status='pending'").first<any>(),
+  c.env.DB.prepare("SELECT value FROM platform_settings WHERE key='jobs.subscription_check'").first<any>()
  ]);
- return c.json({businesses:Object.fromEntries(businesses.results.map((x:any)=>[x.status,Number(x.n)])),payment_requests:Object.fromEntries(requests.results.map((x:any)=>[x.status,Number(x.n)])),total_businesses:Number(owners?.n||0),subscription_records:Number(revenue?.n||0),renewals_due_7_days:Number(expiring?.n||0)});
+ const byPlan=Object.fromEntries(plans.results.map((x:any)=>[x.plan_key,Number(x.n)]));
+ const byType=Object.fromEntries(types.results.map((x:any)=>[x.business_type,Number(x.n)]));
+ const revenue=subscriptions.results.reduce((sum:number,row:any)=>{
+  const snapshot=parse<any>(row.snap_entitlements,{});
+  const paidAt=Date.parse(snapshot.paid_at||row.start_date||"");
+  return paidAt>=Date.parse(monthStart)?sum+Number(snapshot.amount_paid||0):sum;
+ },0);
+ const check=parse<any>(settings?.value,null);
+ return c.json({
+  businesses:Object.fromEntries(statuses.results.map((x:any)=>[x.status,Number(x.n)])),
+  by_plan:byPlan,by_type:byType,new_this_month:Number(newBusinesses?.n||0),revenue_this_month:revenue,
+  renewals_due_7_days:Number(expiring?.n||0),locked:Number(locked?.n||0),
+  pending_payment_requests:Number(pending?.n||0),last_subscription_check:check
+ });
 });
-
-
-const businessAccess=(paidUntil:string|null,graceDays:number,kind:string|null)=>{
- if(!paidUntil)return {state:"lapsed",kind,paid_until:null,days_left:0,locked:true};
- const paid=Date.parse(paidUntil),now=Date.now(),lockAt=paid+graceDays*86400000;
- const days=(paid-now)/86400000;
- const state=now>=lockAt?"lapsed":now>=paid?"grace":kind==="trial"||kind==="development"?kind:"active";
- return {state,kind,label:kind==="trial"?"Free demo":kind==="development"?"Development access":null,
-  paid_until:new Date(paid).toISOString(),lock_at:new Date(lockAt).toISOString(),
-  days_left:kind==="development"?null:days>0?Math.max(0,Math.ceil(days)):0,locked:now>=lockAt};
-};
 r.get("/platform/businesses",async c=>{
  const q=(c.req.query("q")||"").trim().slice(0,80),status=c.req.query("status")||"",plan=c.req.query("plan")||"";
  const access=c.req.query("access")||"",limit=Math.min(200,Math.max(1,Number(c.req.query("limit")||50))),offset=Math.max(0,Number(c.req.query("offset")||0));
