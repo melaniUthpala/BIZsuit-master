@@ -6,6 +6,7 @@ workers_dev = true
 [vars]
 APP_NAME = "BIZsuit"
 APP_ENV = "development"
+ENFORCE_SUBSCRIPTION_LOCK = "true"
 
 [[d1_databases]]
 binding = "DB"
