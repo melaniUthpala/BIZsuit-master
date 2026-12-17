@@ -6,6 +6,7 @@ import orderRoutes from "./routes/orders";
 import customerRoutes from "./routes/customers";
 import staffOpsRoutes from "./routes/staff-ops";
 import reportRoutes from "./routes/reports";
+import passwordResetRoutes from "./routes/password-reset";
 
 type Bindings = {
   DB: D1Database;
@@ -13,6 +14,9 @@ type Bindings = {
   APP_NAME: string;
   APP_ENV: string;
   ALLOWED_ORIGINS?: string;
+  JWT_SECRET?: string;
+  RESEND_API_KEY?: string;
+  EMAIL_FROM?: string;
 };
 
 type Variables = {
@@ -65,6 +69,7 @@ app.route("/api/v1", orderRoutes);
 app.route("/api/v1", customerRoutes);
 app.route("/api/v1", staffOpsRoutes);
 app.route("/api/v1", reportRoutes);
+app.route("/api/v1/auth", passwordResetRoutes);
 
 app.get("/", (c) =>
   c.json({
