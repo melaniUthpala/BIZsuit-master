@@ -21,6 +21,7 @@ import platformParityRoutes from "./routes/platform-parity";
 import aiMenuRoutes from "./routes/ai-menu";
 import mediaRoutes from "./routes/media";
 import subscriptionRoutes from "./routes/subscription";
+import { runSubscriptionCheck } from "./lib/subscription-jobs";
 
 type Bindings = {
   DB: D1Database;
@@ -165,4 +166,10 @@ app.onError((error, c) => {
   );
 });
 
-export default app;
+const worker = Object.assign(app, {
+  scheduled(_controller: ScheduledController, env: Bindings, context: ExecutionContext) {
+    context.waitUntil(runSubscriptionCheck(env.DB, "scheduled").then(() => undefined));
+  },
+});
+
+export default worker;
