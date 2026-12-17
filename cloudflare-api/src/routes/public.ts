@@ -162,7 +162,7 @@ routes.post("/public/:tenantId/orders", async (c) => {
       (input.delivery_address !== undefined && input.delivery_address !== null && (typeof input.delivery_address !== "string" || input.delivery_address.length > 500)) ||
       (input.notes !== undefined && input.notes !== null && (typeof input.notes !== "string" || input.notes.length > 300)) ||
       (tableId !== null && (typeof tableId !== "string" || !UUID_RE.test(tableId))) ||
-      !["counter","upi"].includes(String(payment))) {
+      !["counter","upi"].includes(String(payment)) || (source === "ONLINE" && payment !== "counter")) {
     return c.json({success:false,error:{code:"VALIDATION_ERROR",message:"Invalid public order details"}},400);
   }
   const channel = String(source);
@@ -183,7 +183,7 @@ routes.post("/public/:tenantId/orders", async (c) => {
   if (channel === "ONLINE" && Number(settings.store_enabled)!==1) return c.json({success:false,error:{code:"CHANNEL_DISABLED",message:"Online ordering is unavailable"}},403);
   if (channel === "QR" && Number(settings.qr_ordering_enabled)!==1) return c.json({success:false,error:{code:"CHANNEL_DISABLED",message:"QR ordering is unavailable"}},403);
   const mode=String(settings.qr_payment_mode||"counter"), upiEnabled=["upi","both"].includes(mode)&&Boolean(settings.upi_id);
-  if ((channel==="ONLINE" && payment!=="counter") || (channel==="QR" && (payment==="upi"?!upiEnabled:!["counter","both"].includes(mode)))) return c.json({success:false,error:{code:"PAYMENT_METHOD_UNAVAILABLE",message:"This payment method is not enabled"}},400);
+  if (channel==="QR" && (payment==="upi"?!upiEnabled:!["counter","both"].includes(mode))) return c.json({success:false,error:{code:"PAYMENT_METHOD_UNAVAILABLE",message:"This payment method is not enabled"}},400);
 
   const existing=await c.env.DB.prepare("SELECT id,code,status,payment_status,total_amount,token_no,bill_label,payment_claim,subtotal,tax_amount,discount_amount FROM orders WHERE id=? AND tenant_id=?")
     .bind(id,tenantId).first<Record<string,unknown>>();
