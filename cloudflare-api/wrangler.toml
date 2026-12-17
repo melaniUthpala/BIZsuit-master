@@ -22,6 +22,10 @@ id = "084b08b9583742a5a63b1077424dc1d9"
 [ai]
 binding = "AI"
 
+[triggers]
+# 01:00 Asia/Colombo (UTC+05:30) daily.
+crons = ["30 19 * * *"]
+
 # R2 is optional and is intentionally not bound until a bucket is provisioned.
 # Add JWT_SECRET with: npx wrangler secret put JWT_SECRET
 # Never commit production secrets to Git.
