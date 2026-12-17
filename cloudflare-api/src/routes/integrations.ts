@@ -11,7 +11,7 @@ const asObject = (v: unknown): Record<string, unknown> | null =>
   v && typeof v === "object" && !Array.isArray(v) ? v as Record<string, unknown> : null;
 
 async function rateLimit(c: any, tenantId: string, channel: string): Promise<boolean> {
-  if (!c.env.CACHE) return true;
+  if (!c.env.CACHE) return false;
   const key = "integration:" + tenantId + ":" + channel + ":" + Math.floor(Date.now() / 60000);
   const count = Number(await c.env.CACHE.get(key) || 0);
   if (count >= 120) return false;
@@ -122,9 +122,13 @@ r.post("/integrations/:channel/orders/:tenantId", async c => {
   const code = "AG-" + crypto.randomUUID().replace(/-/g,"").slice(0,12).toUpperCase();
   const status = salesChannel.auto_accept === 1 ? "open" : "placed";
   const kotId = status === "open" && toKitchen ? crypto.randomUUID() : null;
+  const day = new Intl.DateTimeFormat("en-CA",{timeZone:"Asia/Colombo"}).format(new Date());
   const counter = await c.env.DB.prepare("INSERT INTO tenant_counters(tenant_id,name,value) VALUES(?,?,1) ON CONFLICT(tenant_id,name) DO UPDATE SET value=value+1 RETURNING value")
-    .bind(tenantId, "token:" + new Intl.DateTimeFormat("en-CA",{timeZone:"Asia/Colombo"}).format(new Date())).first<{value:number}>();
+    .bind(tenantId, "token:" + day).first<{value:number}>();
   if (!counter) return jsonError(c, 503, "COUNTER_UNAVAILABLE", "Could not allocate order token");
+  const kotCounter = kotId ? await c.env.DB.prepare("INSERT INTO tenant_counters(tenant_id,name,value) VALUES(?,?,1) ON CONFLICT(tenant_id,name) DO UPDATE SET value=value+1 RETURNING value")
+    .bind(tenantId, "kot:" + day).first<{value:number}>() : null;
+  if (kotId && !kotCounter) return jsonError(c, 503, "COUNTER_UNAVAILABLE", "Could not allocate kitchen ticket number");
   const commission = money(subtotal * Number(salesChannel.commission_pct || 0) / 100);
   const statements: D1PreparedStatement[] = [
     c.env.DB.prepare(`INSERT INTO orders(id,tenant_id,location_id,code,token_no,type,channel,external_order_id,status,payment_status,
@@ -135,7 +139,7 @@ r.post("/integrations/:channel/orders/:tenantId", async c => {
         subtotal,subtotal,commission,now,now),
   ];
   if (kotId) statements.push(c.env.DB.prepare("INSERT INTO kots(id,tenant_id,order_id,kot_no,status,created_at,updated_at) VALUES(?,?,?,?,'pending',?,?)")
-    .bind(kotId,tenantId,orderId,counter.value,now,now));
+    .bind(kotId,tenantId,orderId,kotCounter!.value,now,now));
   for (const item of normalized) statements.push(c.env.DB.prepare(`INSERT INTO order_items(id,order_id,product_id,kot_id,name,quantity,unit_price,tax_rate,tax_amount,subtotal,notes,kitchen_status,status_at,created_at)
     VALUES(?,?,?,?,?,?,?,0,0,?,?,?, ?,?)`)
     .bind(crypto.randomUUID(),orderId,item.productId,item.toKitchen?kotId:null,item.name,item.quantity,item.unitPrice,item.subtotal,item.notes,
