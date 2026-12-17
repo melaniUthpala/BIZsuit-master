@@ -75,7 +75,7 @@ r.get("/owner/watch", requireBusinessRoles("owner"), async c => {
    .bind(tenant, from, to).all<any>(),
   c.env.DB.prepare("SELECT id,code,invoice_no,total_amount,discount_amount,offer_discount,settled_by FROM orders WHERE tenant_id=? AND status='completed' AND datetime(completed_at)>=datetime(?) AND datetime(completed_at)<datetime(?) AND discount_amount>offer_discount")
    .bind(tenant, from, to).all<any>(),
-  c.env.DB.prepare("SELECT COUNT(*) AS total FROM audit_logs WHERE tenant_id=? AND action IN ("+OWNER_ACTIONS.map(()=>"?").join(",")+") AND created_at>=? AND created_at<?"+(staffId?" AND actor_staff_id=?":""))
+  c.env.DB.prepare("SELECT COUNT(*) AS total FROM audit_logs WHERE tenant_id=? AND action IN ("+OWNER_ACTIONS.map(()=>"?").join(",")+") AND datetime(created_at)>=datetime(?) AND datetime(created_at)<datetime(?)"+(staffId?" AND actor_staff_id=?":""))
    .bind(...[tenant,...OWNER_ACTIONS,from,to,...(staffId?[staffId]:[])]).first<any>(),
   c.env.DB.prepare("SELECT id,action,entity_type,entity_id,actor_staff_id,actor_name,summary,details,created_at FROM audit_logs WHERE tenant_id=? AND action IN ("+OWNER_ACTIONS.map(()=>"?").join(",")+") AND created_at>=? AND created_at<?"+(staffId?" AND actor_staff_id=?":"")+" ORDER BY created_at DESC LIMIT ? OFFSET ?")
    .bind(...[tenant,...OWNER_ACTIONS,from,to,...(staffId?[staffId]:[]),limit,offset]).all<any>(),
