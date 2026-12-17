@@ -18,7 +18,7 @@ This is a route-coverage checklist, not a statement that the Worker is already a
 | Offline sync | Pull/push with tenant-scoped snapshots |
 | Reports | Summary, items, staff and wastage |
 | Staff operations | Attendance, leave and payroll self-service |
-| Admin/access | Staff CRUD, roles, permissions, audit, modules and settings routes added in the parity batch |
+| Admin/access | Staff CRUD, roles, permissions, audit, modules and settings routes added in the parity batch |\n| Sales channels / brands | Tenant-scoped channel list/menu/update/secret rotation and brand CRUD added in the channel parity batch |\n| Owner requests | Business-owner request list/create added; platform-side inbox/resolve remains outstanding |
 | Customer email | Template CRUD, preview, test send and delivery logs added in the parity batch |
 | Private media | Tenant-scoped authenticated R2 upload/download/delete routes added; R2 binding must be provisioned |
 
@@ -27,7 +27,7 @@ This is a route-coverage checklist, not a statement that the Worker is already a
 - Platform console (frontend/src/api/platform.ts) and platform-super-admin APIs.
 - Owner watch and owner request lifecycle (frontend/src/api/owner.ts).
 - Full tax-class, preset, scheduled-rate and bulk tax assignment APIs (frontend/src/api/taxes.ts).
-- Full channel management, channel menu and secret rotation; brand CRUD.
+- Platform-side owner-request inbox and resolution workflow.\n- Full platform console and super-admin API family.
 - Subscription/payment requests, plan changes, platform offers and renewal flows.
 - AI menu extraction (/ai/menu/extract).
 - Profile photo, change password, account deletion, multi-business list/switch/create and all session endpoints must be compared with the current Worker auth routes.
