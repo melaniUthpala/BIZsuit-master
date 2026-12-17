@@ -86,7 +86,7 @@ async function requireAccess(c: any, next: () => Promise<void>) {
       LEFT JOIN tenant_configs tc ON tc.vendor_id = s.tenant_id
       LEFT JOIN users u ON u.id = s.staff_id AND u.tenant_id = s.tenant_id
       WHERE s.id = ? AND s.user_id = ? LIMIT 1
-    `).bind(claims.sid, claims.sub).first();
+    `).bind(claims.sid, claims.sub).first()) as any;
     if (!session || session.revoked_at || session.user_active !== 1) return jsonError(c, 401, "Session expired. Please sign in again.");
     if (claims.tenant_id) {
       if (session.kind !== "business" || session.tenant_id !== claims.tenant_id ||
@@ -115,11 +115,11 @@ router.post("/login", async (c) => {
   if (!(await rateLimit(c.env.DB, c.env.JWT_SECRET, "login", identifier, 20))) {
     return jsonError(c, 429, "Too many sign-in attempts. Please try again later.");
   }
-  const user = await c.env.DB.prepare(`
+  const user = (await c.env.DB.prepare(`
     SELECT id, email, phone, full_name, profile_photo, password_hash, is_active, platform_role
     FROM global_users
     WHERE lower(email) = ? OR phone = ? LIMIT 1
-  `).bind(identifier, identifier.replace(/\s/g, "")).first();
+  `).bind(identifier, identifier.replace(/\s/g, "")).first()) as any;
   if (!user || user.is_active !== 1 || !(await verifyPassword(body.password, user.password_hash))) {
     return jsonError(c, 401, "Incorrect email/phone or password. If this account still uses the legacy password format, complete password reset first.");
   }
@@ -157,7 +157,7 @@ router.post("/refresh", async (c) => {
   }
   try {
     const claims = await verifyBizSuitToken(body.refresh_token, c.env.JWT_SECRET, "refresh");
-    const row = await c.env.DB.prepare(`
+    const row = (await c.env.DB.prepare(`
       SELECT s.id, s.user_id, s.tenant_id, s.staff_id, s.kind, s.revoked_at,
              gu.email, gu.full_name, gu.profile_photo, gu.platform_role, gu.is_active,
              tc.status AS tenant_status, tc.session_version,
