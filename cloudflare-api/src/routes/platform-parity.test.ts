@@ -17,6 +17,7 @@ describe("Cloudflare platform parity routes", () => {
     ["PUT","/api/v1/platform/businesses/00000000-0000-4000-8000-000000000000"],
     ["POST","/api/v1/platform/businesses/00000000-0000-4000-8000-000000000000/reset-owner-password"],
     ["GET","/api/v1/platform/plans"],
+    ["POST","/api/v1/platform/plans"],
     ["PUT","/api/v1/platform/plans/basic"],
     ["GET","/api/v1/platform/subscription-requests"],
     ["POST","/api/v1/platform/subscription-requests/00000000-0000-4000-8000-000000000000/review"],
