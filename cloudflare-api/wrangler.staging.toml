@@ -1,0 +1,25 @@
+name = "bizsuit-api-staging"
+main = "src/index.ts"
+compatibility_date = "2026-12-16"
+workers_dev = true
+
+[vars]
+APP_NAME = "BIZsuit"
+APP_ENV = "staging"
+ENFORCE_SUBSCRIPTION_LOCK = "true"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "bizsuit-staging-db"
+database_id = "cb32df2f-e03d-4b5d-97fd-dcb0635152b5"
+migrations_dir = "migrations"
+
+[[kv_namespaces]]
+binding = "CACHE"
+id = "6232387d3db84662a0feaca0113fc4a1"
+
+[ai]
+binding = "AI"
+
+# Staging intentionally has no production cron triggers or production R2 bucket.
+# Configure JWT_SECRET as a Worker secret through the staging deployment workflow.
