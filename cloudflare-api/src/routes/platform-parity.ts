@@ -710,7 +710,6 @@ r.post("/platform/businesses/:id/development",async c=>{
 r.post("/platform/jobs/subscription-check",async c=>{
  const denied=writeOnly(c);if(denied)return denied;
  const summary=await runSubscriptionCheck(c.env.DB,c.get("platform").email);
- await audit(c,"jobs.subscription_check",null,{businesses_checked:summary.businesses_checked,locked_now:summary.locked_now,renewals_due_soon:summary.renewals_due_soon});
  return c.json(summary);
 });
 
