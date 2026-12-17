@@ -153,4 +153,28 @@ r.delete("/media/*",requireBusinessPermission("settings.manage"),async c=>{
  const key=decodeURIComponent(c.req.path.split("/media/")[1]||"");if(!key||key.includes(".."))return bad(c,422,"INVALID_KEY","Invalid media key");
  await c.env.MEDIA.delete(c.get("businessPrincipal").tenantId+"/"+key);return c.json({success:true});
 });
+
+const SETTINGS=["business_name","business_type","address","phone","email","gstin","fssai","upi_id","currency_symbol","prices_include_tax","default_tax_rate","gst_registration","default_tax_class_id","invoice_prefix","receipt_footer","loyalty_enabled","loyalty_points_per_100","loyalty_point_value","store_enabled","qr_ordering_enabled","qr_payment_mode","ops_thresholds","low_stock_default","email_enabled","email_sender_name","email_reply_to"];
+const serializeSettings=(x:any,tenant:string)=>({...x,tenant_id:tenant,prices_include_tax:!!x.prices_include_tax,loyalty_enabled:!!x.loyalty_enabled,store_enabled:!!x.store_enabled,qr_ordering_enabled:!!x.qr_ordering_enabled,email_enabled:!!x.email_enabled,disabled_modules:parse(x.disabled_modules,[]),ops_thresholds:{table_amber_min:45,table_red_min:75,kitchen_amber_min:10,kitchen_red_min:20,online_wait_min:3,...parse(x.ops_thresholds,{})},charges_gst:false,gstin_state:null});
+r.get("/settings",async c=>{
+ const tenant=c.get("businessPrincipal").tenantId,row=await c.env.DB.prepare("SELECT * FROM business_settings WHERE tenant_id=?").bind(tenant).first<any>();
+ if(!row)return bad(c,404,"NOT_FOUND","Business settings not found");return c.json(serializeSettings(row,tenant));
+});
+r.put("/settings",requireBusinessPermission("settings.manage"),async c=>{
+ const tenant=c.get("businessPrincipal").tenantId,b=obj(await c.req.json().catch(()=>null));if(!b)return bad(c,422,"VALIDATION_ERROR","Settings object required");
+ const fields=SETTINGS.filter(k=>Object.hasOwn(b,k));if(fields.some(k=>typeof b[k]==="string"&&String(b[k]).length>500))return bad(c,422,"VALIDATION_ERROR","Setting value too long");
+ if(b.currency_symbol!==undefined&&(typeof b.currency_symbol!=="string"||!b.currency_symbol.trim()||b.currency_symbol.length>4))return bad(c,422,"VALIDATION_ERROR","Currency symbol must be 1-4 characters");
+ if(b.default_tax_rate!==undefined&&(!Number.isFinite(Number(b.default_tax_rate))||Number(b.default_tax_rate)<0||Number(b.default_tax_rate)>40))return bad(c,422,"VALIDATION_ERROR","Invalid default tax rate");
+ if(b.default_tax_class_id){const tax=await c.env.DB.prepare("SELECT id FROM tax_classes WHERE id=? AND tenant_id=?").bind(b.default_tax_class_id,tenant).first();if(!tax)return bad(c,404,"NOT_FOUND","Tax class not found");}
+ if(b.ops_thresholds!==undefined){const t=obj(b.ops_thresholds),keys=["table_amber_min","table_red_min","kitchen_amber_min","kitchen_red_min","online_wait_min"];if(!t||Object.keys(t).some(k=>!keys.includes(k))||Object.values(t).some(v=>!Number.isInteger(v)||Number(v)<1||Number(v)>600)||Number(t.table_red_min??75)<=Number(t.table_amber_min??45)||Number(t.kitchen_red_min??20)<=Number(t.kitchen_amber_min??10))return bad(c,422,"VALIDATION_ERROR","Invalid operations alert thresholds");}
+ if(b.qr_payment_mode!==undefined&&!["counter","upi","both"].includes(String(b.qr_payment_mode)))return bad(c,422,"VALIDATION_ERROR","Invalid QR payment mode");
+ if(b.qr_payment_mode==="upi"||b.qr_payment_mode==="both"){const existing=await c.env.DB.prepare("SELECT upi_id FROM business_settings WHERE tenant_id=?").bind(tenant).first<any>();if(!(b.upi_id||existing?.upi_id))return bad(c,422,"VALIDATION_ERROR","Add a UPI ID before enabling UPI payments");}
+ if(!fields.length){const row=await c.env.DB.prepare("SELECT * FROM business_settings WHERE tenant_id=?").bind(tenant).first<any>();return c.json(serializeSettings(row,tenant));}
+ const values=fields.map(k=>k==="ops_thresholds"?JSON.stringify(b[k]):typeof b[k]==="string"?(b[k] as string).trim()||null:b[k]);
+ await c.env.DB.prepare("UPDATE business_settings SET "+fields.map(k=>k+"=?").join(",")+",updated_at=CURRENT_TIMESTAMP WHERE tenant_id=?").bind(...values,tenant).run();
+ for(const [code,k] of [["ONLINE","store_enabled"],["QR","qr_ordering_enabled"]] as const)if(b[k]!==undefined)await c.env.DB.prepare("UPDATE sales_channels SET enabled=?,updated_at=CURRENT_TIMESTAMP WHERE tenant_id=? AND code=?").bind(b[k]?1:0,tenant,code).run();
+ await c.env.DB.prepare("INSERT INTO audit_logs(id,tenant_id,actor_staff_id,actor_name,action,entity_type,summary) VALUES(?,?,?,?,?,?,?)").bind(crypto.randomUUID(),tenant,c.get("businessPrincipal").staffId,c.get("businessPrincipal").role,"settings.update","settings",fields.join(", ")).run();
+ const row=await c.env.DB.prepare("SELECT * FROM business_settings WHERE tenant_id=?").bind(tenant).first<any>();return c.json(serializeSettings(row,tenant));
+});
+
 export default r;
