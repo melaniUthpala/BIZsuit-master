@@ -86,6 +86,24 @@ describe("offline sync push validation and permissions", () => {
     expect(response.status).toBe(403);
     expect(await response.json()).toMatchObject({success:false,error:{code:"FORBIDDEN"}});
   });
+
+  it("rejects fractional loyalty point redemption amounts", async () => {
+    const {app,env} = makeApp();
+    const response = await app.request("/api/v1/sync/push", {
+      method:"POST", headers:await headers(),
+      body:JSON.stringify({orders:[{
+        id:"22222222-2222-4222-8222-222222222222",order_type:"TAKEAWAY",
+        items:[{product_id:"33333333-3333-4333-8333-333333333333",quantity:1}],
+        redeem_points:1.5,
+      }]}),
+    }, env);
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({
+      results:[{status:"error",code:400}],
+      synced:0,total:1,
+    });
+  });
+
 });
 
 describe("offline sync pull validation", () => {
