@@ -629,18 +629,20 @@ r.post("/platform/businesses/:id/subscriptions",async c=>{
  const now=Date.now(),requestedStart=b.start_date&&Number.isFinite(Date.parse(b.start_date))?Date.parse(b.start_date):now;
  const start=Math.max(requestedStart,Date.parse(config.paid_until||"")||0),end=start+(b.months*30+extraDays)*86400000;
  const nowIso=new Date().toISOString(),startIso=new Date(start).toISOString(),endIso=new Date(end).toISOString();
- const snapshot={kind:b.kind||"paid",plan_key:plan.key,plan_name:plan.name,features:parse(plan.features,[]),limits:parse(plan.limits,{}),
-  months:b.months,amount_paid:b.amount_paid,method:b.payment_method||"upi",reference:b.payment_reference||null,note:b.note||null,
-  offer:offer?serializeOffer(offer):null,paid_at:nowIso};
+ const subscriptionId=crypto.randomUUID(),snapshot={kind:b.kind||"paid",plan_key:plan.key,plan_name:plan.name,features:parse(plan.features,[]),limits:parse(plan.limits,{}),
+  price_monthly:Number(plan.price_monthly||0),months:b.months,amount_paid:b.amount_paid,payment_method:b.payment_method||"upi",
+  payment_reference:b.payment_reference||null,note:b.note||null,recorded_by:c.get("platform").email,
+  offer:offer?{id:offer.id,code:offer.code,name:offer.name}:null,paid_at:nowIso,list_price:list/100,discount:discount/100,
+  extra_days:extraDays,amount_due:(list-discount)/100};
  const statements=[
-  c.env.DB.prepare("INSERT INTO subscriptions(id,vendor_id,snap_entitlements,start_date,end_date) VALUES(?,?,?,?,?)").bind(crypto.randomUUID(),id,JSON.stringify(snapshot),startIso,endIso),
+  c.env.DB.prepare("INSERT INTO subscriptions(id,vendor_id,snap_entitlements,start_date,end_date) VALUES(?,?,?,?,?)").bind(subscriptionId,id,JSON.stringify(snapshot),startIso,endIso),
   c.env.DB.prepare("UPDATE tenant_configs SET paid_until=?,status='active',lapsed_at=NULL,plan_key=? WHERE vendor_id=?").bind(endIso,plan.key,id)
  ];
  if(offer)statements.push(c.env.DB.prepare("UPDATE subscription_offers SET redemptions=redemptions+1,updated_at=CURRENT_TIMESTAMP WHERE id=? AND (max_redemptions IS NULL OR redemptions<max_redemptions)").bind(offer.id));
  const result=await c.env.DB.batch(statements);
  if(result.some((x:any)=>!x.success))return fail(c,503,"DATABASE_ERROR","Could not record subscription");
  await audit(c,"subscription.record",id,{plan:plan.key,months:b.months,amount:b.amount_paid,kind:snapshot.kind,paid_until:endIso});
- return c.json({success:true,paid_until:endIso,start_date:startIso,amount_due:(list-discount)/100,extra_days:extraDays});
+ return c.json({id:subscriptionId,start_date:startIso,end_date:endIso,paid_until:endIso,plan_key:plan.key,plan_name:plan.name,features:parse(plan.features,[]),limits:parse(plan.limits,{}),price_monthly:Number(plan.price_monthly||0),months:b.months,amount_paid:b.amount_paid,payment_method:b.payment_method||"upi",payment_reference:b.payment_reference||null,note:b.note||null,recorded_by:c.get("platform").email,kind:b.kind||"paid",list_price:list/100,discount:discount/100,extra_days:extraDays,amount_due:(list-discount)/100,offer:snapshot.offer,paid_at:nowIso});
 });
 r.post("/platform/businesses/:id/demo",async c=>{
  const denied=writeOnly(c);if(denied)return denied;
