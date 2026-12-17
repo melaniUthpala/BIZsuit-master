@@ -118,7 +118,7 @@ routes.get("/public/:tenantId/tables/:tableId", async (c) => {
 });
 
 
-const PHONE_RE = /^\\+?[0-9][0-9\\s().-]{5,30}$/;
+const PHONE_RE = /^\+?[0-9][0-9\s().-]{5,30}$/;
 
 async function rateLimit(c: Context<PublicEnv>, key: string, max: number) {
   const cache = c.env.CACHE;
@@ -170,7 +170,7 @@ routes.post("/public/:tenantId/orders", async (c) => {
   if (channel === "ONLINE" && tableId !== null) return c.json({success:false,error:{code:"VALIDATION_ERROR",message:"Online orders cannot specify a table"}},400);
   if (orderType === "DELIVERY" && (typeof input.delivery_address !== "string" || !input.delivery_address.trim())) return c.json({success:false,error:{code:"VALIDATION_ERROR",message:"Delivery address is required"}},400);
 
-  const phoneKey = encodeURIComponent(phone.replace(/[\\s().-]/g,""));
+  const phoneKey = encodeURIComponent(phone.replace(/[\s().-]/g,""));
   const ipKey = encodeURIComponent(c.req.header("cf-connecting-ip") || "unknown");
   if (!(await rateLimit(c, "public-order:phone:"+tenantId+":"+phoneKey, 10)) ||
       !(await rateLimit(c, "public-order:ip:"+tenantId+":"+ipKey, 100))) {
@@ -235,12 +235,12 @@ routes.post("/public/:tenantId/orders", async (c) => {
   const paymentNote=payment==="upi"?"Will pay by UPI":"Will pay at the counter";
   const notes=[typeof input.notes==="string"?input.notes.trim():"",paymentNote].filter(Boolean).join("\\n");
   const orderStatement=c.env.DB.prepare("INSERT INTO orders (id,tenant_id,location_id,table_id,code,type,channel,status,payment_status,customer_name,customer_phone,delivery_address,notes,subtotal,discount_amount,tax_amount,total_amount,created_at,updated_at,bill_label) VALUES (?,?,?,?,?,?,?,'placed','unpaid',?,?,?,?,?,0,0,?,?,?,?)")
-    .bind(id,tenantId,locationId,tableId,code,channel==="QR"?"dine_in":String(orderType).toLowerCase(),channel,name.trim(),phone.trim(),input.delivery_address??null,notes,subtotal,subtotal,now,now,channel==="QR"?name.trim().split(/\\s+/)[0].slice(0,20):null);
+    .bind(id,tenantId,locationId,tableId,code,channel==="QR"?"dine_in":String(orderType).toLowerCase(),channel,name.trim(),phone.trim(),input.delivery_address??null,notes,subtotal,subtotal,now,now,channel==="QR"?name.trim().split(/\s+/)[0].slice(0,20):null);
   const statements=[orderStatement,...lines.map(line=>c.env.DB.prepare("INSERT INTO order_items (id,order_id,product_id,variant_id,name,variant_name,quantity,unit_price,tax_rate,tax_amount,subtotal,notes,kitchen_status,created_at) VALUES (?,?,?,?,?,?,?,?,0,0,?,?,NULL,?)")
     .bind(line.id,id,line.product_id,line.variant_id,line.name,line.variant_name,line.quantity,line.unit_price,line.subtotal,line.notes,now))];
   const saved=await c.env.DB.batch(statements);
   if(saved.some(x=>!x.success)) return c.json({success:false,error:{code:"DATABASE_ERROR",message:"Could not place order. Retry using the same order id."}},503);
-  const order={id,code,status:"placed",payment_status:"unpaid",total_amount:subtotal,token_no:null,bill_label:channel==="QR"?name.trim().split(/\\s+/)[0].slice(0,20):null,payment_claim:null,subtotal,tax_amount:0,discount_amount:0};
+  const order={id,code,status:"placed",payment_status:"unpaid",total_amount:subtotal,token_no:null,bill_label:channel==="QR"?name.trim().split(/\s+/)[0].slice(0,20):null,payment_claim:null,subtotal,tax_amount:0,discount_amount:0};
   return c.json(publicOrderPayload(order,lines.map(line=>({...line,kitchen_status:null})),settings,tableLabel),201);
 });
 
