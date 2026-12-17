@@ -98,4 +98,216 @@ sync.post("/sync/pull", async (c) => {
   });
 });
 
+
+// Replays up to 200 client-ID'd offline POS orders. Repeated pushes are idempotent.
+sync.post("/sync/push", async (c) => {
+  const principal = c.get("businessPrincipal");
+  const tenantId = principal.tenantId;
+  const roleRow = await c.env.DB.prepare("SELECT permissions FROM roles WHERE tenant_id=? AND key=? LIMIT 1")
+    .bind(tenantId, principal.role).first<{permissions:string}>();
+  let permissions: string[] = principal.role === "owner" ? ["*"] : [];
+  if (roleRow) {
+    try {
+      const parsed: unknown = JSON.parse(roleRow.permissions);
+      if (!Array.isArray(parsed) || !parsed.every((item) => typeof item === "string")) {
+        return c.json({success:false,error:{code:"AUTH_UNAVAILABLE",message:"Permission data is invalid"}},503);
+      }
+      permissions = parsed as string[];
+    } catch {
+      return c.json({success:false,error:{code:"AUTH_UNAVAILABLE",message:"Permission data is invalid"}},503);
+    }
+  } else {
+    permissions = principal.role === "manager" || principal.role === "cashier"
+      ? ["orders.manage","payments.manage"] : principal.role === "waiter" ? ["orders.manage"] : [];
+  }
+  const can = (permission:string) => permissions.includes("*") || permissions.includes(permission);
+  if (!can("orders.manage")) return c.json({success:false,error:{code:"FORBIDDEN",message:"You cannot create orders"}},403);
+
+  const body = await c.req.json<unknown>().catch(() => null);
+  const ordersInput = body && typeof body === "object" && !Array.isArray(body)
+    ? (body as Record<string,unknown>).orders : null;
+  if (!Array.isArray(ordersInput) || ordersInput.length > 200) {
+    return c.json({success:false,error:{code:"VALIDATION_ERROR",message:"Provide at most 200 offline orders"}},400);
+  }
+
+  const results: Array<Record<string,unknown>> = [];
+  for (const raw of ordersInput) {
+    const input = raw && typeof raw === "object" && !Array.isArray(raw) ? raw as Record<string,unknown> : null;
+    const id = input?.id;
+    if (!input || typeof id !== "string" || !UUID_RE.test(id)) {
+      results.push({id:null,status:"error",code:400,error:"Offline orders need a client-generated UUID"});
+      continue;
+    }
+    try {
+      const existing = await c.env.DB.prepare("SELECT id,code,status,payment_status,total_amount,invoice_no FROM orders WHERE id=? AND tenant_id=?")
+        .bind(id,tenantId).first<Record<string,unknown>>();
+      if (existing) { results.push({id,status:"ok",created:false,order:existing}); continue; }
+
+      const typeMap: Record<string,string> = {DINE_IN:"dine_in",TAKEAWAY:"takeaway",DELIVERY:"delivery",RETAIL_WALKIN:"pickup"};
+      const orderType = typeof input.order_type === "string" ? typeMap[input.order_type] : undefined;
+      const channel = typeof input.channel === "string" ? input.channel.trim().toUpperCase() : "POS";
+      const items = input.items;
+      const payments = input.payments === undefined ? [] : input.payments;
+      if (!orderType || !Array.isArray(items) || !items.length || items.length > 200 ||
+          !Array.isArray(payments) || payments.length > 10 || input.offer_id || input.offer_code ||
+          Number(input.redeem_points || 0) > 0 || input.auto_offers === true) {
+        results.push({id,status:"error",code:400,error:"Invalid order. Offline auto-offers are disabled; explicit offer/loyalty redemption needs online review."});
+        continue;
+      }
+      if (payments.length && !can("payments.manage")) {
+        results.push({id,status:"error",code:403,error:"You do not have permission to take payments"});
+        continue;
+      }
+      const channelRow = await c.env.DB.prepare("SELECT code,enabled,price_adjust_pct,commission_pct FROM sales_channels WHERE tenant_id=? AND code=?")
+        .bind(tenantId,channel).first<{code:string;enabled:number;price_adjust_pct:number;commission_pct:number}>();
+      if (!channelRow || channelRow.enabled !== 1) {
+        results.push({id,status:"error",code:400,error:"Sales channel is unavailable"}); continue;
+      }
+      const location = principal.locationId
+        ? await c.env.DB.prepare("SELECT id FROM locations WHERE id=? AND tenant_id=?").bind(principal.locationId,tenantId).first<{id:string}>()
+        : await c.env.DB.prepare("SELECT id FROM locations WHERE tenant_id=? ORDER BY created_at,id LIMIT 1").bind(tenantId).first<{id:string}>();
+      if (!location) { results.push({id,status:"error",code:503,error:"Business location unavailable"}); continue; }
+
+      const tableId = input.table_id ?? null;
+      if (tableId !== null && (typeof tableId !== "string" || !UUID_RE.test(tableId))) {
+        results.push({id,status:"error",code:400,error:"Invalid table_id"}); continue;
+      }
+      if (tableId) {
+        const table = await c.env.DB.prepare("SELECT id,status FROM tables WHERE id=? AND tenant_id=? AND location_id=? AND is_active=1")
+          .bind(tableId,tenantId,location.id).first<{id:string;status:string}>();
+        if (!table || (table.status !== "free" && input.new_bill !== true)) {
+          results.push({id,status:"error",code:409,error:"Table unavailable; use new_bill for a separate bill"}); continue;
+        }
+      }
+      const customerId = input.customer_id ?? null;
+      if (customerId !== null && (typeof customerId !== "string" || !UUID_RE.test(customerId) ||
+          !await c.env.DB.prepare("SELECT id FROM customers WHERE id=? AND tenant_id=?").bind(customerId,tenantId).first())) {
+        results.push({id,status:"error",code:404,error:"Customer not found in this business"}); continue;
+      }
+      const brandId = input.brand_id ?? null;
+      if (brandId !== null && (typeof brandId !== "string" || !UUID_RE.test(brandId) ||
+          !await c.env.DB.prepare("SELECT id FROM brands WHERE id=? AND tenant_id=?").bind(brandId,tenantId).first())) {
+        results.push({id,status:"error",code:404,error:"Brand not found in this business"}); continue;
+      }
+
+      const lines: Array<{productId:string;variantId:string|null;name:string;variantName:string|null;qty:number;price:number;rate:number;tax:number;subtotal:number;notes:string|null;kitchen:boolean}> = [];
+      let subtotal = 0, taxAmount = 0, hasKitchen = false, badItem = false;
+      for (const rawItem of items) {
+        if (!rawItem || typeof rawItem !== "object" || Array.isArray(rawItem)) { badItem=true; break; }
+        const item = rawItem as Record<string,unknown>;
+        if (typeof item.product_id !== "string" || !UUID_RE.test(item.product_id) ||
+            !Number.isSafeInteger(item.quantity) || Number(item.quantity)<1 || Number(item.quantity)>9999 ||
+            (item.variant_id !== undefined && item.variant_id !== null && (typeof item.variant_id!=="string" || !UUID_RE.test(item.variant_id)))) {
+          badItem=true; break;
+        }
+        const product = await c.env.DB.prepare("SELECT id,name,base_price,tax_rate,print_to_kitchen,is_active FROM products WHERE id=? AND tenant_id=?")
+          .bind(item.product_id,tenantId).first<{id:string;name:string;base_price:number;tax_rate:number|null;print_to_kitchen:number;is_active:number}>();
+        if (!product || product.is_active!==1) { badItem=true; break; }
+        let price = Number(product.base_price), variantId:string|null=null, variantName:string|null=null;
+        if (item.variant_id) {
+          const variant = await c.env.DB.prepare("SELECT id,variant_name,price_modifier FROM product_variants WHERE id=? AND product_id=? AND is_active=1")
+            .bind(item.variant_id,product.id).first<{id:string;variant_name:string;price_modifier:number}>();
+          if (!variant) { badItem=true; break; }
+          variantId=variant.id; variantName=variant.variant_name; price+=Number(variant.price_modifier);
+        }
+        price=money(price*(1+Number(channelRow.price_adjust_pct||0)/100));
+        const qty=Number(item.quantity), lineSubtotal=money(price*qty), rate=Number(product.tax_rate||0), lineTax=money(lineSubtotal*rate/100);
+        subtotal=money(subtotal+lineSubtotal); taxAmount=money(taxAmount+lineTax);
+        const kitchen=product.print_to_kitchen===1; hasKitchen ||= kitchen;
+        lines.push({productId:product.id,variantId,name:product.name,variantName,qty,price,rate,tax:lineTax,subtotal:lineSubtotal,notes:typeof item.notes==="string"?item.notes.slice(0,200):null,kitchen});
+      }
+      if (badItem) { results.push({id,status:"error",code:404,error:"One or more products or variants are unavailable"}); continue; }
+
+      const discount = input.discount && typeof input.discount==="object" && !Array.isArray(input.discount) ? input.discount as Record<string,unknown> : null;
+      let discountAmount=0;
+      if (discount) {
+        if ((discount.type!=="flat" && discount.type!=="percent") || typeof discount.value!=="number" ||
+            !Number.isFinite(discount.value) || discount.value<0 || (discount.type==="percent" && discount.value>100)) {
+          results.push({id,status:"error",code:400,error:"Invalid manual discount"}); continue;
+        }
+        discountAmount=discount.type==="flat"?money(discount.value):money(subtotal*discount.value/100);
+      }
+      if (discountAmount>subtotal) { results.push({id,status:"error",code:400,error:"Discount cannot exceed subtotal"}); continue; }
+      const total=money(subtotal-discountAmount+taxAmount);
+      let incoming=0,cashIncoming=0,badPayment=false;
+      const paymentRows:Array<{method:string;amount:number;reference:string|null}>=[];
+      const paymentMap:Record<string,string>={CASH:"cash",CARD:"card",UPI:"mobile",WALLET:"mobile",AGGREGATOR:"other",CREDIT:"other",OTHER:"other"};
+      for (const rawPayment of payments) {
+        if (!rawPayment || typeof rawPayment!=="object" || Array.isArray(rawPayment)) {badPayment=true;break;}
+        const payment=rawPayment as Record<string,unknown>;
+        const method=typeof payment.method==="string"?paymentMap[payment.method.toUpperCase()]:undefined;
+        if (!method || typeof payment.amount!=="number" || !Number.isFinite(payment.amount) || payment.amount<=0 ||
+            (payment.reference!==undefined && payment.reference!==null && typeof payment.reference!=="string")) {badPayment=true;break;}
+        const amount=money(payment.amount); incoming=money(incoming+amount);
+        if(method==="cash") cashIncoming=money(cashIncoming+amount);
+        paymentRows.push({method,amount,reference:typeof payment.reference==="string"?payment.reference.slice(0,100):null});
+      }
+      const change=Math.max(0,incoming-total);
+      if (badPayment || (change>0 && change>cashIncoming)) {
+        results.push({id,status:"error",code:400,error:"Invalid payments or non-cash overpayment"}); continue;
+      }
+      let changeLeft=change;
+      const storedPayments=paymentRows.map(p=>{
+        let amount=p.amount;
+        if(p.method==="cash" && changeLeft>0){const deduction=Math.min(amount,changeLeft);amount=money(amount-deduction);changeLeft=money(changeLeft-deduction);}
+        return {...p,amount};
+      }).filter(p=>p.amount>0);
+      const paid=money(incoming-change), fullyPaid=total===0 || paid>=total, now=new Date().toISOString();
+      const createdRaw=typeof input.created_at==="string" && Number.isFinite(Date.parse(input.created_at))?Date.parse(input.created_at):Date.now();
+      const createdAt=createdRaw>Date.now() || Date.now()-createdRaw>30*86400000 ? now : new Date(createdRaw).toISOString();
+      const code="OFF-"+id.replace(/-/g,"").slice(0,10).toUpperCase();
+      const kotId=hasKitchen && input.send_to_kitchen!==false ? crypto.randomUUID():null;
+      let invoiceNo:string|null=null;
+      if(fullyPaid){
+        const settings=await c.env.DB.prepare("SELECT invoice_prefix FROM business_settings WHERE tenant_id=?").bind(tenantId).first<{invoice_prefix:string|null}>();
+        const year=new Intl.DateTimeFormat("en",{timeZone:c.env.TIMEZONE||"Asia/Colombo",year:"numeric"}).format(new Date());
+        const counter=await c.env.DB.prepare("INSERT INTO tenant_counters (tenant_id,name,value) VALUES (?,?,1) ON CONFLICT(tenant_id,name) DO UPDATE SET value=value+1 RETURNING value")
+          .bind(tenantId,"invoice:"+year).first<{value:number}>();
+        if(!counter){results.push({id,status:"error",code:503,error:"Could not allocate invoice number"});continue;}
+        invoiceNo=(settings?.invoice_prefix||"INV")+"/"+year+"/"+String(counter.value).padStart(5,"0");
+      }
+
+      const statements:D1PreparedStatement[]=[
+        c.env.DB.prepare("INSERT INTO orders (id,tenant_id,location_id,table_id,customer_id,brand_id,code,type,channel,status,payment_status,customer_name,customer_phone,delivery_address,notes,subtotal,discount_amount,tax_amount,total_amount,commission_amount,created_by,waiter_id,settled_by,invoice_no,stock_deducted,created_at,completed_at,updated_at,bill_label,guests) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)")
+          .bind(id,tenantId,location.id,tableId,customerId,brandId,code,orderType,channel,fullyPaid?"completed":"open",fullyPaid?"paid":paid>0?"partial":"unpaid",
+            typeof input.customer_name==="string"?input.customer_name.slice(0,100):null,typeof input.customer_phone==="string"?input.customer_phone.slice(0,20):null,
+            typeof input.delivery_address==="string"?input.delivery_address.slice(0,500):null,typeof input.notes==="string"?input.notes.slice(0,500):null,
+            subtotal,discountAmount,taxAmount,total,money(total*Number(channelRow.commission_pct||0)/100),principal.staffId,principal.staffId,
+            fullyPaid?principal.staffId:null,invoiceNo,fullyPaid?1:0,createdAt,fullyPaid?now:null,now,
+            typeof input.bill_label==="string"?input.bill_label.slice(0,40):null,
+            Number.isInteger(input.guests)&&Number(input.guests)>0&&Number(input.guests)<=500?Number(input.guests):null),
+      ];
+      if(kotId) statements.push(c.env.DB.prepare("INSERT INTO kots (id,tenant_id,order_id,status,created_at) VALUES (?,?,?,'pending',?)").bind(kotId,tenantId,id,now));
+      for(const line of lines) statements.push(c.env.DB.prepare("INSERT INTO order_items (id,order_id,product_id,variant_id,kot_id,name,variant_name,quantity,unit_price,tax_rate,tax_amount,subtotal,notes,kitchen_status) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)")
+        .bind(crypto.randomUUID(),id,line.productId,line.variantId,line.kitchen?kotId:null,line.name,line.variantName,line.qty,line.price,line.rate,line.tax,line.subtotal,line.notes,line.kitchen&&kotId?"pending":null));
+      for(const p of storedPayments) statements.push(c.env.DB.prepare("INSERT INTO payments (id,order_id,method,amount,reference,created_at) VALUES (?,?,?,?,?,?)").bind(crypto.randomUUID(),id,p.method,p.amount,p.reference,now));
+      if(tableId && !(input.new_bill===true && (await c.env.DB.prepare("SELECT status FROM tables WHERE id=? AND tenant_id=?").bind(tableId,tenantId).first<{status:string}>())?.status!=="free")) {
+        statements.push(c.env.DB.prepare("UPDATE tables SET status='occupied',current_order_id=?,updated_at=? WHERE id=? AND tenant_id=? AND status='free'")
+          .bind(id,now,tableId,tenantId));
+      }
+      if(fullyPaid){
+        statements.push(c.env.DB.prepare("INSERT INTO inventory_logs (id,tenant_id,product_id,location_id,quantity_change,reason,note,order_id,created_at) SELECT lower(hex(randomblob(16))),?,oi.product_id,?,-SUM(oi.quantity),'sale',?,?,? FROM order_items oi INNER JOIN products p ON p.id=oi.product_id AND p.tenant_id=? AND p.track_stock=1 WHERE oi.order_id=? AND COALESCE(oi.kitchen_status,'') NOT IN ('void','removed') GROUP BY oi.product_id")
+          .bind(tenantId,location.id,"Offline bill "+code,id,now,tenantId,id));
+        if(tableId) statements.push(c.env.DB.prepare("UPDATE tables SET status=CASE WHEN EXISTS(SELECT 1 FROM orders o WHERE o.tenant_id=? AND o.table_id=? AND o.id<>? AND o.status IN ('pending','open','preparing','ready')) THEN 'occupied' ELSE 'free' END,current_order_id=(SELECT o.id FROM orders o WHERE o.tenant_id=? AND o.table_id=? AND o.id<>? AND o.status IN ('pending','open','preparing','ready') ORDER BY o.created_at,o.id LIMIT 1),updated_at=? WHERE id=? AND tenant_id=?")
+          .bind(tenantId,tableId,id,tenantId,tableId,id,now,tableId,tenantId));
+        if(customerId){
+          const settings=await c.env.DB.prepare("SELECT loyalty_enabled,loyalty_points_per_100 FROM business_settings WHERE tenant_id=?").bind(tenantId).first<{loyalty_enabled:number;loyalty_points_per_100:number}>();
+          const earned=settings?.loyalty_enabled?Math.floor(total/100)*Number(settings.loyalty_points_per_100||0):0;
+          statements.push(c.env.DB.prepare("UPDATE customers SET points=points+?,total_spent=total_spent+?,visits=visits+1,last_visit_at=?,updated_at=? WHERE id=? AND tenant_id=?").bind(earned,total,now,now,customerId,tenantId));
+          statements.push(c.env.DB.prepare("UPDATE orders SET loyalty_points_earned=? WHERE id=? AND tenant_id=?").bind(earned,id,tenantId));
+        }
+      }
+      statements.push(c.env.DB.prepare("INSERT INTO audit_logs (id,tenant_id,actor_staff_id,action,entity_type,entity_id,summary,created_at) VALUES (?,?,?,?,'order',?,?,?)")
+        .bind(crypto.randomUUID(),tenantId,principal.staffId,fullyPaid?"order.complete":"order.create",id,fullyPaid?"Offline bill settled: "+invoiceNo:"Offline bill synchronized",now));
+      const saved=await c.env.DB.batch(statements);
+      if(saved.some(s=>!s.success)){results.push({id,status:"error",code:503,error:"Could not save offline order; retry is safe"});continue;}
+      const order=await c.env.DB.prepare("SELECT id,code,status,payment_status,total_amount,invoice_no FROM orders WHERE id=? AND tenant_id=?").bind(id,tenantId).first<Record<string,unknown>>();
+      results.push({id,status:"ok",created:true,order});
+    } catch {
+      results.push({id,status:"error",code:500,error:"Server error while saving offline order; retry is safe"});
+    }
+  }
+  return c.json({results,synced:results.filter(r=>r.status==="ok").length,total:results.length});
+});
+
 export default sync;
