@@ -188,7 +188,7 @@ r.get("/platform/businesses/:id",async c=>{
 r.put("/platform/businesses/:id",async c=>{
  const denied=writeOnly(c);if(denied)return denied;
  const id=c.req.param("id");if(!uuid(id))return fail(c,422,"INVALID_ID","Invalid business id");
- const body=await c.req.json<any>().catch(()=>null);if(!body||typeof body!=="object"||Array.isArray(body))return fail(c,422,"VALIDATION_ERROR","Invalid business update");
+ const body=await c.req.json().catch(()=>null);if(!body||typeof body!=="object"||Array.isArray(body))return fail(c,422,"VALIDATION_ERROR","Invalid business update");
  const current=await c.env.DB.prepare("SELECT status FROM tenant_configs WHERE vendor_id=?").bind(id).first<any>();
  if(!current)return fail(c,404,"NOT_FOUND","Business not found");
  const status=body.status??current.status;
@@ -519,7 +519,7 @@ const updateBillArchive=async(c:any,action:"archive"|"unarchive")=>{
   return fail(c,422,"VALIDATION_ERROR","Invalid bill record action");
  const unique=[...new Set(body.order_ids)] as string[];
  const placeholders=unique.map(()=>"?").join(",");
- const rows=await c.env.DB.prepare("SELECT id,status,code,invoice_no,total_amount,customer_name,channel FROM orders WHERE tenant_id=? AND id IN ("+placeholders+")").bind(businessId,...unique).all<any>();
+ const rows=await c.env.DB.prepare("SELECT id,status,code,invoice_no,total_amount,customer_name,channel FROM orders WHERE tenant_id=? AND id IN ("+placeholders+")").bind(businessId,...unique).all();
  const found=rows.results||[],foundIds=new Set(found.map((x:any)=>x.id));
  const missing=unique.filter(x=>!foundIds.has(x));
  if(!found.length)return fail(c,404,"NOT_FOUND","None of these bills exist for this business");
