@@ -160,6 +160,64 @@ r.post("/platform/owner-requests/:id/resolve",async c=>{
  await audit(c,"owner_request.resolve",row.vendor_id,{request_id:id,action:b.action,response:b.response.trim()});
  return c.json({success:true,status:b.action==="none"?"rejected":"done"});
 });
+
+const offerSummary=(o:any)=>{
+ const parts:string[]=[];
+ if(o.discount_type==="percent"&&Number(o.discount_value))parts.push(`${Number(o.discount_value)}% off`);
+ else if(o.discount_type==="flat"&&Number(o.discount_value))parts.push(`Rs.${Number(o.discount_value).toFixed(0)} off`);
+ if(Number(o.extra_days))parts.push(`${o.extra_days} extra days free`);
+ if(Number(o.min_months||1)>1)parts.push(`on ${o.min_months}+ months`);
+ const plans=parse<string[]|null>(o.plan_keys,null);if(plans?.length)parts.push("on "+plans.join(", "));
+ return parts.join(" ")||o.name;
+};
+const serializeOffer=(o:any)=>({...o,discount_value:Number(o.discount_value||0),extra_days:Number(o.extra_days||0),
+ plan_keys:parse<string[]|null>(o.plan_keys,null),min_months:Number(o.min_months||1),max_redemptions:o.max_redemptions===null?null:Number(o.max_redemptions),
+ redemptions:Number(o.redemptions||0),new_businesses_only:Boolean(o.new_businesses_only),show_to_owners:Boolean(o.show_to_owners),
+ is_active:Boolean(o.is_active),summary:offerSummary(o)});
+r.get("/platform/subscription-offers",async c=>{
+ const rows=await c.env.DB.prepare("SELECT * FROM subscription_offers ORDER BY is_active DESC,created_at DESC").all<any>();
+ return c.json(rows.results.map(serializeOffer));
+});
+async function saveSubscriptionOffer(c:any,id:string,body:any,action:string){
+ const denied=writeOnly(c);if(denied)return denied;
+ if(!body||typeof body!=="object"||Array.isArray(body)||typeof body.name!=="string"||body.name.trim().length<2||body.name.trim().length>80||
+ !["percent","flat","none"].includes(body.discount_type)||typeof body.discount_value!=="number"||!Number.isFinite(body.discount_value)||body.discount_value<0||body.discount_value>1000000||
+ !Number.isInteger(body.extra_days)||body.extra_days<0||body.extra_days>730||!Number.isInteger(body.min_months)||body.min_months<1||body.min_months>60||
+ (body.discount_type==="percent"&&body.discount_value>100)||(body.discount_type==="none"&&body.extra_days===0)||
+ (body.code!==undefined&&body.code!==null&&body.code!==""&&(typeof body.code!=="string"||!/^[A-Za-z0-9_-]{3,30}$/.test(body.code)))||
+ (body.description!==undefined&&body.description!==null&&(typeof body.description!=="string"||body.description.length>300))||
+ (body.max_redemptions!==undefined&&body.max_redemptions!==null&&(!Number.isInteger(body.max_redemptions)||body.max_redemptions<1))||
+ (body.plan_keys!==undefined&&body.plan_keys!==null&&(!Array.isArray(body.plan_keys)||body.plan_keys.length>100||!body.plan_keys.every((x:any)=>typeof x==="string"&&x.length<=40)))||
+ (body.starts_at&&Number.isNaN(Date.parse(body.starts_at)))||(body.ends_at&&Number.isNaN(Date.parse(body.ends_at)))||
+ (body.starts_at&&body.ends_at&&Date.parse(body.ends_at)<=Date.parse(body.starts_at)))
+ return fail(c,422,"VALIDATION_ERROR","Invalid subscription offer details");
+ const planKeys=[...new Set((body.plan_keys||[]) as string[])];
+ for(const key of planKeys)if(!await c.env.DB.prepare("SELECT key FROM plans WHERE key=?").bind(key).first())return fail(c,404,"PLAN_NOT_FOUND",`Unknown plan: ${key}`);
+ const code=typeof body.code==="string"?body.code.trim().toUpperCase()||null:null;
+ if(code&&await c.env.DB.prepare("SELECT id FROM subscription_offers WHERE code=? AND id<>?").bind(code,id).first())return fail(c,409,"DUPLICATE_CODE","Another offer uses this code");
+ const current=await c.env.DB.prepare("SELECT id FROM subscription_offers WHERE id=?").bind(id).first();
+ if(action==="subscription_offer.update"&&!current)return fail(c,404,"NOT_FOUND","Subscription offer not found");
+ const fields=[body.name.trim(),body.description??null,code,body.discount_type,body.discount_value,body.extra_days,planKeys.length?JSON.stringify(planKeys):null,body.min_months,
+ body.starts_at?new Date(body.starts_at).toISOString():null,body.ends_at?new Date(body.ends_at).toISOString():null,body.max_redemptions??null,
+ body.new_businesses_only?1:0,body.show_to_owners===false?0:1,body.is_active===false?0:1];
+ try{
+  if(action==="subscription_offer.create")await c.env.DB.prepare(`INSERT INTO subscription_offers(id,name,description,code,discount_type,discount_value,extra_days,plan_keys,min_months,starts_at,ends_at,max_redemptions,new_businesses_only,show_to_owners,is_active) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`).bind(id,...fields).run();
+  else await c.env.DB.prepare(`UPDATE subscription_offers SET name=?,description=?,code=?,discount_type=?,discount_value=?,extra_days=?,plan_keys=?,min_months=?,starts_at=?,ends_at=?,max_redemptions=?,new_businesses_only=?,show_to_owners=?,is_active=?,updated_at=CURRENT_TIMESTAMP WHERE id=?`).bind(...fields,id).run();
+ }catch{return fail(c,409,"OFFER_CONFLICT","Could not save the offer because its code or ID conflicts with another record");}
+ const saved=await c.env.DB.prepare("SELECT * FROM subscription_offers WHERE id=?").bind(id).first<any>();
+ await audit(c,action,null,{name:saved.name,code:saved.code,summary:offerSummary(saved)});
+ return c.json(serializeOffer(saved),action==="subscription_offer.create"?201:200);
+}
+r.post("/platform/subscription-offers",async c=>{
+ const body=await c.req.json<any>().catch(()=>null);
+ return saveSubscriptionOffer(c,crypto.randomUUID(),body,"subscription_offer.create");
+});
+r.put("/platform/subscription-offers/:id",async c=>{
+ const id=c.req.param("id");if(!uuid(id))return fail(c,422,"INVALID_ID","Invalid offer id");
+ const body=await c.req.json<any>().catch(()=>null);
+ return saveSubscriptionOffer(c,id,body,"subscription_offer.update");
+});
+
 r.get("/platform/audit",async c=>{
  const rows=await c.env.DB.prepare("SELECT * FROM platform_audit_logs ORDER BY created_at DESC LIMIT 500").all<any>();
  return c.json(rows.results.map((x:any)=>({...x,details:parse(x.details,null)})));
