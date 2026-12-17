@@ -8,6 +8,7 @@ import staffOpsRoutes from "./routes/staff-ops";
 import reportRoutes from "./routes/reports";
 import passwordResetRoutes from "./routes/password-reset";
 import authLifecycleRoutes from "./routes/auth-lifecycle";
+import tableRoutes from "./routes/tables";
 
 type Bindings = {
   DB: D1Database;
@@ -69,6 +70,7 @@ app.route("/api/v1", inventoryRoutes);
 app.route("/api/v1", orderRoutes);
 app.route("/api/v1", customerRoutes);
 app.route("/api/v1", staffOpsRoutes);
+app.route("/api/v1", tableRoutes);
 app.route("/api/v1", reportRoutes);
 app.route("/api/v1/auth", authLifecycleRoutes);
 app.route("/api/v1/auth", passwordResetRoutes);
