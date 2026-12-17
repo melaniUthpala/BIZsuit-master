@@ -110,8 +110,9 @@ orders.post("/orders", requireBusinessPermission("orders.manage"), async (c) => 
     }
     const quantity = Number(item.quantity);
     const lineSubtotal = money(unitPrice * quantity);
-    const rate = Number(product.tax_rate || 0);
-    const lineTax = money(lineSubtotal * rate / 100);
+    // Source billing policy is tax-free for all new bills; catalog tax metadata remains historical/configuration data.
+    const rate = 0;
+    const lineTax = 0;
     subtotal = money(subtotal + lineSubtotal);
     taxAmount = money(taxAmount + lineTax);
     kitchen ||= product.print_to_kitchen === 1;
