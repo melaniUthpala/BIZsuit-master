@@ -16,7 +16,7 @@ function envWithDatabase(shouldFail = false) {
   };
 }
 
-describe("Cloudflare API scaffold", () => {
+describe("Cloudflare API", () => {
   it("reports healthy when D1 responds", async () => {
     const { env, first } = envWithDatabase();
     const response = await app.request("/health", {}, env);
@@ -76,5 +76,63 @@ describe("Cloudflare API scaffold", () => {
     );
 
     expect(response.headers.get("X-Trace-ID")).toBe("test-trace-123");
+  });
+
+  it("allows the configured browser origin and frontend contract headers", async () => {
+    const { env } = envWithDatabase();
+    const configuredEnv = { ...(env as object), ALLOWED_ORIGINS: "https://app.example.com" };
+    const response = await app.request(
+      "/api/v1/auth/login",
+      {
+        method: "OPTIONS",
+        headers: {
+          Origin: "https://app.example.com",
+          "Access-Control-Request-Method": "POST",
+          "Access-Control-Request-Headers": "authorization,content-type,x-bizsuit-signature",
+        },
+      },
+      configuredEnv as never,
+    );
+
+    expect(response.status).toBe(204);
+    expect(response.headers.get("Access-Control-Allow-Origin")).toBe("https://app.example.com");
+    expect(response.headers.get("Access-Control-Allow-Headers")).toContain("X-BIZsuit-Signature");
+  });
+
+  it("does not grant CORS access to an unlisted browser origin", async () => {
+    const { env } = envWithDatabase();
+    const configuredEnv = { ...(env as object), ALLOWED_ORIGINS: "https://app.example.com" };
+    const response = await app.request(
+      "/",
+      { headers: { Origin: "https://untrusted.example" } },
+      configuredEnv as never,
+    );
+
+    expect(response.headers.get("Access-Control-Allow-Origin")).toBeNull();
+  });
+
+  it("exposes paging headers required by the frontend customer list", async () => {
+    const { env } = envWithDatabase();
+    const configuredEnv = { ...(env as object), ALLOWED_ORIGINS: "https://app.example.com" };
+    const response = await app.request(
+      "/",
+      { headers: { Origin: "https://app.example.com" } },
+      configuredEnv as never,
+    );
+
+    expect(response.headers.get("Access-Control-Expose-Headers")).toContain("X-Total-Count");
+    expect(response.headers.get("Access-Control-Expose-Headers")).toContain("X-Counts");
+  });
+
+  it("identifies the deployed API without calling it a scaffold", async () => {
+    const { env } = envWithDatabase();
+    const response = await app.request("/", {}, env);
+    const body = await response.json();
+
+    expect(body).toMatchObject({
+      service: "BIZsuit test",
+      runtime: "cloudflare-workers",
+      message: "BIZsuit Cloudflare API",
+    });
   });
 });
