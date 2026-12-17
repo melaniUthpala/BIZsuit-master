@@ -27,6 +27,8 @@ function makeApp(role = "owner", orderExists = true, orderStatus = "pending") {
           return {
             async first<T>() {
               if (sql.includes("FROM user_sessions s")) return {...session, membership_role: role} as T;
+              if (sql.includes("SELECT id FROM locations")) return {id:"22222222-2222-4222-8222-222222222222"} as T;
+              if (sql.includes("SELECT id,name,base_price,tax_rate,print_to_kitchen,is_active FROM products")) return {id:"44444444-4444-4444-8444-444444444444",name:"Test item",base_price:100,tax_rate:15,print_to_kitchen:0,is_active:1} as T;
               if (sql.includes("SELECT id,location_id,table_id,status,stock_deducted")) {
                 return (orderExists ? {
                   id: ORDER_ID, location_id: "22222222-2222-4222-8222-222222222222",
@@ -127,5 +129,23 @@ describe("order payment state guards", () => {
     }, env);
     expect(response.status).toBe(409);
     expect(calls.some(call => call.sql.includes("INSERT INTO payments"))).toBe(false);
+  });
+});
+
+
+describe("tax-free new bill pricing policy", () => {
+  it("does not charge catalog tax metadata on newly created POS bills", async () => {
+    const {app,env,calls} = makeApp();
+    const response = await app.request("/api/v1/orders", {
+      method:"POST", headers:await headers(),
+      body:JSON.stringify({location_id:"22222222-2222-4222-8222-222222222222",type:"takeaway",items:[{product_id:"44444444-4444-4444-8444-444444444444",quantity:2}]}),
+    }, env);
+    expect(response.status).toBe(201);
+    const payload = await response.json() as {order:{subtotal:number;tax_amount:number;total_amount:number}};
+    expect(payload.order).toMatchObject({subtotal:200,tax_amount:0,total_amount:200});
+    const itemInsert = calls.find(call => call.sql.includes("INSERT INTO order_items"));
+    expect(itemInsert).toBeDefined();
+    expect(itemInsert?.values[9]).toBe(0);
+    expect(itemInsert?.values[10]).toBe(0);
   });
 });
