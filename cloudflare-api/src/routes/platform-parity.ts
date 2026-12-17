@@ -573,7 +573,9 @@ r.post("/platform/tax/presets/:key/rates", async c => {
 r.get("/platform/jobs", async c => {
  const rows=await c.env.DB.prepare("SELECT key,value FROM platform_settings WHERE key IN ('trial_days','grace_days','reminder_days','jobs.subscription_check')").all<any>();
  const values=Object.fromEntries(rows.results.map((x:any)=>[x.key,parse(x.value,x.value)]));
- return c.json({subscription_check:{schedule:"Manual until a Cloudflare Cron Trigger is configured",next_run_at:"",enabled:false,last_run:values["jobs.subscription_check"]??null,
+ const now=new Date(),next=new Date(Date.UTC(now.getUTCFullYear(),now.getUTCMonth(),now.getUTCDate(),19,30,0));
+ if(next.getTime()<=now.getTime())next.setUTCDate(next.getUTCDate()+1);
+ return c.json({subscription_check:{schedule:"Every day at 01:00 Asia/Colombo",next_run_at:next.toISOString(),enabled:true,last_run:values["jobs.subscription_check"]??null,
   settings:{trial_days:Number(values.trial_days??7),grace_days:Number(values.grace_days??0),reminder_days:Number(values.reminder_days??7)}}});
 });
 
