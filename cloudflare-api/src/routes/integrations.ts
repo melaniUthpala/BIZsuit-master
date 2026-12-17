@@ -61,7 +61,8 @@ r.post("/integrations/:channel/orders/:tenantId", async c => {
   const orderType = payload.order_type === "TAKEAWAY" ? "takeaway" : "delivery";
   if (typeof externalId !== "string" || !externalId.trim() || externalId.length > 64 ||
       !Array.isArray(items) || items.length < 1 || items.length > 100 ||
-      (payload.prepaid === undefined ? true : payload.prepaid) === true ||
+      (payload.prepaid !== undefined && typeof payload.prepaid !== "boolean") ||
+      (payload.prepaid === undefined || payload.prepaid === true) ||
       payload.customer_name !== undefined && payload.customer_name !== null && (typeof payload.customer_name !== "string" || payload.customer_name.length > 100) ||
       payload.customer_phone !== undefined && payload.customer_phone !== null && (typeof payload.customer_phone !== "string" || !/^\+?[0-9][0-9\s().-]{5,30}$/.test(payload.customer_phone)) ||
       payload.delivery_address !== undefined && payload.delivery_address !== null && (typeof payload.delivery_address !== "string" || payload.delivery_address.length > 500) ||
