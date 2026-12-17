@@ -444,7 +444,7 @@ r.post("/platform/tax/presets/:key/rates", async c => {
 r.get("/platform/jobs", async c => {
  const rows=await c.env.DB.prepare("SELECT key,value FROM platform_settings WHERE key IN ('trial_days','grace_days','reminder_days','jobs.subscription_check')").all<any>();
  const values=Object.fromEntries(rows.results.map((x:any)=>[x.key,parse(x.value,x.value)]));
- return c.json({subscription_check:{schedule:"Manual until a Cloudflare Cron Trigger is configured",enabled:false,last_run:values["jobs.subscription_check"]??null,
+ return c.json({subscription_check:{schedule:"Manual until a Cloudflare Cron Trigger is configured",next_run_at:"",enabled:false,last_run:values["jobs.subscription_check"]??null,
   settings:{trial_days:Number(values.trial_days??7),grace_days:Number(values.grace_days??0),reminder_days:Number(values.reminder_days??7)}}});
 });
 
@@ -578,10 +578,13 @@ r.post("/platform/businesses/:id/development",async c=>{
 });
 r.post("/platform/jobs/subscription-check",async c=>{
  const denied=writeOnly(c);if(denied)return denied;
- const settings=await c.env.DB.prepare("SELECT value FROM platform_settings WHERE key='grace_days'").first<any>();
- const grace=Math.max(0,Number(parse(settings?.value,0)||0));
- const cutoff=new Date(Date.now()-grace*86400000).toISOString();
- const rows=await c.env.DB.prepare("SELECT vendor_id,paid_until FROM tenant_configs WHERE status='active' AND paid_until IS NOT NULL AND paid_until<=?").bind(cutoff).all<any>();
+ const started=Date.now(),settings=await c.env.DB.prepare("SELECT value FROM platform_settings WHERE key='grace_days'").first<any>();
+ const grace=Math.max(0,Number(parse(settings?.value,0)||0)),nowMs=Date.now();
+ const cutoff=new Date(nowMs-grace*86400000).toISOString(),nowIso=new Date(nowMs).toISOString();
+ const [rows,renewals]=await Promise.all([
+  c.env.DB.prepare("SELECT vendor_id,paid_until FROM tenant_configs WHERE status='active' AND paid_until IS NOT NULL AND paid_until<=?").bind(cutoff).all<any>(),
+  c.env.DB.prepare("SELECT COUNT(*) AS n FROM tenant_configs WHERE status='active' AND paid_until>? AND paid_until<=?").bind(nowIso,new Date(nowMs+7*86400000).toISOString()).first<any>()
+ ]);
  const locked:string[]=[];
  for(const row of rows.results||[]){
   const subs=await c.env.DB.prepare("SELECT snap_entitlements FROM subscriptions WHERE vendor_id=? ORDER BY start_date DESC LIMIT 1").bind(row.vendor_id).first<any>();
@@ -594,9 +597,11 @@ r.post("/platform/jobs/subscription-check",async c=>{
   if(result.every((x:any)=>x.success))locked.push(row.vendor_id);
  }
  const ranAt=new Date().toISOString();
- await c.env.DB.prepare("INSERT INTO platform_settings(key,value) VALUES('jobs.subscription_check',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value,updated_at=CURRENT_TIMESTAMP").bind(JSON.stringify({ran_at:ranAt,locked_count:locked.length})).run();
- await audit(c,"jobs.subscription_check",null,{locked_count:locked.length});
- return c.json({ran_at:ranAt,locked_count:locked.length,locked_business_ids:locked});
+ const summary={last_run_at:ranAt,businesses_checked:(rows.results||[]).length,locked_now:locked.length,
+  renewals_due_soon:Number(renewals?.n||0),duration_ms:Date.now()-started,by:c.get("platform").email};
+ await c.env.DB.prepare("INSERT INTO platform_settings(key,value) VALUES('jobs.subscription_check',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value,updated_at=CURRENT_TIMESTAMP").bind(JSON.stringify(summary)).run();
+ await audit(c,"jobs.subscription_check",null,summary);
+ return c.json({...summary,locked_business_ids:locked});
 });
 
 
