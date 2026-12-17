@@ -1,4 +1,4 @@
-import { Hono } from "hono";
+import { Hono, type Context } from "hono";
 import { requireBusinessAuth, requireBusinessPermission, type BusinessAuthEnv } from "../lib/business-auth";
 
 const ops = new Hono<BusinessAuthEnv>();
@@ -90,7 +90,7 @@ ops.get("/attendance", requireBusinessPermission("staff.self"), async (c) => {
   return c.json(result.results.map(attendanceItem));
 });
 
-const punchIn = async (c: Parameters<Parameters<typeof ops.post>[1]>[0]) => {
+const punchIn = async (c: Context<BusinessAuthEnv>) => {
   const principal = c.get("businessPrincipal");
   if (!principal.staffId) return c.json({ success: false, error: { code: "FORBIDDEN", message: "This account is not linked to a staff profile" } }, 403);
   const body = jsonObject(await c.req.json<unknown>().catch(() => null));
@@ -110,7 +110,7 @@ const punchIn = async (c: Parameters<Parameters<typeof ops.post>[1]>[0]) => {
     .bind(id, principal.tenantId).first<Record<string, unknown>>();
   return c.json(row ? attendanceItem(row) : { id, staff_id: principal.staffId, work_date: todayInBusinessZone(c.env.TIMEZONE), clock_in: new Date().toISOString(), clock_out: null, status: "present", note: note ?? null }, 201);
 };
-const punchOut = async (c: Parameters<Parameters<typeof ops.post>[1]>[0]) => {
+const punchOut = async (c: Context<BusinessAuthEnv>) => {
   const principal = c.get("businessPrincipal");
   if (!principal.staffId) return c.json({ success: false, error: { code: "FORBIDDEN", message: "This account is not linked to a staff profile" } }, 403);
   const result = await c.env.DB.prepare(`UPDATE attendance_records SET clock_out=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP
