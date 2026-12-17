@@ -26,7 +26,9 @@ function app(channel: any = {enabled:1,webhook_secret:SECRET,price_adjust_pct:0,
     };}},
     async batch(statements:unknown[]){return statements.map(()=>({success:true,meta:{changes:1}}));}
   } as unknown as D1Database;
-  const a=new Hono();a.route("/api/v1",integrations);return {a,env:{DB} as never};
+  const values=new Map<string,string>();
+  const CACHE={async get(key:string){return values.get(key)||null;},async put(key:string,value:string){values.set(key,value);}} as unknown as KVNamespace;
+  const a=new Hono();a.route("/api/v1",integrations);return {a,env:{DB,CACHE} as never};
 }
 describe("signed aggregator webhook",()=>{
   it("rejects requests without a valid HMAC before reading order data",async()=>{
