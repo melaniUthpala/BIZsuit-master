@@ -4,7 +4,7 @@ import integrations from "./integrations";
 
 const TENANT="11111111-1111-4111-8111-111111111111";
 const SECRET="integration-secret-for-unit-tests";
-const payload={external_order_id:"EXT-100",order_type:"DELIVERY",customer_name:"Test",items:[{sku:"SKU-1",quantity:2}]};
+const payload={external_order_id:"EXT-100",order_type:"DELIVERY",customer_name:"Test",items:[{sku:"SKU-1",quantity:2}],prepaid:false};
 async function signed(body: string) {
   const key=await crypto.subtle.importKey("raw",new TextEncoder().encode(SECRET),{name:"HMAC",hash:"SHA-256"},false,["sign"]);
   const sig=new Uint8Array(await crypto.subtle.sign("HMAC",key,new TextEncoder().encode(body)));
