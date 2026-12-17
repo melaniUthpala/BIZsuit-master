@@ -19,7 +19,6 @@ const cents = (value: unknown): number => {
   return Math.round(number * 100);
 };
 const amount = (value: number): number => Number((value / 100).toFixed(2));
-const iso = (value: unknown): string | null => value == null ? null : String(value);
 
 function priceOptions(plan: any) {
   const monthly = cents(plan.price_monthly);
@@ -104,14 +103,13 @@ function stateFor(paidUntil: string | null, graceDays: number, kind: string | nu
 
 router.get("/subscription", async (c) => {
   const principal = c.get("businessPrincipal");
-  const [config, histories, plansResult, offersResult, requestsResult, settingsResult, user] = await Promise.all([
+  const [config, histories, plansResult, offersResult, requestsResult, settingsResult] = await Promise.all([
     c.env.DB.prepare("SELECT plan_key,paid_until FROM tenant_configs WHERE vendor_id=?").bind(principal.tenantId).first<any>(),
     c.env.DB.prepare("SELECT id,start_date,end_date,snap_entitlements FROM subscriptions WHERE vendor_id=? ORDER BY start_date DESC LIMIT 24").bind(principal.tenantId).all<any>(),
     c.env.DB.prepare("SELECT key,name,description,price_monthly,features,limits,billing_options FROM plans WHERE is_active=1 ORDER BY sort_order").all<any>(),
     c.env.DB.prepare("SELECT * FROM subscription_offers WHERE is_active=1 AND show_to_owners=1 AND (starts_at IS NULL OR starts_at<=?) AND (ends_at IS NULL OR ends_at>?) AND (max_redemptions IS NULL OR redemptions<max_redemptions) ORDER BY created_at DESC").bind(new Date().toISOString(), new Date().toISOString()).all<any>(),
     c.env.DB.prepare("SELECT id,plan_key,months,offer_code,amount,method,reference,note,status,review_note,created_at,reviewed_at FROM subscription_requests WHERE vendor_id=? ORDER BY created_at DESC LIMIT 10").bind(principal.tenantId).all<any>(),
     c.env.DB.prepare("SELECT key,value FROM platform_settings WHERE key IN ('grace_days','payment')").all<any>(),
-    c.env.DB.prepare("SELECT email FROM global_users WHERE id=? AND is_active=1").bind(principal.userId).first<any>(),
   ]);
   const rows = histories.results || [];
   const now = Date.now();
@@ -167,6 +165,7 @@ router.post("/subscription/quote", async (c) => {
     c.env.DB.prepare("SELECT snap_entitlements FROM subscriptions WHERE vendor_id=?").bind(principal.tenantId).all<any>(),
   ]);
   if (!plan) return fail(c, 404, "PLAN_NOT_FOUND", "Plan not found");
+  if (body.offer_code && !offer) return c.json({ ...calculateQuote(plan, body.months, null, false), offer_error: "No offer with this code" });
   const hasPaidBefore = (paid.results || []).some((row: any) => parse<any>(row.snap_entitlements, {}).kind === "paid");
   return c.json(calculateQuote(plan, body.months, offer, hasPaidBefore));
 });
@@ -195,6 +194,7 @@ router.post("/subscription/requests", async (c) => {
   if (Number(pending?.total || 0) >= 3) return fail(c, 429, "TOO_MANY_PENDING", "You already have payment requests waiting for confirmation");
   if (duplicate) return fail(c, 409, "DUPLICATE_REFERENCE", "This payment reference was already submitted");
   if (!plan) return fail(c, 404, "PLAN_NOT_FOUND", "Plan not found");
+  if (body.offer_code && !offer) return fail(c, 400, "INVALID_OFFER", "No offer with this code");
   const hasPaidBefore = (paid.results || []).some((row: any) => parse<any>(row.snap_entitlements, {}).kind === "paid");
   const quote = calculateQuote(plan, body.months, offer, hasPaidBefore);
   if (body.offer_code && quote.offer_error) return fail(c, 400, "INVALID_OFFER", quote.offer_error);
