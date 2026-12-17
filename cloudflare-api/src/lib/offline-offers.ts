@@ -1,7 +1,7 @@
 export type OfflineOfferLine = { productId: string; categoryId: string | null; quantity: number; amount: number };
 export type OfflineOfferContext = {
   lines: OfflineOfferLine[]; channel: string; orderType: string; customerId: string | null;
-  visits: number; redemptions: number; code: string | null; now: Date; timezone: string;
+  visits: number; redemptions: number; code: string | null; requireCode?: boolean; now: Date; timezone: string;
 };
 export type OfflineOfferResult = { eligible: boolean; reason: string | null; discount: number; freeProductId: string | null; freeQuantity: number };
 
@@ -35,7 +35,7 @@ export function evaluateOfflineOffer(offer: Record<string, unknown>, ctx: Offlin
   if (channels.length && !channels.includes(ctx.channel.toUpperCase())) return no("Not valid on this channel");
   const types = array(offer.order_types).map(v => String(v).toUpperCase());
   if (types.length && !types.includes(ctx.orderType.toUpperCase())) return no("Not valid for this order type");
-  if (offer.code && ctx.code && String(offer.code).toUpperCase() !== ctx.code.trim().toUpperCase()) return no("Needs the offer code");
+  if (offer.code && ctx.requireCode && String(offer.code).toUpperCase() !== (ctx.code || "").trim().toUpperCase()) return no("Needs the offer code");
   if (offer.max_uses_total !== null && offer.max_uses_total !== undefined && Number(offer.uses_count || 0) >= Number(offer.max_uses_total))
     return no("Fully redeemed");
   const needsCustomer = offer.kind === "loyalty" || (offer.max_uses_per_customer !== null && offer.max_uses_per_customer !== undefined);
