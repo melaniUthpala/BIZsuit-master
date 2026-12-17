@@ -23,7 +23,7 @@ const amount = (value: number): number => Number((value / 100).toFixed(2));
 function priceOptions(plan: any) {
   const monthly = cents(plan.price_monthly);
   const configured = parse<Array<{ months: number; price?: number; label?: string }>>(plan.billing_options, []);
-  const options = configured.length ? configured : [1, 3, 6, 12].map((months) => ({ months }));
+  const options: Array<{ months: number; price?: number; label?: string }> = configured.length ? configured : [1, 3, 6, 12].map((months) => ({ months }));
   return options
     .filter((option) => Number.isInteger(option.months) && option.months >= 1 && option.months <= 60)
     .sort((a, b) => a.months - b.months)
