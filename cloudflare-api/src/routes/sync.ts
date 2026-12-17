@@ -48,33 +48,28 @@ sync.post("/sync/pull", async (c) => {
   }
   if (!settings) return c.json({ success: false, error: { code: "SETTINGS_NOT_FOUND", message: "Business settings are unavailable" } }, 503);
 
-  const productIds = products.results.map((row) => String(row.id));
-  let variants: Row[] = [];
-  if (productIds.length) {
-    const placeholders = productIds.map(() => "?").join(",");
-    const result = await c.env.DB.prepare(`SELECT v.id,v.product_id,v.variant_name,v.price_modifier,v.sort_order,v.is_active
-      FROM product_variants v INNER JOIN products p ON p.id=v.product_id
-      WHERE p.tenant_id=? AND v.product_id IN (${placeholders}) ORDER BY v.sort_order,v.variant_name`)
-      .bind(tenantId,...productIds).all<Row>();
-    if (!result.success) return c.json({ success: false, error: { code: "DATABASE_ERROR", message: "Could not load product variants" } }, 503);
-    variants = result.results;
-  }
+  // Select variants through the same tenant-scoped product query instead of building
+  // an IN (?, ?, ...) list. Large catalogues can exceed SQLite/D1 bind-variable limits.
+  const variantResult = await c.env.DB.prepare(`SELECT v.id,v.product_id,v.variant_name,v.price_modifier,v.sort_order,v.is_active
+    FROM product_variants v INNER JOIN products p ON p.id=v.product_id
+    WHERE p.tenant_id=?${since ? " AND p.updated_at > ?" : ""} ORDER BY v.sort_order,v.variant_name`)
+    .bind(...(since ? [tenantId, since] : [tenantId])).all<Row>();
+  if (!variantResult.success) return c.json({ success: false, error: { code: "DATABASE_ERROR", message: "Could not load product variants" } }, 503);
+  const variants = variantResult.results;
   const variantsByProduct = new Map<string, Row[]>();
   for (const variant of variants) {
     const key = String(variant.product_id);
     variantsByProduct.set(key, [...(variantsByProduct.get(key) || []), variant]);
   }
 
-  const classIds = taxClasses.results.map((row) => String(row.id));
-  let rates: Row[] = [];
-  if (classIds.length) {
-    const placeholders = classIds.map(() => "?").join(",");
-    const result = await c.env.DB.prepare(`SELECT id,tax_class_id,effective_from,components,total_rate,note,source
-      FROM tax_class_rates WHERE tax_class_id IN (${placeholders}) ORDER BY effective_from`)
-      .bind(...classIds).all<Row>();
-    if (!result.success) return c.json({ success: false, error: { code: "DATABASE_ERROR", message: "Could not load tax rates" } }, 503);
-    rates = result.results;
-  }
+  // Tax classes are tenant-scoped; join rates to their parent classes so this query
+  // also remains safe when a business has many tax classes.
+  const rateResult = await c.env.DB.prepare(`SELECT r.id,r.tax_class_id,r.effective_from,r.components,r.total_rate,r.note,r.source
+    FROM tax_class_rates r INNER JOIN tax_classes tc ON tc.id=r.tax_class_id
+    WHERE tc.tenant_id=? ORDER BY r.effective_from`)
+    .bind(tenantId).all<Row>();
+  if (!rateResult.success) return c.json({ success: false, error: { code: "DATABASE_ERROR", message: "Could not load tax rates" } }, 503);
+  const rates = rateResult.results;
   const ratesByClass = new Map<string, Row[]>();
   for (const rate of rates) {
     const key = String(rate.tax_class_id);
