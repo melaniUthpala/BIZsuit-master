@@ -11,7 +11,17 @@ const fail = (c:any,status:number,code:string,message:string)=>c.json({success:f
 const parse = <T>(v:unknown,fallback:T):T=>{try{return (typeof v==="string"?JSON.parse(v):v) as T ?? fallback;}catch{return fallback;}};
 const uuid=(v:string)=>/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(v);
 const splitPresetRate=(rate:number)=>rate? [{name:"CGST",rate:Math.round(rate*500)/1000},{name:"SGST",rate:Math.round(rate*500)/1000}]:[];
+
 const adminOnly=(c:any)=>c.get("platform").role==="super_admin";
+const ensurePlatformPlans=async(db:D1Database)=>{
+ const allFeatures=["advanced_reports","audit_log","brands","custom_roles","customers","email","integrations","inventory","loyalty","menu_ocr","offers","online_orders","online_store","qr_ordering","reports","staff","tables","kitchen"];
+ const defaults=[
+  {key:"basic",name:"Basic",description:"Single counter shops: billing, menu, customers and daily reports.",price:0,sort:1,features:["customers","reports","inventory","menu_ocr","offers","loyalty"],limits:{max_staff:2,max_products:500,max_locations:1}},
+  {key:"standard",name:"Standard",description:"Restaurants and cafés: tables, kitchen display, QR ordering and staff.",price:0,sort:2,features:["tables","kitchen","qr_ordering","online_store","inventory","customers","loyalty","offers","email","staff","reports","menu_ocr"],limits:{max_staff:15,max_products:3000,max_locations:1}},
+  {key:"pro",name:"Pro",description:"Large businesses, chains and cloud kitchens: everything.",price:0,sort:3,features:allFeatures,limits:{max_staff:null,max_products:null,max_locations:null}}
+ ];
+ await db.batch(defaults.map(plan=>db.prepare("INSERT OR IGNORE INTO plans(key,name,description,price_monthly,features,limits,is_active,sort_order) VALUES(?,?,?,?,?,?,1,?)").bind(plan.key,plan.name,plan.description,plan.price,JSON.stringify(plan.features),JSON.stringify(plan.limits),plan.sort)));
+};
 
 r.use("*",async(c,next)=>{
  const token=/^Bearer ([A-Za-z0-9._-]+)$/.exec(c.req.header("Authorization")||"")?.[1];
@@ -89,6 +99,7 @@ r.put("/platform/businesses/:id",async c=>{
 });
 
 r.get("/platform/plans",async c=>{
+ await ensurePlatformPlans(c.env.DB);
  const rows=await c.env.DB.prepare("SELECT * FROM plans ORDER BY sort_order,name").all<any>();
  return c.json(rows.results.map((x:any)=>({...x,features:parse(x.features,[]),limits:parse(x.limits,{}),billing_options:parse(x.billing_options,null),is_active:!!x.is_active})));
 });
@@ -518,7 +529,8 @@ r.post("/platform/businesses",async c=>{
   (b.password!=null&&(typeof b.password!=="string"||b.password.length<8||b.password.length>64))||
   (b.demo_days!=null&&(!Number.isInteger(b.demo_days)||b.demo_days<0||b.demo_days>365))||
   (b.development!==undefined&&typeof b.development!=="boolean"))return fail(c,422,"VALIDATION_ERROR","Invalid business onboarding details");
- const email=b.owner_email.trim().toLowerCase(),phone=b.owner_phone.trim(),planKey=typeof b.plan_key==="string"?b.plan_key:"starter";
+ const email=b.owner_email.trim().toLowerCase(),phone=b.owner_phone.trim(),planKey=typeof b.plan_key==="string"?b.plan_key:"pro";
+ await ensurePlatformPlans(c.env.DB);
  const [existing,plan,trialSetting]=await Promise.all([
   c.env.DB.prepare("SELECT id FROM global_users WHERE lower(email)=? OR phone=? LIMIT 1").bind(email,phone).first<any>(),
   c.env.DB.prepare("SELECT key,name,features,limits FROM plans WHERE key=?").bind(planKey).first<any>(),
@@ -532,8 +544,8 @@ r.post("/platform/businesses",async c=>{
  const development=b.development===true;
  const paidDays=development?null:demoDays;
  const paidUntil=development?"2099-12-31T00:00:00.000Z":paidDays?new Date(now+paidDays*86400000).toISOString():null;
- const snapshot=development?{kind:"development",plan_key:plan.key,plan_name:plan.name,features:parse(plan.features,[]),limits:parse(plan.limits,[]),amount_paid:0}:
-  {kind:"trial",plan_key:plan.key,plan_name:plan.name,features:parse(plan.features,[]),limits:parse(plan.limits,[]),months:0,amount_paid:0};
+ const snapshot=development?{kind:"development",plan_key:plan.key,plan_name:plan.name,features:parse(plan.features,[]),limits:parse(plan.limits,{}),amount_paid:0}:
+  {kind:"trial",plan_key:plan.key,plan_name:plan.name,features:parse(plan.features,[]),limits:parse(plan.limits,{}),months:0,amount_paid:0};
  const statements=[
   c.env.DB.prepare("INSERT INTO global_vendors(id,name,plan_type,business_type) VALUES(?,?,?,?)").bind(tenantId,b.business_name.trim(),plan.key,b.business_type||"restaurant"),
   c.env.DB.prepare("INSERT INTO global_users(id,email,phone,full_name,password_hash,is_active) VALUES(?,?,?,?,?,1)").bind(globalUserId,email,phone,b.owner_name.trim(),passwordHash),
