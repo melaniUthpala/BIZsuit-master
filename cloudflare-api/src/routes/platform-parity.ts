@@ -420,7 +420,8 @@ r.put("/platform/settings",async c=>{
  const entries:[string,unknown][]=[["trial_days",b.trial_days],["grace_days",b.grace_days],["reminder_days",b.reminder_days],["payment",b.payment??{}]];
  await c.env.DB.batch(entries.map(([k,v])=>c.env.DB.prepare("INSERT INTO platform_settings(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value,updated_at=CURRENT_TIMESTAMP").bind(k,typeof v==="string"?v:JSON.stringify(v))));
  await audit(c,"platform.settings",null,b);
- return c.json({success:true});
+ const rows=await c.env.DB.prepare("SELECT key,value FROM platform_settings").all<any>();
+ return c.json(Object.fromEntries(rows.results.map((x:any)=>[x.key,parse(x.value,x.value)])));
 });
 
 
@@ -494,7 +495,8 @@ r.post("/platform/tax/presets", async c => {
  ]);
  if(result.some((x:any)=>!x.success))return fail(c,409,"PRESET_CONFLICT","Could not create tax preset");
  await audit(c,"tax.preset_create",null,{key:b.key,name:b.name.trim(),rate:b.rate});
- return c.json({success:true,key:b.key},201);
+ const [presets,rates]=await Promise.all([c.env.DB.prepare("SELECT * FROM tax_presets ORDER BY sort_order,name").all<any>(),c.env.DB.prepare("SELECT * FROM tax_preset_rates ORDER BY effective_from").all<any>()]);
+ return c.json(presets.results.map((preset:any)=>{const versions=rates.results.filter((rate:any)=>rate.preset_key===preset.key);const current=versions.filter((rate:any)=>Date.parse(rate.effective_from)<=Date.now()).sort((a:any,b:any)=>Date.parse(b.effective_from)-Date.parse(a.effective_from))[0];return {...preset,is_active:!!preset.is_active,current_rate:current?Number(current.total_rate):null,versions:versions.map((rate:any)=>({...rate,total_rate:Number(rate.total_rate),components:parse(rate.components,[]),upcoming:Date.parse(rate.effective_from)>Date.now()}))};}),201);
 });
 r.post("/platform/tax/presets/:key/rates", async c => {
  const denied=writeOnly(c); if(denied)return denied;
@@ -507,13 +509,14 @@ r.post("/platform/tax/presets/:key/rates", async c => {
  if(Date.parse(effective)<Date.now()-5*60*1000)return fail(c,409,"RATE_IN_PAST","A new tax rate cannot start in the past");
  if(await c.env.DB.prepare("SELECT id FROM tax_preset_rates WHERE preset_key=? AND effective_from=?").bind(key,effective).first())return fail(c,409,"RATE_EXISTS","A rate already exists for this effective date");
  const id=crypto.randomUUID(),components=JSON.stringify(splitPresetRate(b.rate));
+ const following=await c.env.DB.prepare("SELECT COUNT(DISTINCT tenant_id) AS total FROM tax_classes WHERE preset_key=? AND follow_preset=1 AND is_active=1").bind(key).first<any>();
  const result=await c.env.DB.batch([
   c.env.DB.prepare("INSERT INTO tax_preset_rates(id,preset_key,effective_from,components,total_rate,note) VALUES(?,?,?,?,?,?)").bind(id,key,effective,components,b.rate,b.note||null),
   c.env.DB.prepare("INSERT INTO tax_class_rates(id,tax_class_id,effective_from,components,total_rate,note,source) SELECT lower(hex(randomblob(16))),id,?,?,?,?,'preset' FROM tax_classes WHERE preset_key=? AND follow_preset=1 AND is_active=1").bind(effective,components,b.rate,b.note||null,key)
  ]);
  if(result.some((x:any)=>!x.success))return fail(c,409,"RATE_CONFLICT","Could not publish tax rate");
  await audit(c,"tax.publish_rate",null,{preset:key,rate:b.rate,effective_from:effective,classes_updated:result[1]?.meta?.changes??0});
- return c.json({preset:key,rate:b.rate,effective_from:effective,classes_updated:result[1]?.meta?.changes??0},201);
+ return c.json({preset:key,rate:b.rate,effective_from:effective,businesses_updated:Number(following?.total||0),classes_following:result[1]?.meta?.changes??0},201);
 });
 
 r.get("/platform/jobs", async c => {
