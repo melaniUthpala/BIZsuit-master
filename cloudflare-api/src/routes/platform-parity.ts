@@ -10,6 +10,14 @@ const r = new Hono<Env>();
 const fail = (c:any,status:number,code:string,message:string)=>c.json({success:false,error:{code,message}},status);
 const parse = <T>(v:unknown,fallback:T):T=>{try{return (typeof v==="string"?JSON.parse(v):v) as T ?? fallback;}catch{return fallback;}};
 const uuid=(v:string)=>/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(v);
+const businessAccess=(paidUntil:string|null,graceDays:number,kind:string|null)=>{
+ if(!paidUntil)return {state:"lapsed",kind,paid_until:null,days_left:0,locked:true};
+ const paid=Date.parse(paidUntil),now=Date.now(),lockAt=paid+graceDays*86400000,days=(paid-now)/86400000;
+ const state=now>=lockAt?"lapsed":now>=paid?"grace":kind==="trial"||kind==="development"?kind:"active";
+ return {state,kind,label:kind==="trial"?"Free demo":kind==="development"?"Development access":null,
+  paid_until:new Date(paid).toISOString(),lock_at:new Date(lockAt).toISOString(),
+  days_left:kind==="development"?null:days>0?Math.max(0,Math.ceil(days)):0,locked:now>=lockAt};
+};
 const splitPresetRate=(rate:number)=>rate? [{name:"CGST",rate:Math.round(rate*500)/1000},{name:"SGST",rate:Math.round(rate*500)/1000}]:[];
 
 const adminOnly=(c:any)=>c.get("platform").role==="super_admin";
