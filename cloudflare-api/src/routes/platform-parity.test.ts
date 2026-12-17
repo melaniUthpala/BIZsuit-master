@@ -20,6 +20,8 @@ describe("Cloudflare platform parity routes", () => {
     ["POST","/api/v1/platform/plans"],
     ["PUT","/api/v1/platform/plans/basic"],
     ["GET","/api/v1/platform/subscription-requests"],
+    ["POST","/api/v1/platform/subscription-requests/00000000-0000-4000-8000-000000000000/approve"],
+    ["POST","/api/v1/platform/subscription-requests/00000000-0000-4000-8000-000000000000/reject"],
     ["POST","/api/v1/platform/subscription-requests/00000000-0000-4000-8000-000000000000/review"],
     ["GET","/api/v1/platform/owner-requests"],
     ["POST","/api/v1/platform/owner-requests/00000000-0000-4000-8000-000000000000/resolve"],
