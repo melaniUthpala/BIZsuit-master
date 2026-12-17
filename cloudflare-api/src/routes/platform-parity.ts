@@ -126,17 +126,55 @@ r.get("/platform/businesses",async c=>{
   access==="expiring"?all.filter(x=>x.paid_until&&Date.parse(x.paid_until)>now&&Date.parse(x.paid_until)<=now+7*86400000):all;
  return c.json({total:filtered.length,items:filtered.slice(offset,offset+limit),counts:withCounts?counts:null});
 });
+
 r.get("/platform/businesses/:id",async c=>{
  const id=c.req.param("id");if(!uuid(id))return fail(c,422,"INVALID_ID","Invalid business id");
- const business=await c.env.DB.prepare(`SELECT gv.*,tc.status,tc.status_reason,tc.plan_key,tc.feature_overrides,tc.limit_overrides,tc.admin_notes,tc.paid_until,tc.session_version
- FROM global_vendors gv LEFT JOIN tenant_configs tc ON tc.vendor_id=gv.id WHERE gv.id=?`).bind(id).first<any>();
+ const business=await c.env.DB.prepare(`SELECT gv.*,tc.status,tc.status_reason,tc.plan_key,tc.feature_overrides,tc.limit_overrides,tc.admin_notes,tc.paid_until,tc.lapsed_at
+  FROM global_vendors gv LEFT JOIN tenant_configs tc ON tc.vendor_id=gv.id WHERE gv.id=?`).bind(id).first<any>();
  if(!business)return fail(c,404,"NOT_FOUND","Business not found");
- const [staff,subs,settings]=await Promise.all([
+ const [staff,subs,settings,plan,products,lastOrder,graceRow]=await Promise.all([
   c.env.DB.prepare("SELECT id,username,full_name,role,is_active,created_at FROM users WHERE tenant_id=? ORDER BY created_at").bind(id).all<any>(),
-  c.env.DB.prepare("SELECT id,start_date,end_date,snap_entitlements FROM subscriptions WHERE vendor_id=? ORDER BY start_date DESC LIMIT 24").bind(id).all<any>(),
-  c.env.DB.prepare("SELECT business_name,business_type,currency_symbol,phone,email,address FROM business_settings WHERE tenant_id=?").bind(id).first<any>()
+  c.env.DB.prepare("SELECT id,start_date,end_date,snap_entitlements FROM subscriptions WHERE vendor_id=? ORDER BY start_date DESC LIMIT 100").bind(id).all<any>(),
+  c.env.DB.prepare("SELECT address,phone,email,gstin,gst_registration,disabled_modules FROM business_settings WHERE tenant_id=?").bind(id).first<any>(),
+  c.env.DB.prepare("SELECT key,name,price_monthly,features,limits FROM plans WHERE key=?").bind(business.plan_key||"pro").first<any>(),
+  c.env.DB.prepare("SELECT COUNT(*) AS total FROM products WHERE tenant_id=? AND is_active=1").bind(id).first<any>(),
+  c.env.DB.prepare("SELECT MAX(created_at) AS last_activity_at FROM orders WHERE tenant_id=?").bind(id).first<any>(),
+  c.env.DB.prepare("SELECT value FROM platform_settings WHERE key='grace_days'").first<any>()
  ]);
- return c.json({...business,feature_overrides:parse(business.feature_overrides,{}),limit_overrides:parse(business.limit_overrides,{}),staff:staff.results,subscriptions:subs.results.map((x:any)=>({...x,snap_entitlements:parse(x.snap_entitlements,{})})),settings});
+ const owners=(staff.results||[]).filter((x:any)=>x.role==="owner");
+ const owner=owners[0]||null;
+ const account=owner?await c.env.DB.prepare("SELECT phone,full_name FROM global_users WHERE lower(email)=lower(?)").bind(owner.username).first<any>():null;
+ const history=subs.results||[],now=Date.now();
+ const running=history.find((x:any)=>Date.parse(x.start_date)<=now&&Date.parse(x.end_date)>now);
+ const currentSnapshot=parse<any>(running?.snap_entitlements,{});
+ const latestSnapshot=parse<any>(history[0]?.snap_entitlements,{});
+ const kind=currentSnapshot.kind||latestSnapshot.kind||null;
+ const paidUntil=business.paid_until||history[0]?.end_date||null;
+ const graceDays=Math.max(0,Math.min(60,Number(parse(graceRow?.value,0)||0)));
+ const access=businessAccess(paidUntil,graceDays,kind);
+ const planFeatures=parse<string[]>(plan?.features,[]);
+ const overrides=parse<Record<string,boolean>>(business.feature_overrides,{});
+ const hidden=parse<string[]>(settings?.disabled_modules,[]);
+ const planFeatureSet=new Set(planFeatures);
+ for(const [key,value] of Object.entries(overrides)){if(value)planFeatureSet.add(key);else planFeatureSet.delete(key);}
+ const effective=[...planFeatureSet].filter(key=>!hidden.includes(key)).sort();
+ const limits={...parse<Record<string,number|null>>(plan?.limits,{}),...parse<Record<string,number|null>>(business.limit_overrides,{})};
+ const snapshotRows=history.map((x:any)=>({...parse<any>(x.snap_entitlements,{}),id:x.id,start_date:x.start_date,end_date:x.end_date}));
+ return c.json({
+  id:business.id,name:business.name,business_type:business.business_type||"restaurant",status:business.status||"active",
+  status_reason:business.status_reason||null,plan_key:business.plan_key||"pro",
+  owner:{name:account?.full_name||owner?.full_name||null,email:owner?.username||null,phone:account?.phone||null},
+  staff_count:(staff.results||[]).filter((x:any)=>x.is_active===1).length,created_at:business.created_at,
+  paid_until:paidUntil,subscription_status:!paidUntil?"none":["lapsed","grace"].includes(access.state)?"expired":"active",
+  last_activity_at:lastOrder?.last_activity_at||null,access,locked:access.locked,lapsed_at:business.lapsed_at||null,
+  admin_notes:business.admin_notes||null,feature_overrides:overrides,limit_overrides:parse(business.limit_overrides,{}),
+  effective_features:effective,plan_features:[...planFeatureSet].sort(),hidden_by_owner:hidden,limits,
+  products:Number(products?.total||0),
+  settings:settings?{address:settings.address,phone:settings.phone,email:settings.email,gstin:settings.gstin,gst_registration:settings.gst_registration}:null,
+  staff:(staff.results||[]).map((x:any)=>({id:x.id,name:x.full_name,email:x.username,role:x.role,is_active:!!x.is_active})),
+  subscriptions:snapshotRows,features_catalog:FEATURE_CATALOG.map(([key,name])=>({key,name})),
+  development:kind==="development",plan_default_features:planFeatures
+ });
 });
 r.put("/platform/businesses/:id",async c=>{
  const denied=writeOnly(c);if(denied)return denied;
