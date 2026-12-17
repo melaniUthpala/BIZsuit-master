@@ -14,7 +14,7 @@ type Bindings = {
   APP_NAME: string;
   APP_ENV: string;
   ALLOWED_ORIGINS?: string;
-  JWT_SECRET?: string;
+  JWT_SECRET: string;
   RESEND_API_KEY?: string;
   EMAIL_FROM?: string;
 };
