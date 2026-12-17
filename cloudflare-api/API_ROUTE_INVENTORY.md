@@ -110,3 +110,7 @@ The following route families have Worker implementations in the consolidated par
 - Permanent platform-side bill deletion remains disabled until stock, loyalty, payment, KOT, customer and offer reversals are implemented and reconciled.
 - The legacy `/ai/upload-menu` alias is present, but Worker AI currently accepts JPEG/PNG/WEBP; backend OCR also supports HEIC. HEIC parity remains open.
 - The route inventory above is not evidence that every payload, status code, query filter, response shape or authorization rule is identical. Run the staging contract checklist before cutover.
+
+
+### Aggregator integration
+- `POST /api/v1/integrations/:channel/orders/:tenantId` — public HMAC-SHA256 signed inbound order intake for SWIGGY, ZOMATO, ONDC, MAGICPIN and OTHER. Requires configured tenant channel secret and KV rate-limit binding. Duplicate external order IDs are protected by a unique tenant/channel index. Unpaid orders only; prepaid settlement is explicitly rejected pending full billing parity.
