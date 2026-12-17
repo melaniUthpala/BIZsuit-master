@@ -665,7 +665,7 @@ r.post("/platform/businesses/:id/demo",async c=>{
  ]);
  if(result.some((x:any)=>!x.success))return fail(c,503,"DATABASE_ERROR","Could not grant demo");
  await audit(c,"subscription.demo",id,{days:b.days,plan_key:b.plan_key||null,note:b.note||null});
- return c.json({success:true,paid_until:endIso,start_date:startIso});
+ return c.json({id:"",start_date:startIso,end_date:endIso,paid_until:endIso,plan_key:chosen?.key||config.plan_key,plan_name:chosen?.name||"Demo",features:parse(chosen?.features,[]),limits:parse(chosen?.limits,{}),price_monthly:Number(chosen?.price_monthly||0),months:0,amount_paid:0,payment_method:"free",payment_reference:null,note:b.note||"Demo period",recorded_by:c.get("platform").email,kind:"trial",list_price:0,discount:0,extra_days:b.days,offer:null,paid_at:now});
 });
 r.post("/platform/businesses/:id/development",async c=>{
  const denied=writeOnly(c);if(denied)return denied;
@@ -692,7 +692,7 @@ r.post("/platform/businesses/:id/development",async c=>{
   await c.env.DB.prepare("UPDATE tenant_configs SET paid_until=?,status='active',lapsed_at=NULL WHERE vendor_id=?").bind(restored,id).run();
  }
  await audit(c,"subscription.development",id,{enabled:b.enabled,note:b.note||null});
- return c.json({success:true,enabled:b.enabled});
+ return r.request(`/platform/businesses/${id}`,{headers:{Authorization:c.req.header("Authorization")||""}},c.env);
 });
 r.post("/platform/jobs/subscription-check",async c=>{
  const denied=writeOnly(c);if(denied)return denied;
