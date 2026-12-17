@@ -17,6 +17,7 @@ import adminParityRoutes from "./routes/admin-parity";
 import emailParityRoutes from "./routes/email-parity";
 import taxRoutes from "./routes/taxes";
 import channelOwnerParityRoutes from "./routes/channel-owner-parity";
+import platformParityRoutes from "./routes/platform-parity";
 
 type Bindings = {
   DB: D1Database;
@@ -89,6 +90,7 @@ app.route("/api/v1", adminParityRoutes);
 app.route("/api/v1", emailParityRoutes);
 app.route("/api/v1", taxRoutes);
 app.route("/api/v1", channelOwnerParityRoutes);
+app.route("/api/v1", platformParityRoutes);
 app.route("/api/v1/auth", authLifecycleRoutes);
 app.route("/api/v1/auth", passwordResetRoutes);
 

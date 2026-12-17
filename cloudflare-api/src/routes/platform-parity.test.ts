@@ -1,0 +1,30 @@
+import { describe, expect, it } from "vitest";
+import app from "../index";
+
+const env = {
+  DB: {} as D1Database,
+  JWT_SECRET: "platform-parity-test-secret-at-least-32-characters",
+  APP_ENV: "test",
+} as never;
+
+describe("Cloudflare platform parity routes", () => {
+  it.each([
+    ["GET","/api/v1/platform/me"],
+    ["GET","/api/v1/platform/overview"],
+    ["GET","/api/v1/platform/businesses"],
+    ["GET","/api/v1/platform/businesses/00000000-0000-4000-8000-000000000000"],
+    ["PUT","/api/v1/platform/businesses/00000000-0000-4000-8000-000000000000"],
+    ["GET","/api/v1/platform/plans"],
+    ["PUT","/api/v1/platform/plans/basic"],
+    ["GET","/api/v1/platform/subscription-requests"],
+    ["POST","/api/v1/platform/subscription-requests/00000000-0000-4000-8000-000000000000/review"],
+    ["GET","/api/v1/platform/owner-requests"],
+    ["POST","/api/v1/platform/owner-requests/00000000-0000-4000-8000-000000000000/resolve"],
+    ["GET","/api/v1/platform/audit"],
+    ["GET","/api/v1/platform/settings"],
+    ["PUT","/api/v1/platform/settings"],
+  ])("%s %s requires platform authentication", async (method,path) => {
+    const response=await app.request(path,{method},env);
+    expect(response.status).toBe(401);
+  });
+});
