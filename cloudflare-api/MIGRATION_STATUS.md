@@ -107,7 +107,7 @@ This section supersedes the older scaffold-only checklist above where they confl
 - [x] Tenant-prefixed authenticated R2 media upload/read/delete handlers; actual R2 binding and bucket provisioning remain outstanding.
 
 ### Current automated verification
-Latest successful CI for the current PR head `3dc2100df558991e178f9b0e497cfc92b507d116` is run `50022887161`. D1 migration validation, production dependency audit, TypeScript typecheck, and unit tests all passed. CI does not validate live Cloudflare bindings, PostgreSQL data transfer, provider delivery, or full client/server contract parity.
+Latest successful implementation-code CI run `50022887161` on commit `3dc2100df558991e178f9b0e497cfc92b507d116` passed D1 migration validation, production dependency audit, TypeScript typecheck, and unit tests. Documentation-only follow-up commits do not change the tested implementation. CI does not validate live Cloudflare bindings, PostgreSQL data transfer, provider delivery, or full client/server contract parity.
 
 ### Still incomplete — do not switch production
 - [ ] Complete final ORM-vs-all-67-Alembic schema reconciliation, including every column, constraint, index, default, trigger/immutability rule and tenant relationship. The checked-in D1 schema must not be assumed equivalent just because its migration applies to SQLite.
