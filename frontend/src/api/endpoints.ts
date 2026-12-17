@@ -20,6 +20,8 @@ export const authApi = {
   requestPasswordReset: (email: string) => api.post('/auth/forgot-password', { email }, { auth: false }),
   confirmPasswordReset: (email: string, code: string, new_password: string) => api.post('/auth/reset-password', { email, code, new_password }, { auth: false }),
   deleteAccount: (password: string) => api.post<{ success: boolean; business_closed: boolean }>('/auth/delete-account', { password, confirm: 'DELETE' }),
+  sessions: () => api.get<{ id: string; tenant_id: string | null; staff_id: string | null; kind: string; device: string | null; ip: string | null; created_at: string; last_seen_at: string | null; current: boolean }[]>('/auth/sessions'),
+  revokeSession: (session_id: string) => api.delete<{ success: boolean }>(`/auth/sessions/${encodeURIComponent(session_id)}`),
 };
 
 export type BulkProductAction = 'price_set' | 'price_pct' | 'price_add' | 'category' | 'channel_hide' | 'channel_show' | 'remove' | 'restore';
