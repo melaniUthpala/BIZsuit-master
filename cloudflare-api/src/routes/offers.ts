@@ -63,7 +63,7 @@ async function list(c:Context<BusinessAuthEnv>) {
   const ids=rows.results.map(r=>String(r.id));
   const counts=new Map<string,number>();
   if(ids.length){const marks=ids.map(()=>"?").join(",");const result=await c.env.DB.prepare(`SELECT offer_id,COUNT(*) AS total FROM offer_redemptions WHERE tenant_id=? AND offer_id IN (${marks}) GROUP BY offer_id`).bind(tenantId,...ids).all<{offer_id:string;total:number}>();for(const r of result.results)counts.set(r.offer_id,Number(r.total));}
-  return c.json({success:true,items:rows.results.map(r=>serialize(r,counts.get(String(r.id))||0))});
+  return c.json(rows.results.map(r=>serialize(r,counts.get(String(r.id))||0)));
 }
 async function save(c:Context<BusinessAuthEnv>, id?:string) {
   const principal=c.get("businessPrincipal"),tenantId=principal.tenantId;
@@ -88,7 +88,7 @@ async function save(c:Context<BusinessAuthEnv>, id?:string) {
     id=idNew;
   }
   const row=await c.env.DB.prepare(`SELECT ${FIELDS} FROM offers WHERE id=? AND tenant_id=?`).bind(id,tenantId).first<Record<string,unknown>>();
-  return c.json({success:true,offer:row?serialize(row):null},isCreate?201:200);
+  return c.json(row?serialize(row):null,isCreate?201:200);
 }
 offers.get("/offers",requireBusinessPermission("offers.apply"),list);
 offers.post("/offers",requireBusinessPermission("offers.manage"),(c)=>save(c));
@@ -101,6 +101,6 @@ offers.put("/offers/:id/active",requireBusinessPermission("offers.manage"),async
  if(!result.success)return c.json({success:false,error:{code:"DATABASE_ERROR",message:"Could not update offer"}},503);
  if(!result.meta.changes)return c.json({success:false,error:{code:"NOT_FOUND",message:"Offer not found"}},404);
  const row=await c.env.DB.prepare(`SELECT ${FIELDS} FROM offers WHERE id=? AND tenant_id=?`).bind(id,tenantId).first<Record<string,unknown>>();
- return c.json({success:true,offer:row?serialize(row):null});
+ return c.json(row?serialize(row):null);
 });
 export default offers;
