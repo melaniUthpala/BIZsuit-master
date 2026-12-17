@@ -23,7 +23,7 @@ function app(channel: any = {enabled:1,webhook_secret:SECRET,price_adjust_pct:0,
       },
       async all<T>() {return {success:true,results:[] as T[]};},
       async run(){return {success:true,meta:{changes:1}};}
-    };},
+    };}}},
     async batch(statements:unknown[]){return statements.map(()=>({success:true,meta:{changes:1}}));}
   } as unknown as D1Database;
   const values=new Map<string,string>();
