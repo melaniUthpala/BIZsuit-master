@@ -1,5 +1,6 @@
 import { Hono, type Context } from "hono";
 import { requireBusinessAuth, requireBusinessPermission, type BusinessAuthEnv } from "../lib/business-auth";
+import { fromMinorUnits, toMinorUnits } from "../lib/decimal";
 
 const ops = new Hono<BusinessAuthEnv>();
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -22,8 +23,20 @@ const todayInBusinessZone = (timezone?: string) => {
     return new Date().toISOString().slice(0, 10);
   }
 };
-const money = (value: unknown) => Number(value ?? 0).toFixed(2);
-const numericValue = (value: unknown) => typeof value === "number" ? value : typeof value === "string" && value.trim() !== "" ? Number(value) : Number.NaN;
+const decimalString = (value: unknown, maxDigits: number): string | null => {
+  if (typeof value !== "number" && typeof value !== "string") return null;
+  const text = String(value).trim();
+  if (!/^(0|[1-9]\\d*)(?:\\.\\d{1,2})?$/.test(text) || text.replace(".", "").length > maxDigits) return null;
+  try {
+    const minor = toMinorUnits(text, 2);
+    return minor < 0n ? null : fromMinorUnits(minor, 2);
+  } catch { return null; }
+};
+const multiplyMoney = (left: string, right: string): bigint => {
+  const product = toMinorUnits(left, 2) * toMinorUnits(right, 2);
+  const quotient = product / 100n, remainder = product % 100n;
+  return quotient + (remainder >= 50n ? 1n : 0n);
+};
 const attendanceItem = (row: Record<string, unknown>) => ({
   id: row.id, staff_id: row.staff_id, work_date: row.work_date,
   clock_in: row.clock_in, clock_out: row.clock_out ?? null, status: row.status, note: row.note ?? null,
@@ -34,17 +47,18 @@ const leaveItem = (row: Record<string, unknown>) => ({
   review_note: row.review_note ?? null, reviewed_at: row.reviewed_at ?? null, created_at: row.created_at,
 });
 const payrollItem = (row: Record<string, unknown>) => {
-  const base = Number(row.base_salary ?? 0);
-  const hours = Number(row.overtime_hours ?? 0);
-  const rate = Number(row.overtime_rate ?? 0);
-  const bonus = Number(row.bonus ?? 0);
-  const deductions = Number(row.deductions ?? 0);
-  const overtime = hours * rate;
+  const base = toMinorUnits(String(row.base_salary ?? "0"), 2);
+  const hours = String(row.overtime_hours ?? "0");
+  const rate = String(row.overtime_rate ?? "0");
+  const bonus = toMinorUnits(String(row.bonus ?? "0"), 2);
+  const deductions = toMinorUnits(String(row.deductions ?? "0"), 2);
+  const overtime = multiplyMoney(hours, rate);
   return {
     id: row.id, staff_id: row.staff_id, period_start: row.period_start, period_end: row.period_end,
-    base_salary: money(base), overtime_hours: money(hours), overtime_rate: money(rate),
-    overtime_pay: money(overtime), bonus: money(bonus), deductions: money(deductions),
-    net_pay: money(base + overtime + bonus - deductions), currency: row.currency,
+    base_salary: fromMinorUnits(base, 2), overtime_hours: fromMinorUnits(toMinorUnits(hours, 2), 2),
+    overtime_rate: fromMinorUnits(toMinorUnits(rate, 2), 2),
+    overtime_pay: fromMinorUnits(overtime, 2), bonus: fromMinorUnits(bonus, 2), deductions: fromMinorUnits(deductions, 2),
+    net_pay: fromMinorUnits(base + overtime + bonus - deductions, 2), currency: row.currency,
     note: row.note ?? null, status: row.status, paid_at: row.paid_at ?? null,
   };
 };
@@ -211,18 +225,18 @@ ops.post("/payroll", requireBusinessPermission("payroll.manage"), async (c) => {
   const staffId = input?.staff_id; const start = input?.period_start; const end = input?.period_end;
   const base = input?.base_salary; const hours = input?.overtime_hours ?? 0; const rate = input?.overtime_rate ?? 0;
   const bonus = input?.bonus ?? 0; const deductions = input?.deductions ?? 0; const currency = input?.currency ?? "LKR"; const note = input?.note;
-  const baseValue = numericValue(base); const hoursValue = numericValue(hours); const rateValue = numericValue(rate);
-  const bonusValue = numericValue(bonus); const deductionsValue = numericValue(deductions);
+  const baseValue = decimalString(base, 12), hoursValue = decimalString(hours, 8), rateValue = decimalString(rate, 12);
+  const bonusValue = decimalString(bonus, 12), deductionsValue = decimalString(deductions, 12);
   const numeric = [baseValue, hoursValue, rateValue, bonusValue, deductionsValue];
   if (typeof staffId !== "string" || !UUID_RE.test(staffId) || !validDate(start) || !validDate(end) || start > end ||
-      numeric.some((v) => !Number.isFinite(v) || v < 0) ||
+      numeric.some((v) => v === null) ||
       typeof currency !== "string" || !/^[A-Za-z]{3,8}$/.test(currency) ||
       (note !== undefined && note !== null && (typeof note !== "string" || note.length > 1000)))
     return c.json({ success: false, error: { code: "VALIDATION_ERROR", message: "Invalid payroll details" } }, 400);
   const staff = await c.env.DB.prepare("SELECT id FROM users WHERE id=? AND tenant_id=? AND is_active=1").bind(staffId, principal.tenantId).first();
   if (!staff) return c.json({ success: false, error: { code: "NOT_FOUND", message: "Active staff member not found" } }, 404);
-  const gross = baseValue + hoursValue * rateValue + bonusValue;
-  if (deductionsValue > gross) return c.json({ success: false, error: { code: "VALIDATION_ERROR", message: "Deductions cannot exceed gross salary" } }, 400);
+  const gross = toMinorUnits(baseValue!, 2) + multiplyMoney(hoursValue!, rateValue!) + toMinorUnits(bonusValue!, 2);
+  if (toMinorUnits(deductionsValue!, 2) > gross) return c.json({ success: false, error: { code: "VALIDATION_ERROR", message: "Deductions cannot exceed gross salary" } }, 400);
   const id = crypto.randomUUID();
   const result = await c.env.DB.prepare("INSERT INTO payroll_entries (id,tenant_id,staff_id,period_start,period_end,base_salary,overtime_hours,overtime_rate,bonus,deductions,currency,note,status) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,'draft')")
     .bind(id, principal.tenantId, staffId, start, end, baseValue, hoursValue, rateValue, bonusValue, deductionsValue, currency.toUpperCase(), note ?? null).run();
