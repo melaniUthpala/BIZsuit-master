@@ -70,4 +70,11 @@ describe("signed aggregator webhook",()=>{
     // Rs.249 + 8% is Rs.268.92, rounded half-up to Rs.269 per unit.
     expect(json.total_amount).toBe(538);
   });
+  it("creates a tenant customer when a new customer phone is supplied",async()=>{
+    const {a,env}=app();
+    const body=JSON.stringify({...payload,customer_phone:"+94771234567"});
+    const res=await a.request("/api/v1/integrations/SWIGGY/orders/"+TENANT,{method:"POST",headers:{"X-BIZsuit-Signature":await signed(body)},body},env);
+    expect(res.status).toBe(201);
+    expect(await res.json()).toMatchObject({success:true,created:true,payment_status:"unpaid"});
+  });
 });
