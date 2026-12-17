@@ -16,7 +16,7 @@ const session = {
   session_version: 1, membership_role: "owner", membership_active: 1,
 };
 
-function makeApp() {
+function makeApp(role = "owner") {
   const calls: Array<{sql:string;values:unknown[]}> = [];
   const DB = {
     prepare(sql: string) {
@@ -25,7 +25,7 @@ function makeApp() {
           calls.push({sql, values});
           return {
             async first<T>() {
-              if (sql.includes("FROM user_sessions s")) return session as T;
+              if (sql.includes("FROM user_sessions s")) return {...session, membership_role: role} as T;
               return null;
             },
             async all<T>() { return {success:true, results: [] as T[]}; },
@@ -79,7 +79,7 @@ describe("offline sync push validation and permissions", () => {
   });
 
   it("requires orders.manage permission", async () => {
-    const {app,env} = makeApp();
+    const {app,env} = makeApp("waiter");
     const response = await app.request("/api/v1/sync/push", {
       method:"POST", headers:await headers("waiter"), body:JSON.stringify({orders:[]}),
     }, env);
