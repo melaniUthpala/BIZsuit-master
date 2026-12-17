@@ -1,4 +1,4 @@
-import { Hono } from "hono";
+import { Hono, type Context } from "hono";
 import { requireBusinessAuth, requireBusinessPermission, type BusinessAuthEnv } from "../lib/business-auth";
 
 const customers = new Hono<BusinessAuthEnv>();
@@ -14,7 +14,7 @@ function serialize(row: Record<string, unknown>) {
     tier: points >= 500 ? "Gold" : points >= 100 ? "Silver" : "Bronze" };
 }
 
-async function listCustomers(c: Parameters<Parameters<typeof customers.get>[1]>[0]) {
+async function listCustomers(c: Context<BusinessAuthEnv>) {
   const tenantId = c.get("businessPrincipal").tenantId;
   const search = (c.req.query("q") || "").trim().slice(0, 60);
   const limit = Number(c.req.query("limit") || 100);
@@ -72,7 +72,7 @@ async function getCustomer(c: Parameters<Parameters<typeof customers.get>[1]>[0]
   return c.json({ success: true, customer: { ...serialize(row), orders: orders.results } });
 }
 
-async function createCustomer(c: Parameters<Parameters<typeof customers.post>[1]>[0]) {
+async function createCustomer(c: Context<BusinessAuthEnv>) {
   const tenantId = c.get("businessPrincipal").tenantId;
   const body = await c.req.json<unknown>().catch(() => null);
   if (!body || typeof body !== "object" || Array.isArray(body)) return c.json({ success: false, error: { code: "VALIDATION_ERROR", message: "A JSON object is required" } }, 400);
@@ -95,7 +95,7 @@ async function createCustomer(c: Parameters<Parameters<typeof customers.post>[1]
   return c.json({ success: true, customer: { id, name: name.trim(), phone: normalizedPhone, email: email ?? null, notes: notes ?? null, marketing_opt_in: marketing === true, points: 0, total_spent: 0, visits: 0, tier: "Bronze" } }, 201);
 }
 
-async function updateCustomer(c: Parameters<Parameters<typeof customers.patch>[1]>[0]) {
+async function updateCustomer(c: Context<BusinessAuthEnv>) {
   const tenantId = c.get("businessPrincipal").tenantId;
   const principal = c.get("businessPrincipal");
   const id = c.req.param("id") || "";
