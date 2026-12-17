@@ -14,6 +14,12 @@ const parse = <T>(value: unknown, fallback: T): T => {
  try { return (typeof value === "string" ? JSON.parse(value) : value) as T ?? fallback; } catch { return fallback; }
 };
 const money = (value: unknown) => Number((Number(value ?? 0)).toFixed(2));
+const iso = (value: unknown): string | null => {
+ if (typeof value !== "string" || !value) return null;
+ const normalized = /(?:Z|[+-]\\d{2}:?\\d{2})$/i.test(value) ? value : value.replace(" ", "T") + "Z";
+ const date = new Date(normalized);
+ return Number.isFinite(date.getTime()) ? date.toISOString() : value;
+};
 const dateValue = (value: string | undefined, fallback: Date) => {
  if (!value) return fallback;
  const normalized = /(?:Z|[+-]\d{2}:?\d{2})$/i.test(value) ? value : value + "Z";
@@ -24,7 +30,7 @@ const eventItem = (row: any) => ({
  id: row.id, action: row.action, order_id: row.entity_type === "order" ? row.entity_id : null,
  label: LABELS[row.action] || row.action, by: row.actor_name,
  by_staff_id: row.actor_staff_id || null, summary: row.summary,
- details: parse(row.details, null), at: row.created_at ? new Date(row.created_at.endsWith("Z") ? row.created_at : row.created_at + "Z").toISOString() : null,
+ details: parse(row.details, null), at: iso(row.created_at),
 });
 const fail = (c: any, status: number, code: string, message: string) =>
  c.json({ success: false, error: { code, message } }, status);
@@ -39,7 +45,7 @@ r.get("/owner/watch/events", requireBusinessRoles("owner"), async c => {
   !Number.isInteger(limit) || limit < 1 || limit > 1000 || !Number.isInteger(offset) || offset < 0)
   return fail(c, 422, "VALIDATION_ERROR", "Invalid owner watch filters");
  const tenant = c.get("businessPrincipal").tenantId;
- const where = "tenant_id=? AND action IN (" + OWNER_ACTIONS.map(() => "?").join(",") + ") AND created_at>=? AND created_at<?" + (staffId ? " AND actor_staff_id=?" : "");
+ const where = "tenant_id=? AND action IN (" + OWNER_ACTIONS.map(() => "?").join(",") + ") AND datetime(created_at)>=datetime(?) AND datetime(created_at)<datetime(?)" + (staffId ? " AND actor_staff_id=?" : "");
  const values: unknown[] = [tenant, ...OWNER_ACTIONS, start.toISOString(), end.toISOString()];
  if (staffId) values.push(staffId);
  const [count, rows] = await Promise.all([
@@ -61,19 +67,19 @@ r.get("/owner/watch", requireBusinessRoles("owner"), async c => {
  const tenant = c.get("businessPrincipal").tenantId, from = start.toISOString(), to = end.toISOString();
  const [staffRows, cancelledRows, goneRows, compRows, discountRows, eventCount, eventRows, versionRows] = await Promise.all([
   c.env.DB.prepare("SELECT id,username,full_name FROM users WHERE tenant_id=?").bind(tenant).all<any>(),
-  c.env.DB.prepare("SELECT id,code,invoice_no,total_amount,cancel_reason,table_id,created_at,updated_at FROM orders WHERE tenant_id=? AND status='cancelled' AND updated_at>=? AND updated_at<?")
+  c.env.DB.prepare("SELECT id,code,invoice_no,total_amount,cancel_reason,table_id,created_at,updated_at FROM orders WHERE tenant_id=? AND status='cancelled' AND datetime(updated_at)>=datetime(?) AND datetime(updated_at)<datetime(?)")
    .bind(tenant, from, to).all<any>(),
-  c.env.DB.prepare("SELECT i.order_id,o.code,o.status,i.name,i.variant_name,i.quantity,i.unit_price,i.kitchen_status,i.void_reason,i.voided_by,i.status_at FROM order_items i JOIN orders o ON o.id=i.order_id WHERE o.tenant_id=? AND i.kitchen_status IN ('void','removed') AND i.status_at>=? AND i.status_at<?")
+  c.env.DB.prepare("SELECT i.order_id,o.code,o.status,i.name,i.variant_name,i.quantity,i.unit_price,i.kitchen_status,i.void_reason,i.voided_by,i.status_at FROM order_items i JOIN orders o ON o.id=i.order_id WHERE o.tenant_id=? AND i.kitchen_status IN ('void','removed') AND datetime(i.status_at)>=datetime(?) AND datetime(i.status_at)<datetime(?)")
    .bind(tenant, from, to).all<any>(),
-  c.env.DB.prepare("SELECT i.order_id,o.code,i.name,i.quantity,i.comp_value,i.comp_reason,o.waiter_id,o.settled_by FROM order_items i JOIN orders o ON o.id=i.order_id WHERE o.tenant_id=? AND i.comp_reason IS NOT NULL AND o.status<>'cancelled' AND o.created_at>=? AND o.created_at<?")
+  c.env.DB.prepare("SELECT i.order_id,o.code,i.name,i.quantity,i.comp_value,i.comp_reason,o.waiter_id,o.settled_by FROM order_items i JOIN orders o ON o.id=i.order_id WHERE o.tenant_id=? AND i.comp_reason IS NOT NULL AND o.status<>'cancelled' AND datetime(o.created_at)>=datetime(?) AND datetime(o.created_at)<datetime(?)")
    .bind(tenant, from, to).all<any>(),
-  c.env.DB.prepare("SELECT id,code,invoice_no,total_amount,discount_amount,offer_discount,settled_by FROM orders WHERE tenant_id=? AND status='completed' AND completed_at>=? AND completed_at<? AND discount_amount>offer_discount")
+  c.env.DB.prepare("SELECT id,code,invoice_no,total_amount,discount_amount,offer_discount,settled_by FROM orders WHERE tenant_id=? AND status='completed' AND datetime(completed_at)>=datetime(?) AND datetime(completed_at)<datetime(?) AND discount_amount>offer_discount")
    .bind(tenant, from, to).all<any>(),
   c.env.DB.prepare("SELECT COUNT(*) AS total FROM audit_logs WHERE tenant_id=? AND action IN ("+OWNER_ACTIONS.map(()=>"?").join(",")+") AND created_at>=? AND created_at<?"+(staffId?" AND actor_staff_id=?":""))
    .bind(...[tenant,...OWNER_ACTIONS,from,to,...(staffId?[staffId]:[])]).first<any>(),
   c.env.DB.prepare("SELECT id,action,entity_type,entity_id,actor_staff_id,actor_name,summary,details,created_at FROM audit_logs WHERE tenant_id=? AND action IN ("+OWNER_ACTIONS.map(()=>"?").join(",")+") AND created_at>=? AND created_at<?"+(staffId?" AND actor_staff_id=?":"")+" ORDER BY created_at DESC LIMIT ? OFFSET ?")
    .bind(...[tenant,...OWNER_ACTIONS,from,to,...(staffId?[staffId]:[]),limit,offset]).all<any>(),
-  c.env.DB.prepare("SELECT v.product_id,v.version,v.snapshot,v.change,v.changed_by_staff_id,v.changed_by_name,v.created_at,p.name FROM product_versions v JOIN products p ON p.id=v.product_id WHERE v.tenant_id=? AND v.version>1 AND v.created_at>=? AND v.created_at<? ORDER BY v.created_at DESC LIMIT 200")
+  c.env.DB.prepare("SELECT v.product_id,v.version,v.snapshot,v.change,v.changed_by_staff_id,v.changed_by_name,v.created_at,p.name FROM product_versions v JOIN products p ON p.id=v.product_id WHERE v.tenant_id=? AND v.version>1 AND datetime(v.created_at)>=datetime(?) AND datetime(v.created_at)<datetime(?) ORDER BY v.created_at DESC LIMIT 200")
    .bind(tenant,from,to).all<any>(),
  ]);
  const names = new Map((staffRows.results||[]).map((x:any)=>[x.id,x.full_name||x.username]));
@@ -88,11 +94,11 @@ r.get("/owner/watch", requireBusinessRoles("owner"), async c => {
   return map;
  };
  const [cancelActors,compActors]=await Promise.all([fetchActors("order.cancel",cancelledIds),fetchActors("order.comp",compIds)]);
- const cancelledBills=cancelled.map((x:any)=>{const actor=cancelActors.get(x.id);return {id:x.id,bill:x.invoice_no||x.code,total:money(x.total_amount),reason:x.cancel_reason,by:actor?.actor_name||null,by_staff_id:actor?.actor_staff_id||null,table_id:x.table_id,created_at:x.created_at,cancelled_at:x.updated_at};});
- const items=gone.map((x:any)=>({order_id:x.order_id,bill:x.code,bill_status:x.status,name:x.name,variant:x.variant_name,quantity:Number(x.quantity),value:money(Number(x.unit_price||0)*Number(x.quantity||0)),after_kitchen:x.kitchen_status==="void",reason:x.void_reason,by:names.get(x.voided_by)||null,by_staff_id:x.voided_by||null,at:x.status_at}));
+ const cancelledBills=cancelled.map((x:any)=>{const actor=cancelActors.get(x.id);return {id:x.id,bill:x.invoice_no||x.code,total:money(x.total_amount),reason:x.cancel_reason,by:actor?.actor_name||null,by_staff_id:actor?.actor_staff_id||null,table_id:x.table_id,created_at:iso(x.created_at),cancelled_at:iso(x.updated_at)};});
+ const items=gone.map((x:any)=>({order_id:x.order_id,bill:x.code,bill_status:x.status,name:x.name,variant:x.variant_name,quantity:Number(x.quantity),value:money(Number(x.unit_price||0)*Number(x.quantity||0)),after_kitchen:x.kitchen_status==="void",reason:x.void_reason,by:names.get(x.voided_by)||null,by_staff_id:x.voided_by||null,at:iso(x.status_at)}));
  const onTheHouse=comps.map((x:any)=>{const actor=compActors.get(x.order_id);return {order_id:x.order_id,bill:x.code,name:x.name,quantity:Number(x.quantity),value:money(x.comp_value),reason:x.comp_reason,by:actor?.actor_name||null,by_staff_id:actor?.actor_staff_id||null};});
  const discountItems=discounts.map((x:any)=>({order_id:x.id,bill:x.invoice_no||x.code,total:money(x.total_amount),discount:money(Number(x.discount_amount||0)-Number(x.offer_discount||0)),by:names.get(x.settled_by)||null,by_staff_id:x.settled_by||null}));
- const menuChanges=(versionRows.results||[]).map((x:any)=>({product_id:x.product_id,name:x.name,version:Number(x.version),change:x.change,changed_by:x.changed_by_name,changed_by_staff_id:x.changed_by_staff_id||null,created_at:x.created_at,snapshot:parse(x.snapshot,{})}));
+ const menuChanges=(versionRows.results||[]).map((x:any)=>({product_id:x.product_id,name:x.name,version:Number(x.version),change:x.change,changed_by:x.changed_by_name,changed_by_staff_id:x.changed_by_staff_id||null,created_at:iso(x.created_at),snapshot:parse(x.snapshot,{})}));
  const filterByStaff=(rows:any[],key="by_staff_id")=>staffId?rows.filter(x=>x[key]===staffId):rows;
  const selectedCancelled=filterByStaff(cancelledBills),selectedItems=filterByStaff(items),selectedComps=filterByStaff(onTheHouse),selectedDiscounts=filterByStaff(discountItems);
  const totals={
