@@ -79,9 +79,9 @@ describe("offline sync push validation and permissions", () => {
   });
 
   it("requires orders.manage permission", async () => {
-    const {app,env} = makeApp("waiter");
+    const {app,env} = makeApp("kitchen");
     const response = await app.request("/api/v1/sync/push", {
-      method:"POST", headers:await headers("waiter"), body:JSON.stringify({orders:[]}),
+      method:"POST", headers:await headers("kitchen"), body:JSON.stringify({orders:[]}),
     }, env);
     expect(response.status).toBe(403);
     expect(await response.json()).toMatchObject({success:false,error:{code:"FORBIDDEN"}});
