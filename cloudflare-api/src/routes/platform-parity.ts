@@ -513,7 +513,7 @@ r.get("/platform/businesses/:id/orders",async c=>{
 });
 const updateBillArchive=async(c:any,action:"archive"|"unarchive")=>{
  const denied=writeOnly(c);if(denied)return denied;
- const businessId=c.req.param("id"),body=await c.req.json<any>().catch(()=>null);
+ const businessId=c.req.param("id"),body=await c.req.json().catch(()=>null);
  if(!uuid(businessId)||!body||!Array.isArray(body.order_ids)||body.order_ids.length<1||body.order_ids.length>500||
   body.order_ids.some((x:any)=>typeof x!=="string"||!uuid(x))||typeof body.reason!=="string"||body.reason.trim().length<3||body.reason.length>200)
   return fail(c,422,"VALIDATION_ERROR","Invalid bill record action");
