@@ -11,6 +11,7 @@ export type BusinessAuthBindings = {
   TIMEZONE?: string;
   RESEND_API_KEY?: string;
   EMAIL_FROM?: string;
+  ENFORCE_SUBSCRIPTION_LOCK?: string;
 };
 
 export type BusinessAuthVariables = {
@@ -81,6 +82,33 @@ export const requireBusinessAuth: MiddlewareHandler<BusinessAuthEnv> = async (
         ? { code: "SESSION_INVALID", message: "Session is no longer valid" }
         : { code: "AUTH_UNAVAILABLE", message: "Authentication service unavailable" },
     }, stateFailure ? 401 : 503);
+  }
+
+  // Renewal endpoints remain available to an owner after expiry; normal business
+  // operations must honor the D1 subscription lock and configured grace period.
+  const path = c.req.path;
+  const isRenewalRoute = path.endsWith("/subscription") || path.includes("/subscription/");
+  if (!isRenewalRoute && c.env.ENFORCE_SUBSCRIPTION_LOCK === "true") {
+    try {
+      const [config, graceRow] = await Promise.all([
+        c.env.DB.prepare("SELECT paid_until FROM tenant_configs WHERE vendor_id=?").bind(principal.tenantId).first<{ paid_until: string | null }>(),
+        c.env.DB.prepare("SELECT value FROM platform_settings WHERE key='grace_days'").first<{ value: string | null }>(),
+      ]);
+      const graceValue = graceRow?.value == null ? 0 : Number(graceRow.value);
+      const graceDays = Number.isFinite(graceValue) ? Math.max(0, Math.min(60, graceValue)) : 0;
+      const paidUntil = config?.paid_until ? Date.parse(config.paid_until) : NaN;
+      if (!Number.isFinite(paidUntil) || Date.now() >= paidUntil + graceDays * 86400000) {
+        return c.json({
+          detail: "Your BIZsuit subscription has ended. Renew to continue — your data and any offline bills are safe.",
+          code: "SUBSCRIPTION_REQUIRED",
+        }, 402);
+      }
+    } catch {
+      return c.json({
+        success: false,
+        error: { code: "SUBSCRIPTION_STATUS_UNAVAILABLE", message: "Subscription status could not be verified" },
+      }, 503);
+    }
   }
 
   c.set("businessPrincipal", principal);

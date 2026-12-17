@@ -82,3 +82,35 @@ GET /presets; PUT /{class_id}; POST /{class_id}/rates; DELETE /{class_id}/rates/
 - Owner watch/events and platform jobs may rely on polling, streaming, or background schedulers; inspect their implementations before mapping to Worker requests, Durable Objects, Queues, or Cron.
 - AI menu extraction and uploads depend on OCR/image libraries and need a separate runtime/service design; do not claim these are ported by the basic Worker.
 - This list does not include HTTP methods, payload schemas, response shapes, dependencies, rate limits, or all route prefixes. Those require per-router source review before implementation.
+
+## Cloudflare implementation mapping — 2026-12-17
+
+The following route families have Worker implementations in the consolidated parity branch. This is a source-level inventory; it does not replace endpoint-by-endpoint frontend contract and staging tests.
+
+| Backend family | Worker implementation |
+|---|---|
+| auth, business membership, sessions, password reset | `auth-lifecycle.ts`, `password-reset.ts`, auth/session libraries |
+| access, roles, staff, audit, settings, modules | `admin-parity.ts`, `staff-ops.ts` |
+| catalog, products, categories, barcode, bulk import, history | `catalog.ts` |
+| CRM, inventory, orders/payments/KOT, tables, kitchen | `customers.ts`, `inventory.ts`, `orders.ts`, `tables.ts`, `kitchen.ts` |
+| public QR ordering and offline sync | `public.ts`, `sync.ts` |
+| reports | `reports.ts` |
+| attendance, leave and payroll | `staff-ops.ts` |
+| offers and tax classes | `offers.ts`, `taxes.ts` |
+| channels, brands and owner requests | `channel-owner-parity.ts` |
+| owner watch report and event timeline | `owner-watch.ts` (owner-role only) |
+| email templates, preview, test send and logs | `email-parity.ts` |
+| platform admin and subscription lifecycle | `platform-parity.ts`, `subscription.ts` |
+| AI menu extraction and legacy upload alias | `ai-menu.ts` |
+| private media | `media.ts` |
+
+### Explicitly not complete
+- Inbound `POST /integrations/{channel}/orders/{tenant_id}` is not ported. It needs HMAC verification, rate limiting, replay/idempotency handling and parity for order creation, stock deduction and prepaid settlement.
+- Automated event-driven email delivery (receipts, welcome, loyalty, offer announcements and reminders) is not wired. Test-send is not proof of transactional delivery.
+- Permanent platform-side bill deletion remains disabled until stock, loyalty, payment, KOT, customer and offer reversals are implemented and reconciled.
+- The legacy `/ai/upload-menu` alias is present, but Worker AI currently accepts JPEG/PNG/WEBP; backend OCR also supports HEIC. HEIC parity remains open.
+- The route inventory above is not evidence that every payload, status code, query filter, response shape or authorization rule is identical. Run the staging contract checklist before cutover.
+
+
+### Aggregator integration
+- `POST /api/v1/integrations/:channel/orders/:tenantId` — public HMAC-SHA256 signed inbound order intake for SWIGGY, ZOMATO, ONDC, MAGICPIN and OTHER. Requires configured tenant channel secret and KV rate-limit binding. Duplicate external order IDs are protected by a unique tenant/channel index. Unpaid orders only; prepaid settlement is explicitly rejected pending full billing parity.

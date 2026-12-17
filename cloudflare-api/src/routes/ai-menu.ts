@@ -1,10 +1,10 @@
-import { Hono } from "hono";
+import { Hono, type Context } from "hono";
 import { requireBusinessAuth, requireBusinessPermission, type BusinessAuthEnv } from "../lib/business-auth";
 
 type AiBinding = { run(model: string, input: Record<string, unknown>): Promise<unknown> };
-type Env = {
-  Bindings: { DB: D1Database; JWT_SECRET: string; AI?: AiBinding };
-  Variables: { businessPrincipal: { tenantId: string; role: string }; traceId: string };
+type Env = BusinessAuthEnv & {
+  Bindings: BusinessAuthEnv["Bindings"] & { AI?: AiBinding };
+  Variables: BusinessAuthEnv["Variables"] & { traceId: string };
 };
 const router = new Hono<Env>();
 const MAX_FILES = 5;
@@ -83,7 +83,7 @@ async function extractOne(ai: AiBinding, file: File): Promise<MenuResult> {
   return normalizeMenuResult(response);
 }
 
-router.post("/ai/menu/extract", requireBusinessAuth, requireBusinessPermission("menu.manage"), async (c) => {
+const extractMenu = async (c: Context<Env>, legacy = false) => {
   if (!c.env.AI) return c.json({ success: false, error: { code: "AI_NOT_CONFIGURED", message: "Menu scanning is not enabled on this API environment yet." } }, 503);
   const declaredLength = Number(c.req.header("content-length") || 0);
   if (declaredLength > MAX_FILES * MAX_FILE_BYTES + 1024 * 1024) {
@@ -112,7 +112,13 @@ router.post("/ai/menu/extract", requireBusinessAuth, requireBusinessPermission("
     const lines = results.flatMap((result) => result.lines);
     const warnings = results.flatMap((result, index) => result.warnings.map((warning) => results.length > 1 ? `Image ${index + 1}: ${warning}` : warning));
     if (!items.length) warnings.push("No priced menu items could be identified. Try a clearer, well-lit photo.");
-    return c.json({ items, categories, lines, warnings });
+    const result: Record<string, unknown> = { items, categories, lines, warnings };
+    if (legacy) {
+      result.message = "Menu processed successfully.";
+      result.raw_ocr_text = lines.join("\n").slice(0, 500);
+      result.extracted_items = items.map((item) => ({ category: item.category || "Scanned", name: item.name, price: item.price, description: "" }));
+    }
+    return c.json(result);
   } catch (error) {
     const message = error instanceof Error ? error.message : "";
     if (/between 1 byte|Unsupported or invalid image/i.test(message)) {
@@ -121,6 +127,9 @@ router.post("/ai/menu/extract", requireBusinessAuth, requireBusinessPermission("
     console.error("Menu extraction failed", { traceId: c.get("traceId") });
     return c.json({ success: false, error: { code: "MENU_EXTRACTION_FAILED", message: "Could not read this menu image. Try a clearer JPEG, PNG or WEBP photo." } }, 502);
   }
-});
+};
+
+router.post("/ai/menu/extract", requireBusinessAuth, requireBusinessPermission("menu.manage"), (c) => extractMenu(c));
+router.post("/ai/upload-menu", requireBusinessAuth, requireBusinessPermission("menu.manage"), (c) => extractMenu(c, true));
 
 export default router;

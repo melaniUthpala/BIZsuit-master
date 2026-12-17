@@ -178,7 +178,7 @@
                                      "expo-build-properties",
                                      {
                                          "android":  {
-                                                         "compileSdkVersion":  37,
+                                                         "compileSdkVersion":  36,
                                                          "targetSdkVersion":  36,
                                                          "usesCleartextTraffic":  true
                                                      },

@@ -15,7 +15,7 @@ RUN apt-get update \
     && apt-get install -y --no-install-recommends nodejs \
     && rm -rf /var/lib/apt/lists/*
 
-# Android command-line tools + the SDK packages React Native 0.86 / Expo SDK 57 build against
+# Android command-line tools + the Android 36 platform required by this Expo SDK 58 app.
 RUN mkdir -p $ANDROID_HOME/cmdline-tools \
     && curl -fsSL -o /tmp/tools.zip https://dl.google.com/android/repository/commandlinetools-linux-13114758_latest.zip \
     && unzip -q /tmp/tools.zip -d $ANDROID_HOME/cmdline-tools \

@@ -88,3 +88,45 @@ This is a partial migration audit, not yet a complete schema specification. Actu
 - [x] Commit 0c677774b6fd7f35e02e6a2bcc1436bc9ceaf813 passed GitHub Actions run 49640660041: dependency installation, production dependency audit, TypeScript typecheck, and unit tests all succeeded.
 - [x] Initial tenant-scoped D1 read helpers and their unit tests are present under src/lib/tenant-db.ts and src/lib/tenant-db.test.ts.
 - [ ] Integrate these primitives only after verified authentication middleware supplies tenantId from the validated session; add tenant-safe write/update/delete helpers and cross-tenant mutation tests before any business route is considered ported.
+
+
+## Current implementation status — consolidated PR #71 (2026-12-17)
+
+This section supersedes the older scaffold-only checklist above where they conflict. It describes code present on `feat/cloudflare-cutover-completion-batch`; it does **not** certify production readiness.
+
+### Code-level Worker routes now present
+- [x] Business authentication/session validation, tenant membership checks, role permissions, refresh/logout/session lifecycle and password reset routes.
+- [x] Catalog, inventory, orders/payments/KOT, customers, tables, kitchen, offline sync, public ordering and reports route families.
+- [x] Business access/roles/staff/settings/modules, channels/brands, tax classes, offers and email-template administration.
+- [x] Attendance, leave and payroll endpoints. Payroll monetary calculations use BigInt-backed minor units to avoid binary floating-point arithmetic.
+- [x] Owner request workflow and owner-only watch report/timeline.
+- [x] Platform business lifecycle, plans, subscription offers/requests, quote/renewal records, demo/development access, owner password reset, session controls, tax presets, jobs and audit routes.
+- [x] Business subscription status/quote/payment request routes and configurable expiry enforcement.
+- [x] Daily subscription-check Cron configured for 01:00 Asia/Colombo; manual platform trigger remains available.
+- [x] Workers AI menu extraction, including the legacy single-image `/ai/upload-menu` response alias.
+- [x] Tenant-prefixed authenticated R2 media upload/read/delete handlers; actual R2 binding and bucket provisioning remain outstanding.
+
+### Current automated verification
+Latest successful implementation-code CI run `50022887161` on commit `3dc2100df558991e178f9b0e497cfc92b507d116` passed D1 migration validation, production dependency audit, TypeScript typecheck, and unit tests. Documentation-only follow-up commits do not change the tested implementation. CI does not validate live Cloudflare bindings, PostgreSQL data transfer, provider delivery, or full client/server contract parity.
+
+### Still incomplete — do not switch production
+- [ ] Complete final ORM-vs-all-67-Alembic schema reconciliation, including every column, constraint, index, default, trigger/immutability rule and tenant relationship. The checked-in D1 schema must not be assumed equivalent just because its migration applies to SQLite.
+- [ ] Implement and independently verify a repeatable PostgreSQL snapshot export → D1 import pipeline with parent-first ordering, exact decimal/JSON conversion, row-count checks, per-tenant checks, financial/inventory/loyalty/payroll reconciliation and orphan detection.
+- [x] Add signed inbound aggregator/channel webhook intake with HMAC verification, tenant-scoped product/customer resolution, channel pricing, rate limiting and external-order idempotency.
+- [ ] Complete prepaid aggregator invoice/payment/stock/loyalty/offer settlement parity and verify real-provider onboarding/webhooks.
+- [ ] Complete frontend/mobile endpoint-by-endpoint contract tests. The production API URL remains unchanged.
+- [ ] Wire transactional email events (receipts, welcome, loyalty, offer announcements and reminders) through a durable/retryable provider workflow, respecting customer marketing consent. Current email routes support template editing, preview, test send, logs, and online-order accepted/rejected notifications; durable retries and receipt/welcome/loyalty/offer/reminder event coverage remain incomplete.
+- [ ] Provision and test the private R2 bucket, media bulk copy, retention, malware scanning and restore.
+- [ ] Deploy an isolated staging Worker with staging-only D1/KV/R2/secrets, run smoke and cross-tenant tests, backup/restore and rollback rehearsal.
+- [ ] Obtain owner approval before production data import, API-origin switch or production deployment.
+
+The FastAPI/PostgreSQL backend remains the live system of record. No production database, credentials, live Worker deployment or mobile API-origin change has been performed by this PR.
+
+
+### Aggregator webhook status (2026-12-17)
+- [x] Add a tenant-scoped public Worker endpoint for signed aggregator order intake at `POST /api/v1/integrations/{channel}/orders/{tenant_id}`.
+- [x] Verify the FastAPI-compatible HMAC-SHA256 signature over the raw request body, enforce request-size limits, and apply per-tenant/channel KV rate limits (fail closed if KV is unavailable).
+- [x] Resolve products by tenant-scoped product ID, SKU/barcode or exact case-insensitive name; honor channel availability and explicit channel prices, match the FastAPI whole-rupee markup rounding, calculate commission, resolve/create a tenant customer by phone, and create an order, token and optional KOT when auto-accept is enabled.
+- [x] Add a unique tenant/channel/external-order index for retry-safe duplicate detection and tests for signature, channel, prepaid guard and valid unpaid order intake.
+- [ ] Prepaid aggregator orders are intentionally rejected until Worker invoice, payment, stock, loyalty and offer settlement is brought to parity. Send `prepaid:false` for supported unpaid intake. This is not full aggregator parity and must not be represented as such.
+- [ ] External partner onboarding/credentials and real-provider end-to-end webhook tests remain required.
