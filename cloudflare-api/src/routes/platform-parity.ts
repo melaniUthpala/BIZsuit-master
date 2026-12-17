@@ -8,7 +8,8 @@ type Env = {
 const r = new Hono<Env>();
 const fail = (c:any,status:number,code:string,message:string)=>c.json({success:false,error:{code,message}},status);
 const parse = <T>(v:unknown,fallback:T):T=>{try{return (typeof v==="string"?JSON.parse(v):v) as T ?? fallback;}catch{return fallback;}};
-const uuid=(v:string)=>/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(v);\nconst splitPresetRate=(rate:number)=>rate? [{name:"CGST",rate:Math.round(rate*500)/1000},{name:"SGST",rate:Math.round(rate*500)/1000}]:[];
+const uuid=(v:string)=>/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(v);
+const splitPresetRate=(rate:number)=>rate? [{name:"CGST",rate:Math.round(rate*500)/1000},{name:"SGST",rate:Math.round(rate*500)/1000}]:[];
 const adminOnly=(c:any)=>c.get("platform").role==="super_admin";
 
 r.use("*",async(c,next)=>{
@@ -232,8 +233,8 @@ r.put("/platform/settings",async c=>{
  const denied=writeOnly(c);if(denied)return denied;
  const b=await c.req.json<any>().catch(()=>null);
  if(!b||!Number.isInteger(b.trial_days)||b.trial_days<0||b.trial_days>365||!Number.isInteger(b.grace_days)||b.grace_days<0||b.grace_days>60||!Number.isInteger(b.reminder_days)||b.reminder_days<0||b.reminder_days>60)return fail(c,422,"VALIDATION_ERROR","Invalid platform settings");
- const entries=[["trial_days",b.trial_days],["grace_days",b.grace_days],["reminder_days",b.reminder_days]];
- await c.env.DB.batch(entries.map(([k,v])=>c.env.DB.prepare("INSERT INTO platform_settings(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value,updated_at=CURRENT_TIMESTAMP").bind(k,String(v))));
+ const entries:[string,unknown][]=[["trial_days",b.trial_days],["grace_days",b.grace_days],["reminder_days",b.reminder_days],["payment",b.payment??{}]];
+ await c.env.DB.batch(entries.map(([k,v])=>c.env.DB.prepare("INSERT INTO platform_settings(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value,updated_at=CURRENT_TIMESTAMP").bind(k,typeof v==="string"?v:JSON.stringify(v))));
  await audit(c,"platform.settings",null,b);
  return c.json({success:true});
 });
