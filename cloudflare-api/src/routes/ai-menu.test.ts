@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { normalizeMenuResult } from "./ai-menu";
+import app from "../index";
 
 describe("Cloudflare AI menu result normalization", () => {
   it("normalizes model output to the mobile menu-scan contract", () => {
@@ -24,5 +25,13 @@ describe("Cloudflare AI menu result normalization", () => {
 
   it("rejects a response without an items array", () => {
     expect(() => normalizeMenuResult({ response: JSON.stringify({ categories: [] }) })).toThrow();
+  });
+});
+
+describe("Cloudflare legacy AI menu upload alias", () => {
+  it("requires the same authenticated business session as menu extraction", async () => {
+    const env = { DB: {} as D1Database, JWT_SECRET: "ai-menu-test-secret-at-least-32-characters", APP_ENV: "test" } as never;
+    expect((await app.request("/api/v1/ai/menu/extract", { method: "POST" }, env)).status).toBe(401);
+    expect((await app.request("/api/v1/ai/upload-menu", { method: "POST" }, env)).status).toBe(401);
   });
 });
