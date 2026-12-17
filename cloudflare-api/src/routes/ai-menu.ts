@@ -100,10 +100,21 @@ router.post("/ai/menu/extract", requireBusinessAuth, requireBusinessPermission("
   try {
     const results: MenuResult[] = [];
     for (const file of files) results.push(await extractOne(c.env.AI, file));
-    const items = results.flatMap(x => x.items);
-    const categories = [...new Set(results.flatMap(x => x.categories))];
-    const lines = results.flatMap(x => x.lines);
-    const warnings = [...new Set(results.flatMap(x => x.warnings))];
+    const merged = results.flatMap((result, index) => ({
+      result,
+      index,
+    }));
+    const candidates = merged.flatMap(({ result }) => result.items);
+    const seen = new Set<string>();
+    const items = candidates.filter((item) => {
+      const key = `${item.name.toLowerCase().replace(/[^0-9a-z]/g, "")}|${item.price === null ? "null" : item.price}`;
+      if (seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    });
+    const categories = [...new Set(items.map((item) => item.category).filter((value): value is string => Boolean(value)))];
+    const lines = results.flatMap((result) => result.lines);
+    const warnings = results.flatMap((result, index) => result.warnings.map((warning) => results.length > 1 ? `Image ${index + 1}: ${warning}` : warning));
     if (!items.length) warnings.push("No priced menu items could be identified. Try a clearer, well-lit photo.");
     return c.json({ items, categories, lines, warnings });
   } catch (error) {
