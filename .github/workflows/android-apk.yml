@@ -1,0 +1,89 @@
+name: Build Android APK
+
+on:
+  workflow_dispatch:
+    inputs:
+      api_url:
+        description: "Reachable FastAPI URL ending in /api/v1 (not localhost or the Cloudflare Worker)"
+        required: true
+        type: string
+      version_code:
+        description: "Android versionCode (increase for every update)"
+        required: true
+        default: "1"
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  android-apk:
+    name: Build signed BIZsuit APK
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+
+      - name: Validate build inputs
+        env:
+          API_URL: ${{ inputs.api_url }}
+          VERSION_CODE: ${{ inputs.version_code }}
+        run: |
+          python3 - <<'PY'
+          import os, re, sys
+          from urllib.parse import urlparse
+          value = os.environ["API_URL"].strip().rstrip("/")
+          parsed = urlparse(value)
+          if parsed.scheme not in ("http", "https") or not parsed.netloc or not parsed.path.endswith("/api/v1"):
+              raise SystemExit("api_url must be an absolute http(s) URL ending in /api/v1")
+          if parsed.hostname in ("localhost", "127.0.0.1", "0.0.0.0", "10.0.2.2"):
+              raise SystemExit("api_url cannot point to localhost or an Android emulator address")
+          if not re.fullmatch(r"[1-9][0-9]*", os.environ["VERSION_CODE"]):
+              raise SystemExit("version_code must be a positive integer")
+          PY
+
+      - name: Build Android image
+        run: docker build -f frontend/android.Dockerfile -t bizsuit-android-build frontend
+
+      - name: Build signed APK and AAB
+        env:
+          EXPO_PUBLIC_API_URL: ${{ inputs.api_url }}
+          APP_VERSION_CODE: ${{ inputs.version_code }}
+        run: |
+          mkdir -p dist
+          docker volume create bizsuit-apk-keystore
+          docker run --rm \
+            -e EXPO_PUBLIC_API_URL="$EXPO_PUBLIC_API_URL" \
+            -e APP_VERSION_CODE="$APP_VERSION_CODE" \
+            -v "$GITHUB_WORKSPACE/frontend:/workspace/src:ro" \
+            -v "$GITHUB_WORKSPACE/dist:/out" \
+            -v bizsuit-apk-keystore:/keystore \
+            bizsuit-android-build
+
+      - name: Back up signing key
+        run: |
+          docker run --rm \
+            -v "$GITHUB_WORKSPACE/dist:/out" \
+            -v bizsuit-apk-keystore:/keystore \
+            bizsuit-android-build backup-keystore
+
+      - name: Upload APK and AAB
+        uses: actions/upload-artifact@v4
+        with:
+          name: bizsuit-android-${{ inputs.version_code }}
+          path: |
+            dist/*.apk
+            dist/*.aab
+          if-no-files-found: error
+          retention-days: 7
+
+      - name: Upload private signing-key backup
+        uses: actions/upload-artifact@v4
+        with:
+          name: bizsuit-signing-key-private
+          path: |
+            dist/release.jks
+            dist/keystore.properties
+          if-no-files-found: error
+          retention-days: 1
