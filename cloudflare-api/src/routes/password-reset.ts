@@ -1,5 +1,4 @@
 import { Hono } from "hono";
-import type { D1Database, D1PreparedStatement } from "@cloudflare/workers-types";
 import { hashPassword } from "../lib/password-hash";
 
 type Env = {
@@ -128,8 +127,11 @@ router.post("/reset-password", async (c) => {
     if (!candidate) return c.json({ success: false, detail: INVALID_CODE }, 400);
 
     const expected = await hmac(secret, `password-reset:${candidate.user_id}:${body.code}`);
-    const expectedEncoded = base64url(expected);
-    if (expectedEncoded !== candidate.code_hash) return c.json({ success: false, detail: INVALID_CODE }, 400);
+    const actual = Uint8Array.from(atob(candidate.code_hash.replace(/-/g, "+").replace(/_/g, "/") + "=".repeat((4 - candidate.code_hash.length % 4) % 4)), (char) => char.charCodeAt(0));
+    if (actual.length !== expected.length) return c.json({ success: false, detail: INVALID_CODE }, 400);
+    let mismatch = 0;
+    for (let index = 0; index < expected.length; index++) mismatch |= expected[index] ^ actual[index];
+    if (mismatch !== 0) return c.json({ success: false, detail: INVALID_CODE }, 400);
 
     const user = await c.env.DB.prepare("SELECT id FROM global_users WHERE id = ? AND lower(email) = ? AND is_active = 1")
       .bind(candidate.user_id, email).first<{ id: string }>();
@@ -147,14 +149,14 @@ router.post("/reset-password", async (c) => {
           SELECT 1 FROM password_reset_tokens WHERE id = ? AND consume_id = ? AND consumed_at = ?
         )`).bind(passwordHash, candidate.user_id, candidate.id, consumeId, now),
       c.env.DB.prepare(`UPDATE users SET password_hash = ?
-        WHERE username IN (SELECT email FROM global_users WHERE id = ?)
+        WHERE lower(username) = (SELECT lower(email) FROM global_users WHERE id = ?)
         AND EXISTS (SELECT 1 FROM password_reset_tokens WHERE id = ? AND consume_id = ? AND consumed_at = ?)`)
         .bind(passwordHash, candidate.user_id, candidate.id, consumeId, now),
       c.env.DB.prepare(`UPDATE user_sessions SET revoked_at = ?, revoked_reason = 'Password reset'
         WHERE user_id = ? AND revoked_at IS NULL
         AND EXISTS (SELECT 1 FROM password_reset_tokens WHERE id = ? AND consume_id = ? AND consumed_at = ?)`)
         .bind(now, candidate.user_id, candidate.id, consumeId, now),
-    ] as D1PreparedStatement[]);
+    ]);
 
     if (!results[0]?.success || (results[0].meta?.changes ?? 0) !== 1 ||
         !results[1]?.success || (results[1].meta?.changes ?? 0) !== 1) {
