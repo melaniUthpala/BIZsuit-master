@@ -18,6 +18,7 @@ import emailParityRoutes from "./routes/email-parity";
 import taxRoutes from "./routes/taxes";
 import channelOwnerParityRoutes from "./routes/channel-owner-parity";
 import platformParityRoutes from "./routes/platform-parity";
+import aiMenuRoutes from "./routes/ai-menu";
 
 type Bindings = {
   DB: D1Database;
@@ -29,6 +30,7 @@ type Bindings = {
   RESEND_API_KEY?: string;
   EMAIL_FROM?: string;
   MEDIA?: R2Bucket;
+  AI?: { run(model: string, input: Record<string, unknown>): Promise<unknown> };
 };
 
 type Variables = {
@@ -91,6 +93,7 @@ app.route("/api/v1", emailParityRoutes);
 app.route("/api/v1", taxRoutes);
 app.route("/api/v1", channelOwnerParityRoutes);
 app.route("/api/v1", platformParityRoutes);
+app.route("/api/v1", aiMenuRoutes);
 app.route("/api/v1/auth", authLifecycleRoutes);
 app.route("/api/v1/auth", passwordResetRoutes);
 
