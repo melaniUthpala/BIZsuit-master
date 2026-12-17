@@ -2,6 +2,7 @@ name = "bizsuit-api-staging"
 main = "src/index.ts"
 compatibility_date = "2026-12-16"
 workers_dev = true
+preview_urls = false
 
 [vars]
 APP_NAME = "BIZsuit"
