@@ -118,7 +118,7 @@ router.get("/subscription", async (c) => {
   const settings = Object.fromEntries((settingsResult.results || []).map((row: any) => [row.key, row.value]));
   const payment = parse<any>(settings.payment, {});
   const graceDays = Math.max(0, Number(settings.grace_days || 0));
-  const planKey = config?.plan_key || snapshot.plan_key || "starter";
+  const planKey = config?.plan_key || snapshot.plan_key || "pro";
   const plan = (plansResult.results || []).find((item: any) => item.key === planKey);
   const hasPaidBefore = rows.some((row: any) => parse<any>(row.snap_entitlements, {}).kind === "paid");
   return c.json({
