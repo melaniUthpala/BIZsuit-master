@@ -228,7 +228,7 @@ const platformPlanList=async(db:D1Database)=>{
     per_month:Math.round(price/option.months)/100,saving:Math.max(0,full-price)/100};
   });
   return {key:x.key,name:x.name,description:x.description,price_monthly:Number(x.price_monthly||0),features,limits,
-   is_active:!!x.is_active,sort_order:Number(x.sort_order||0),businesses:countMap.get(x.key)||0,billing_options:billing,price_options};
+   is_active:!!x.is_active,sort_order:Number(x.sort_order||0),businesses:countMap.get(x.key)||0,billing_options:billing||[],price_options};
  });
  return {plans,features:FEATURE_CATALOG.map(([key,name])=>({key,name}))};
 };
