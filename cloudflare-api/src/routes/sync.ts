@@ -163,9 +163,7 @@ sync.post("/sync/push", async (c) => {
       if (!channelRow || channelRow.enabled !== 1) {
         results.push({id,status:"error",code:400,error:"Sales channel is unavailable"}); continue;
       }
-      const location = principal.locationId
-        ? await c.env.DB.prepare("SELECT id FROM locations WHERE id=? AND tenant_id=?").bind(principal.locationId,tenantId).first<{id:string}>()
-        : await c.env.DB.prepare("SELECT id FROM locations WHERE tenant_id=? ORDER BY created_at,id LIMIT 1").bind(tenantId).first<{id:string}>();
+      const location = await c.env.DB.prepare("SELECT id FROM locations WHERE tenant_id=? ORDER BY created_at,id LIMIT 1").bind(tenantId).first<{id:string}>();
       if (!location) { results.push({id,status:"error",code:503,error:"Business location unavailable"}); continue; }
 
       const tableId = input.table_id ?? null;
@@ -281,7 +279,9 @@ sync.post("/sync/push", async (c) => {
       for(const line of lines) statements.push(c.env.DB.prepare("INSERT INTO order_items (id,order_id,product_id,variant_id,kot_id,name,variant_name,quantity,unit_price,tax_rate,tax_amount,subtotal,notes,kitchen_status) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)")
         .bind(crypto.randomUUID(),id,line.productId,line.variantId,line.kitchen?kotId:null,line.name,line.variantName,line.qty,line.price,line.rate,line.tax,line.subtotal,line.notes,line.kitchen&&kotId?"pending":null));
       for(const p of storedPayments) statements.push(c.env.DB.prepare("INSERT INTO payments (id,order_id,method,amount,reference,created_at) VALUES (?,?,?,?,?,?)").bind(crypto.randomUUID(),id,p.method,p.amount,p.reference,now));
-      if(tableId && !(input.new_bill===true && (await c.env.DB.prepare("SELECT status FROM tables WHERE id=? AND tenant_id=?").bind(tableId,tenantId).first<{status:string}>())?.status!=="free")) {
+      let tableClaimIndex = -1;
+      if(tableId && !fullyPaid && !(input.new_bill===true && (await c.env.DB.prepare("SELECT status FROM tables WHERE id=? AND tenant_id=?").bind(tableId,tenantId).first<{status:string}>())?.status!=="free")) {
+        tableClaimIndex = statements.length;
         statements.push(c.env.DB.prepare("UPDATE tables SET status='occupied',current_order_id=?,updated_at=? WHERE id=? AND tenant_id=? AND status='free'")
           .bind(id,now,tableId,tenantId));
       }
@@ -301,6 +301,15 @@ sync.post("/sync/push", async (c) => {
         .bind(crypto.randomUUID(),tenantId,principal.staffId,fullyPaid?"order.complete":"order.create",id,fullyPaid?"Offline bill settled: "+invoiceNo:"Offline bill synchronized",now));
       const saved=await c.env.DB.batch(statements);
       if(saved.some(s=>!s.success)){results.push({id,status:"error",code:503,error:"Could not save offline order; retry is safe"});continue;}
+      if(tableClaimIndex>=0 && (saved[tableClaimIndex]?.meta?.changes ?? 0)!==1) {
+        await c.env.DB.batch([
+          c.env.DB.prepare("DELETE FROM payments WHERE order_id=?").bind(id),
+          c.env.DB.prepare("DELETE FROM order_items WHERE order_id=?").bind(id),
+          c.env.DB.prepare("DELETE FROM kots WHERE order_id=? AND tenant_id=?").bind(id,tenantId),
+          c.env.DB.prepare("DELETE FROM orders WHERE id=? AND tenant_id=?").bind(id,tenantId),
+        ]);
+        results.push({id,status:"error",code:409,error:"Table became unavailable while saving offline order"});continue;
+      }
       const order=await c.env.DB.prepare("SELECT id,code,status,payment_status,total_amount,invoice_no FROM orders WHERE id=? AND tenant_id=?").bind(id,tenantId).first<Record<string,unknown>>();
       results.push({id,status:"ok",created:true,order});
     } catch {
