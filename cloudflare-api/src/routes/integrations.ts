@@ -80,6 +80,7 @@ r.post("/integrations/:channel/orders/:tenantId", async c => {
     .bind(tenantId).first<{id:string}>();
   if (!location) return jsonError(c, 503, "LOCATION_NOT_CONFIGURED", "Business location is unavailable");
 
+  const now = new Date().toISOString();
   // Mirror FastAPI's customer resolution: match by phone within the tenant, creating a
   // zero-points guest customer when a phone is supplied but no match exists.
   const customerPhone = typeof payload.customer_phone === "string"
@@ -99,7 +100,7 @@ r.post("/integrations/:channel/orders/:tenantId", async c => {
       resolvedCustomerName = resolvedCustomerName?.trim() || "Guest";
       customerInsert = c.env.DB.prepare(
         "INSERT INTO customers(id,tenant_id,name,phone,points,created_at,updated_at) VALUES(?,?,?,?,0,?,?)"
-      ).bind(customerId, tenantId, resolvedCustomerName, customerPhone, '', nowPlaceholder());
+      ).bind(customerId, tenantId, resolvedCustomerName, customerPhone, now, now);
     }
   }
 
@@ -148,13 +149,7 @@ r.post("/integrations/:channel/orders/:tenantId", async c => {
     normalized.push({productId:product.id,name:product.name,quantity,unitPrice,subtotal:line,notes:(item.notes as string|null) ?? null,toKitchen:kitchen});
   }
 
-  const orderId = crypto.randomUUID(), now = new Date().toISOString();
-  if (customerInsert) {
-    // Bind the same timestamp used by the order for deterministic customer history.
-    customerInsert = c.env.DB.prepare(
-      "INSERT INTO customers(id,tenant_id,name,phone,points,created_at,updated_at) VALUES(?,?,?,?,0,?,?)"
-    ).bind(customerId, tenantId, resolvedCustomerName, customerPhone, now, now);
-  }
+  const orderId = crypto.randomUUID();
   const code = orderId.replace(/-/g, "").slice(0, 10).toUpperCase();
   const status = salesChannel.auto_accept === 1 ? "open" : "placed";
   const kotId = status === "open" && toKitchen ? crypto.randomUUID() : null;
