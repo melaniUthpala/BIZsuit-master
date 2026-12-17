@@ -297,6 +297,7 @@ r.post("/platform/subscription-requests/:id/review",async c=>{
  if(req.status!=="pending")return fail(c,409,"ALREADY_REVIEWED","Payment request was already reviewed");
  if(b.action==="reject"&&(typeof b.note!=="string"||b.note.trim().length<2))return fail(c,422,"NOTE_REQUIRED","A rejection reason is required");
  const now=new Date().toISOString(),p=c.get("platform");
+ let approvalRecord:any=null;
  if(b.action==="approve"){
   const plan=await c.env.DB.prepare("SELECT key,name,price_monthly,features,limits,billing_options FROM plans WHERE key=? AND is_active=1").bind(req.plan_key).first<any>();
   if(!plan)return fail(c,404,"PLAN_NOT_FOUND","Plan not found or inactive");
@@ -316,12 +317,19 @@ r.post("/platform/subscription-requests/:id/review",async c=>{
    const list=planPrice(plan,Number(req.months));
    discount=offer.discount_type==="percent"?Math.round(list*Math.min(100,Number(offer.discount_value))/100):offer.discount_type==="flat"?Math.min(list,Math.round(Number(offer.discount_value)*100)):0;
   }
-  const start=Math.max(Date.now(),Date.parse(config.paid_until||"")||0),end=new Date(start+(Number(req.months)*30+extraDays)*86400000).toISOString();
+  const start=Math.max(Date.now(),Date.parse(config.paid_until||"")||0),startIso=new Date(start).toISOString(),end=new Date(start+(Number(req.months)*30+extraDays)*86400000).toISOString();
+  const subscriptionId=crypto.randomUUID(),listPrice=planPrice(plan,Number(req.months));
   const snapshot={kind:"paid",plan_key:plan.key,plan_name:plan.name,features:parse(plan.features,[]),limits:parse(plan.limits,{}),
-   months:req.months,amount_paid:Number(b.amount_paid??req.amount),method:req.method,reference:req.reference,note:b.note??req.note,
-   offer:offer?serializeOffer(offer):null,paid_at:now,list_price:planPrice(plan,Number(req.months))/100,discount:discount/100,extra_days:extraDays};
+   price_monthly:Number(plan.price_monthly||0),months:req.months,amount_paid:Number(b.amount_paid??req.amount),payment_method:req.method,
+   payment_reference:req.reference,note:b.note??req.note,recorded_by:p.email,offer:offer?{id:offer.id,code:offer.code,name:offer.name}:null,
+   paid_at:now,list_price:listPrice/100,discount:discount/100,extra_days:extraDays,amount_due:(listPrice-discount)/100};
+  approvalRecord={id:subscriptionId,start_date:startIso,end_date:end,paid_until:end,plan_key:plan.key,plan_name:plan.name,
+   features:snapshot.features,limits:snapshot.limits,price_monthly:snapshot.price_monthly,months:req.months,
+   amount_paid:snapshot.amount_paid,payment_method:req.method,payment_reference:req.reference,note:snapshot.note,
+   recorded_by:p.email,kind:"paid",list_price:listPrice/100,discount:discount/100,extra_days:extraDays,
+   amount_due:(listPrice-discount)/100,offer:snapshot.offer,paid_at:now};
   const statements=[
-   c.env.DB.prepare("INSERT INTO subscriptions(id,vendor_id,snap_entitlements,start_date,end_date) VALUES(?,?,?,?,?)").bind(crypto.randomUUID(),req.vendor_id,JSON.stringify(snapshot),new Date(start).toISOString(),end),
+   c.env.DB.prepare("INSERT INTO subscriptions(id,vendor_id,snap_entitlements,start_date,end_date) VALUES(?,?,?,?,?)").bind(subscriptionId,req.vendor_id,JSON.stringify(snapshot),startIso,end),
    c.env.DB.prepare("UPDATE tenant_configs SET paid_until=?,status='active',lapsed_at=NULL,plan_key=? WHERE vendor_id=?").bind(end,plan.key,req.vendor_id),
    c.env.DB.prepare("UPDATE subscription_requests SET status='approved',reviewed_by=?,review_note=?,reviewed_at=? WHERE id=? AND status='pending'").bind(p.email,b.note??null,now,id)
   ];
@@ -332,7 +340,7 @@ r.post("/platform/subscription-requests/:id/review",async c=>{
   await c.env.DB.prepare("UPDATE subscription_requests SET status='rejected',reviewed_by=?,review_note=?,reviewed_at=? WHERE id=? AND status='pending'").bind(p.email,b.note.trim(),now,id).run();
  }
  await audit(c,"subscription_request."+b.action,req.vendor_id,{request_id:id,reference:req.reference});
- return c.json({success:true,status:b.action==="approve"?"approved":"rejected"});
+ return c.json(b.action==="approve"?{status:"approved",...approvalRecord}:{status:"rejected"});
 });
 
 r.post("/platform/subscription-requests/:id/approve",async c=>{
