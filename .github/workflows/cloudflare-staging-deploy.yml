@@ -4,11 +4,12 @@ on:
   workflow_dispatch:
     inputs:
       workers_subdomain:
-        description: "Your Cloudflare workers.dev subdomain (the part before .workers.dev)"
+        description: "Account workers.dev subdomain without .workers.dev"
         required: true
         type: string
+        default: "melaniuthpala97"
       allowed_origins:
-        description: "Comma-separated app origins allowed by CORS (leave blank for health-check-only staging)"
+        description: "Comma-separated app origins allowed by staging CORS (leave blank for health-check-only staging)"
         required: false
         type: string
         default: ""
@@ -43,36 +44,59 @@ jobs:
           npm run typecheck
           npm test
 
-      - name: Configure Worker secret
+      - name: Validate staging target
+        env:
+          WORKERS_SUBDOMAIN: ${{ inputs.workers_subdomain }}
+        run: |
+          if ! [[ "$WORKERS_SUBDOMAIN" =~ ^[a-z0-9-]+$ ]]; then
+            echo "Invalid workers.dev subdomain."
+            exit 1
+          fi
+          test "$WORKERS_SUBDOMAIN" = "melaniuthpala97" || {
+            echo "Unexpected account subdomain; verify it before deploying."
+            exit 1
+          }
+
+      - name: Apply migrations to isolated staging D1 only
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-          BIZSUIT_JWT_SECRET: ${{ secrets.BIZSUIT_JWT_SECRET }}
         run: |
           test -n "$CLOUDFLARE_API_TOKEN"
           test -n "$CLOUDFLARE_ACCOUNT_ID"
-          test -n "$BIZSUIT_JWT_SECRET" || { echo "Missing BIZSUIT_JWT_SECRET repository secret"; exit 1; }
-          printf '%s' "$BIZSUIT_JWT_SECRET" | npx wrangler secret put JWT_SECRET
+          npx wrangler d1 migrations apply bizsuit-staging-db --remote --config wrangler.staging.toml
 
-      - name: Deploy staging Worker (no database migrations)
+      - name: Deploy isolated staging Worker
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           ALLOWED_ORIGINS: ${{ inputs.allowed_origins }}
         run: |
           if [ -n "$ALLOWED_ORIGINS" ]; then
-            npx wrangler deploy --var APP_ENV:staging --var "ALLOWED_ORIGINS:$ALLOWED_ORIGINS"
+            npx wrangler deploy --config wrangler.staging.toml --var "ALLOWED_ORIGINS:$ALLOWED_ORIGINS"
           else
-            npx wrangler deploy --var APP_ENV:staging
+            npx wrangler deploy --config wrangler.staging.toml
           fi
 
-      - name: Verify deployed health endpoint
+      - name: Configure staging Worker secret
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          BIZSUIT_JWT_SECRET: ${{ secrets.BIZSUIT_JWT_SECRET }}
         run: |
+          test -n "$BIZSUIT_JWT_SECRET" || { echo "Missing BIZSUIT_JWT_SECRET repository secret"; exit 1; }
+          printf '%s' "$BIZSUIT_JWT_SECRET" | npx wrangler secret put JWT_SECRET --config wrangler.staging.toml
+
+      - name: Verify staging health endpoint
+        env:
+          WORKERS_SUBDOMAIN: ${{ inputs.workers_subdomain }}
+        run: |
+          HEALTH_URL="https://bizsuit-api-staging.$WORKERS_SUBDOMAIN.workers.dev/health"
           for attempt in $(seq 1 12); do
-            if curl --fail --silent --show-error https://bizsuit-api.${{ inputs.workers_subdomain }}.workers.dev/health; then
+            if curl --fail --silent --show-error "$HEALTH_URL"; then
               exit 0
             fi
             sleep 5
           done
-          echo "Worker health check did not pass. Check the deployment logs and workers.dev subdomain."
+          echo "Staging Worker health check failed: $HEALTH_URL"
           exit 1
