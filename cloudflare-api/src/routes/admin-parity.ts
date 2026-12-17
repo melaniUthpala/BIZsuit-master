@@ -105,9 +105,9 @@ r.put("/staff/:id",requireBusinessPermission("staff.manage"),async c=>{
  if(b.password!==undefined&&(typeof b.password!=="string"||b.password.length<8||b.password.length>64))return bad(c,422,"VALIDATION_ERROR","Password must be 8-64 characters");
  const global=await c.env.DB.prepare("SELECT id FROM global_users WHERE lower(email)=lower(?)").bind(u.username).first<any>();
  const set:string[]=[],vals:unknown[]=[];for(const k of ["full_name","role","is_active","location_id"])if(b[k]!==undefined){set.push(k+"=?");vals.push(k==="is_active"?(b[k]?1:0):b[k]);}
- if(b.password){set.push("password_hash=?");vals.push(await hashPassword(b.password));}
- if(set.length){await c.env.DB.prepare("UPDATE users SET "+set.join(",")+",updated_at=CURRENT_TIMESTAMP WHERE id=? AND tenant_id=?").bind(...vals,id,p.tenantId).run();
- if(global){const gs:string[]=[],gv:unknown[]=[];if(b.full_name!==undefined){gs.push("full_name=?");gv.push(b.full_name);}if(b.password){gs.push("password_hash=?");gv.push(await hashPassword(b.password));}if(gs.length)await c.env.DB.prepare("UPDATE global_users SET "+gs.join(",")+" WHERE id=?").bind(...gv,global.id).run();}
+ const newHash=b.password?await hashPassword(b.password):null;if(newHash){set.push("password_hash=?");vals.push(newHash);}
+ if(set.length){await c.env.DB.prepare("UPDATE users SET "+set.join(",")+" WHERE id=? AND tenant_id=?").bind(...vals,id,p.tenantId).run();
+ if(global){const gs:string[]=[],gv:unknown[]=[];if(b.full_name!==undefined){gs.push("full_name=?");gv.push(b.full_name);}if(newHash){gs.push("password_hash=?");gv.push(newHash);}if(gs.length)await c.env.DB.prepare("UPDATE global_users SET "+gs.join(",")+" WHERE id=?").bind(...gv,global.id).run();}
  if(b.is_active===false||b.password||b.role!==undefined)await c.env.DB.prepare("UPDATE user_sessions SET revoked_at=CURRENT_TIMESTAMP,revoked_reason='Staff access changed' WHERE tenant_id=? AND staff_id=? AND revoked_at IS NULL").bind(p.tenantId,id).run();
  await c.env.DB.prepare("INSERT INTO audit_logs(id,tenant_id,actor_staff_id,actor_name,action,entity_type,entity_id,summary) VALUES(?,?,?,?,?,?,?,?)").bind(crypto.randomUUID(),p.tenantId,p.staffId,p.role,"staff.update","staff",id,"Staff account updated").run();}
  const out=await c.env.DB.prepare("SELECT u.id,u.username email,u.full_name,u.role,COALESCE(r.name,u.role) role_name,u.is_active,u.location_id FROM users u LEFT JOIN roles r ON r.tenant_id=u.tenant_id AND r.key=u.role WHERE u.id=? AND u.tenant_id=?").bind(id,p.tenantId).first<any>();return c.json({...out,is_active:!!out.is_active});
