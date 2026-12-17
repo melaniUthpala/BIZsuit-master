@@ -52,3 +52,7 @@ id = "6232387d3db84662a0feaca0113fc4a1"
 
 [env.staging.ai]
 binding = "AI"
+
+[env.staging.triggers]
+# Keep scheduled subscription checks disabled in isolated staging.
+crons = []
