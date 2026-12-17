@@ -7,6 +7,7 @@ import customerRoutes from "./routes/customers";
 import staffOpsRoutes from "./routes/staff-ops";
 import reportRoutes from "./routes/reports";
 import passwordResetRoutes from "./routes/password-reset";
+import authLifecycleRoutes from "./routes/auth-lifecycle";
 
 type Bindings = {
   DB: D1Database;
@@ -69,6 +70,7 @@ app.route("/api/v1", orderRoutes);
 app.route("/api/v1", customerRoutes);
 app.route("/api/v1", staffOpsRoutes);
 app.route("/api/v1", reportRoutes);
+app.route("/api/v1/auth", authLifecycleRoutes);
 app.route("/api/v1/auth", passwordResetRoutes);
 
 app.get("/", (c) =>
