@@ -4,7 +4,7 @@ import { requireBusinessAuth, requireBusinessPermission } from "../lib/business-
 type AiBinding = { run(model: string, input: Record<string, unknown>): Promise<unknown> };
 type Env = {
   Bindings: { DB: D1Database; JWT_SECRET: string; AI?: AiBinding };
-  Variables: { businessPrincipal: { tenantId: string; role: string } };
+  Variables: { businessPrincipal: { tenantId: string; role: string }; traceId: string };
 };
 const router = new Hono<Env>();
 const MAX_FILES = 5;
@@ -85,7 +85,7 @@ async function extractOne(ai: AiBinding, file: File): Promise<MenuResult> {
 
 router.post("/ai/menu/extract", requireBusinessAuth, requireBusinessPermission("menu.manage"), async (c) => {
   if (!c.env.AI) return c.json({ success: false, error: { code: "AI_NOT_CONFIGURED", message: "Menu scanning is not enabled on this API environment yet." } }, 503);
-  let form: FormData;
+  const declaredLength = Number(c.req.header("content-length") || 0);\n  if (declaredLength > MAX_FILES * MAX_FILE_BYTES + 1024 * 1024) {\n    return c.json({ success: false, error: { code: "UPLOAD_TOO_LARGE", message: "The total menu upload must be 50 MB or less." } }, 413);\n  }\n  let form: FormData;
   try { form = await c.req.formData(); } catch {
     return c.json({ success: false, error: { code: "INVALID_UPLOAD", message: "Upload menu photos as multipart form data." } }, 400);
   }
