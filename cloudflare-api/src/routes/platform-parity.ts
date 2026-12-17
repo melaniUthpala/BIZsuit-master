@@ -191,7 +191,7 @@ r.put("/platform/businesses/:id",async c=>{
  feature_overrides=COALESCE(?,feature_overrides),limit_overrides=COALESCE(?,limit_overrides),admin_notes=COALESCE(?,admin_notes)
  WHERE vendor_id=?`).bind(status,body.status_reason??null,body.plan_key??null,feature??null,limits??null,body.admin_notes??null,id).run();
  await audit(c,"business.update",id,{status,plan_key:body.plan_key??null});
- return c.json({success:true});
+ return r.request(`/platform/businesses/${id}`,{headers:{Authorization:c.req.header("Authorization")||""}},c.env);
 });
 
 const FEATURE_CATALOG=[
