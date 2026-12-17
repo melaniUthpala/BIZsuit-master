@@ -36,8 +36,17 @@ async function validate(body: Record<string, unknown>, tenantId: string) {
   if(body.code!==undefined&&body.code!==null&&body.code!==""&&(typeof body.code!=="string"||!/^[A-Za-z0-9_-]{3,20}$/.test(body.code))) return "Offer code must be 3–20 letters, numbers, underscores or hyphens";
   for(const key of ["product_ids","category_ids"]) if(body[key]!==undefined&&(!Array.isArray(body[key])||body[key].length>500||!body[key].every((v)=>typeof v==="string"&&UUID_RE.test(v)))) return `Invalid ${key}`;
   for(const key of ["max_discount","min_order_amount"]) if(body[key]!==undefined&&body[key]!==null&&(typeof body[key]!=="number"||!Number.isFinite(body[key])||body[key]<0)) return `Invalid ${key}`;
+  if(body.starts_at!==undefined&&body.starts_at!==null&&Number.isNaN(Date.parse(String(body.starts_at)))) return "Invalid offer start date";
+  if(body.ends_at!==undefined&&body.ends_at!==null&&Number.isNaN(Date.parse(String(body.ends_at)))) return "Invalid offer end date";
   if(body.starts_at&&body.ends_at&&Date.parse(String(body.ends_at))<=Date.parse(String(body.starts_at))) return "End date must be after start date";
   if((body.start_time&&!body.end_time)||(!body.start_time&&body.end_time)) return "Set both start and end times";
+  for(const key of ["free_quantity","priority","max_uses_total","max_uses_per_customer","min_visits","visits_window_days"]) {
+    const v=body[key]; if(v!==undefined&&v!==null&&(!Number.isInteger(v)||Number(v)<(key==="free_quantity"||key==="min_visits"||key==="visits_window_days"||key.startsWith("max_uses")?1:0))) return `Invalid ${key}`;
+  }
+  if(body.channels!==undefined&&body.channels!==null&&(!Array.isArray(body.channels)||body.channels.length>10||!body.channels.every(v=>typeof v==="string"&&v.length<=40))) return "Invalid sales channels";
+  if(body.order_types!==undefined&&body.order_types!==null&&(!Array.isArray(body.order_types)||!body.order_types.every(v=>["DINE_IN","TAKEAWAY","DELIVERY","RETAIL_WALKIN"].includes(String(v))))) return "Invalid order types";
+  if(body.start_time!==undefined&&body.start_time!==null&&!/^([01]\\d|2[0-3]):[0-5]\\d$/.test(String(body.start_time))) return "Invalid start time";
+  if(body.end_time!==undefined&&body.end_time!==null&&!/^([01]\\d|2[0-3]):[0-5]\\d$/.test(String(body.end_time))) return "Invalid end time";
   if(body.days_of_week!==undefined&&(!Array.isArray(body.days_of_week)||body.days_of_week.some(v=>!Number.isInteger(v)||v<0||v>6))) return "Days must be between 0 and 6";
   const productIds=[...(Array.isArray(body.product_ids)?body.product_ids:[]),...(body.free_product_id?[body.free_product_id]:[])];
   if(productIds.length){const ids=[...new Set(productIds as string[])];const found=await tenantId; void found;}
@@ -63,7 +72,7 @@ async function list(c:Context<BusinessAuthEnv>) {
   const ids=rows.results.map(r=>String(r.id));
   const counts=new Map<string,number>();
   if(ids.length){const marks=ids.map(()=>"?").join(",");const result=await c.env.DB.prepare(`SELECT offer_id,COUNT(*) AS total FROM offer_redemptions WHERE tenant_id=? AND offer_id IN (${marks}) GROUP BY offer_id`).bind(tenantId,...ids).all<{offer_id:string;total:number}>();for(const r of result.results)counts.set(r.offer_id,Number(r.total));}
-  return c.json({success:true,items:rows.results.map(r=>serialize(r,counts.get(String(r.id))||0))});
+  return c.json(rows.results.map(r=>serialize(r,counts.get(String(r.id))||0)));
 }
 async function save(c:Context<BusinessAuthEnv>, id?:string) {
   const principal=c.get("businessPrincipal"),tenantId=principal.tenantId;
@@ -75,6 +84,11 @@ async function save(c:Context<BusinessAuthEnv>, id?:string) {
   if(input.free_product_id){const product=await c.env.DB.prepare("SELECT id FROM products WHERE id=? AND tenant_id=?").bind(input.free_product_id,tenantId).first();if(!product)return c.json({success:false,error:{code:"INVALID_REFERENCE",message:"Free item does not belong to this business"}},400);}
   const isCreate=!id;
   const vals=valuesFor(input,tenantId,principal.userId, isCreate);
+  if(vals.code){
+    const duplicate=await c.env.DB.prepare(`SELECT id FROM offers WHERE tenant_id=? AND code=? ${id?"AND id<>?":""} LIMIT 1`)
+      .bind(...(id?[tenantId,vals.code,id]:[tenantId,vals.code])).first();
+    if(duplicate)return c.json({success:false,error:{code:"OFFER_CODE_EXISTS",message:"Another offer already uses this code"}},409);
+  }
   if(id){
     if(!UUID_RE.test(id))return c.json({success:false,error:{code:"VALIDATION_ERROR",message:"Invalid offer id"}},400);
     const existing=await c.env.DB.prepare("SELECT id FROM offers WHERE id=? AND tenant_id=?").bind(id,tenantId).first();if(!existing)return c.json({success:false,error:{code:"NOT_FOUND",message:"Offer not found"}},404);
@@ -88,7 +102,7 @@ async function save(c:Context<BusinessAuthEnv>, id?:string) {
     id=idNew;
   }
   const row=await c.env.DB.prepare(`SELECT ${FIELDS} FROM offers WHERE id=? AND tenant_id=?`).bind(id,tenantId).first<Record<string,unknown>>();
-  return c.json({success:true,offer:row?serialize(row):null},isCreate?201:200);
+  return c.json(row?serialize(row):null,isCreate?201:200);
 }
 offers.get("/offers",requireBusinessPermission("offers.apply"),list);
 offers.post("/offers",requireBusinessPermission("offers.manage"),(c)=>save(c));
@@ -101,6 +115,6 @@ offers.put("/offers/:id/active",requireBusinessPermission("offers.manage"),async
  if(!result.success)return c.json({success:false,error:{code:"DATABASE_ERROR",message:"Could not update offer"}},503);
  if(!result.meta.changes)return c.json({success:false,error:{code:"NOT_FOUND",message:"Offer not found"}},404);
  const row=await c.env.DB.prepare(`SELECT ${FIELDS} FROM offers WHERE id=? AND tenant_id=?`).bind(id,tenantId).first<Record<string,unknown>>();
- return c.json({success:true,offer:row?serialize(row):null});
+ return c.json(row?serialize(row):null);
 });
 export default offers;
