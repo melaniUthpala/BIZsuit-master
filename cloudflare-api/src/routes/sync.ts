@@ -151,13 +151,15 @@ sync.post("/sync/push", async (c) => {
       const channel = typeof input.channel === "string" ? input.channel.trim().toUpperCase() : "POS";
       const items = input.items;
       const payments = input.payments === undefined ? [] : input.payments;
-      const redeemPoints = input.redeem_points === undefined ? 0 : input.redeem_points;
+      const redeemPointsValue: unknown = input.redeem_points === undefined ? 0 : input.redeem_points;
       if (!orderType || !Array.isArray(items) || !items.length || items.length > 200 ||
           !Array.isArray(payments) || payments.length > 10 || input.offer_id || input.offer_code ||
-          !Number.isSafeInteger(redeemPoints) || Number(redeemPoints) < 0 || input.auto_offers === true) {
+          typeof redeemPointsValue !== "number" || !Number.isSafeInteger(redeemPointsValue) ||
+          redeemPointsValue < 0 || input.auto_offers === true) {
         results.push({id,status:"error",code:400,error:"Invalid order. Offline offer application is not yet supported; loyalty points must be a non-negative whole number."});
         continue;
       }
+      const redeemPoints: number = redeemPointsValue;
       if (payments.length && !can("payments.manage")) {
         results.push({id,status:"error",code:403,error:"You do not have permission to take payments"});
         continue;
