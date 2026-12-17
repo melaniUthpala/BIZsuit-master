@@ -1,5 +1,5 @@
 import { Hono } from "hono";
-import { requireBusinessAuth, requireBusinessPermission } from "../lib/business-auth";
+import { requireBusinessAuth, requireBusinessPermission, type BusinessAuthEnv } from "../lib/business-auth";
 
 type AiBinding = { run(model: string, input: Record<string, unknown>): Promise<unknown> };
 type Env = {
