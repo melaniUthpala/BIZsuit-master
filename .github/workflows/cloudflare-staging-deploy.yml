@@ -3,6 +3,10 @@ name: Cloudflare staging deploy
 on:
   workflow_dispatch:
     inputs:
+      workers_subdomain:
+        description: "Your Cloudflare workers.dev subdomain (the part before .workers.dev)"
+        required: true
+        type: string
       allowed_origins:
         description: "Comma-separated app origins allowed by CORS (leave blank for health-check-only staging)"
         required: false
@@ -65,7 +69,7 @@ jobs:
       - name: Verify deployed health endpoint
         run: |
           for attempt in $(seq 1 12); do
-            if curl --fail --silent --show-error https://bizsuit-api.${{ vars.CLOUDFLARE_WORKERS_SUBDOMAIN }}.workers.dev/health; then
+            if curl --fail --silent --show-error https://bizsuit-api.${{ inputs.workers_subdomain }}.workers.dev/health; then
               exit 0
             fi
             sleep 5
