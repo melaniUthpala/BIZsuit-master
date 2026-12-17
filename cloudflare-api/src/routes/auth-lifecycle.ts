@@ -86,7 +86,7 @@ async function requireAccess(c: any, next: () => Promise<void>) {
       LEFT JOIN tenant_configs tc ON tc.vendor_id = s.tenant_id
       LEFT JOIN users u ON u.id = s.staff_id AND u.tenant_id = s.tenant_id
       WHERE s.id = ? AND s.user_id = ? LIMIT 1
-    `).bind(claims.sid, claims.sub).first<any>();
+    `).bind(claims.sid, claims.sub).first();
     if (!session || session.revoked_at || session.user_active !== 1) return jsonError(c, 401, "Session expired. Please sign in again.");
     if (claims.tenant_id) {
       if (session.kind !== "business" || session.tenant_id !== claims.tenant_id ||
@@ -119,7 +119,7 @@ router.post("/login", async (c) => {
     SELECT id, email, phone, full_name, profile_photo, password_hash, is_active, platform_role
     FROM global_users
     WHERE lower(email) = ? OR phone = ? LIMIT 1
-  `).bind(identifier, identifier.replace(/\s/g, "")).first<any>();
+  `).bind(identifier, identifier.replace(/\s/g, "")).first();
   if (!user || user.is_active !== 1 || !(await verifyPassword(body.password, user.password_hash))) {
     return jsonError(c, 401, "Incorrect email/phone or password. If this account still uses the legacy password format, complete password reset first.");
   }
@@ -135,7 +135,7 @@ router.post("/login", async (c) => {
       LEFT JOIN tenant_configs tc ON tc.vendor_id = u.tenant_id
       WHERE lower(u.username) = lower(?) AND u.is_active = 1
       ORDER BY u.created_at ASC LIMIT 1
-    `).bind(user.email).first<any>();
+    `).bind(user.email).first();
     if (!membership) return jsonError(c, 401, "This account is not active for any business.");
     if (membership.tenant_status && membership.tenant_status !== "active") return jsonError(c, 403, "This business account is suspended.");
   }
@@ -170,7 +170,7 @@ router.post("/refresh", async (c) => {
       LEFT JOIN global_vendors gv ON gv.id = s.tenant_id
       LEFT JOIN business_settings bs ON bs.tenant_id = s.tenant_id
       WHERE s.id = ? AND s.user_id = ? LIMIT 1
-    `).bind(claims.sid, claims.sub).first<any>();
+    `).bind(claims.sid, claims.sub).first();
     if (!row || row.revoked_at || row.is_active !== 1) return jsonError(c, 401, "Session expired. Please sign in again.");
     let membership: any | null = null;
     if (claims.tenant_id) {
@@ -212,11 +212,11 @@ router.post("/logout", async (c) => {
 router.get("/me", requireAccess, async (c) => {
   const claims = c.get("authClaims")!;
   const user = await c.env.DB.prepare("SELECT id, email, phone, full_name, profile_photo, platform_role FROM global_users WHERE id = ?")
-    .bind(claims.sub).first<any>();
+    .bind(claims.sub).first();
   if (!user) return jsonError(c, 401, "Account not found");
   if (!claims.tenant_id) return c.json({ id: user.id, email: user.email, full_name: user.full_name, platform_role: user.platform_role, account_type: "platform" });
   const member = await c.env.DB.prepare("SELECT id, full_name, role, tenant_id FROM users WHERE id = ? AND tenant_id = ? AND is_active = 1")
-    .bind(claims.staff_id, claims.tenant_id).first<any>();
+    .bind(claims.staff_id, claims.tenant_id).first();
   if (!member) return jsonError(c, 401, "Business membership not found");
   return c.json({ account_type: "business", staff_id: member.id, id: user.id, email: user.email, phone: user.phone,
     full_name: user.full_name || member.full_name, profile_photo: user.profile_photo, role: member.role, tenant_id: member.tenant_id });
@@ -234,7 +234,7 @@ router.get("/businesses", requireAccess, async (c) => {
     LEFT JOIN business_settings bs ON bs.tenant_id = u.tenant_id
     LEFT JOIN tenant_configs tc ON tc.vendor_id = u.tenant_id
     WHERE lower(u.username) = lower(?) AND u.is_active = 1 ORDER BY u.created_at
-  `).bind(user.email).all<any>();
+  `).bind(user.email).all();
   return c.json((rows.results || []).map((r: any) => ({ ...r, active: r.active === 1 })));
 });
 
@@ -245,7 +245,7 @@ router.post("/switch-business", requireAccess, async (c) => {
     return jsonError(c, 422, "A valid business is required.");
   }
   const user = await c.env.DB.prepare("SELECT id, email, full_name, profile_photo, platform_role, is_active FROM global_users WHERE id = ?")
-    .bind(claims.sub).first<any>();
+    .bind(claims.sub).first();
   if (!user || user.is_active !== 1 || user.platform_role) return jsonError(c, 401, "Account not available.");
   const membership = await c.env.DB.prepare(`
     SELECT u.id, u.tenant_id, u.full_name, u.role, tc.session_version,
@@ -254,7 +254,7 @@ router.post("/switch-business", requireAccess, async (c) => {
     LEFT JOIN business_settings bs ON bs.tenant_id = u.tenant_id
     LEFT JOIN tenant_configs tc ON tc.vendor_id = u.tenant_id
     WHERE u.tenant_id = ? AND lower(u.username) = lower(?) AND u.is_active = 1 LIMIT 1
-  `).bind(body.tenant_id, user.email).first<any>();
+  `).bind(body.tenant_id, user.email).first();
   if (!membership) return jsonError(c, 403, "You do not have access to this business.");
   if (membership.tenant_status && membership.tenant_status !== "active") return jsonError(c, 403, "This business account is suspended.");
   const sessionId = crypto.randomUUID();
