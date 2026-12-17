@@ -1,5 +1,6 @@
 import { Hono } from "hono";
 import { requireBusinessAuth, type BusinessAuthEnv } from "../lib/business-auth";
+import { evaluateOfflineOffer } from "../lib/offline-offers";
 
 const sync = new Hono<BusinessAuthEnv>();
 sync.use("*", requireBusinessAuth);
@@ -152,12 +153,24 @@ sync.post("/sync/push", async (c) => {
       const items = input.items;
       const payments = input.payments === undefined ? [] : input.payments;
       const redeemPointsValue: unknown = input.redeem_points === undefined ? 0 : input.redeem_points;
+      const requestedOfferId = input.offer_id ?? null;
+      const requestedOfferCode = input.offer_code ?? null;
       if (!orderType || !Array.isArray(items) || !items.length || items.length > 200 ||
-          !Array.isArray(payments) || payments.length > 10 || input.offer_id || input.offer_code ||
+          !Array.isArray(payments) || payments.length > 10 ||
           typeof redeemPointsValue !== "number" || !Number.isSafeInteger(redeemPointsValue) ||
-          redeemPointsValue < 0 || input.auto_offers === true) {
-        results.push({id,status:"error",code:400,error:"Invalid order. Offline offer application is not yet supported; loyalty points must be a non-negative whole number."});
+          redeemPointsValue < 0 ||
+          (requestedOfferId !== null && (typeof requestedOfferId !== "string" || !UUID_RE.test(requestedOfferId))) ||
+          (requestedOfferCode !== null && (typeof requestedOfferCode !== "string" || requestedOfferCode.trim().length < 3 || requestedOfferCode.trim().length > 32)) ||
+          (requestedOfferId !== null && requestedOfferCode !== null) ||
+          (input.auto_offers !== undefined && typeof input.auto_offers !== "boolean")) {
+        results.push({id,status:"error",code:400,error:"Invalid offline order, offer selection or loyalty point amount"});
         continue;
+      }
+      if ((requestedOfferId !== null || requestedOfferCode !== null) && !can("offers.apply")) {
+        results.push({id,status:"error",code:403,error:"You do not have permission to apply offers"}); continue;
+      }
+      if ((redeemPointsValue > 0 || (input.discount !== undefined && input.discount !== null)) && !can("orders.discount")) {
+        results.push({id,status:403,error:"You do not have permission to give discounts or redeem loyalty points"}); continue;
       }
       const redeemPoints: number = redeemPointsValue;
       if (payments.length && !can("payments.manage")) {
@@ -194,7 +207,7 @@ sync.post("/sync/push", async (c) => {
         results.push({id,status:"error",code:404,error:"Brand not found in this business"}); continue;
       }
 
-      const lines: Array<{productId:string;variantId:string|null;name:string;variantName:string|null;qty:number;price:number;rate:number;tax:number;subtotal:number;notes:string|null;kitchen:boolean}> = [];
+      const lines: Array<{productId:string;categoryId:string|null;variantId:string|null;name:string;variantName:string|null;qty:number;price:number;rate:number;tax:number;subtotal:number;notes:string|null;kitchen:boolean}> = [];
       let subtotal = 0, taxAmount = 0, hasKitchen = false, badItem = false;
       for (const rawItem of items) {
         if (!rawItem || typeof rawItem !== "object" || Array.isArray(rawItem)) { badItem=true; break; }
@@ -204,8 +217,8 @@ sync.post("/sync/push", async (c) => {
             (item.variant_id !== undefined && item.variant_id !== null && (typeof item.variant_id!=="string" || !UUID_RE.test(item.variant_id)))) {
           badItem=true; break;
         }
-        const product = await c.env.DB.prepare("SELECT id,name,base_price,tax_rate,print_to_kitchen,is_active FROM products WHERE id=? AND tenant_id=?")
-          .bind(item.product_id,tenantId).first<{id:string;name:string;base_price:number;tax_rate:number|null;print_to_kitchen:number;is_active:number}>();
+        const product = await c.env.DB.prepare("SELECT id,name,base_price,tax_rate,category_id,print_to_kitchen,is_active FROM products WHERE id=? AND tenant_id=?")
+          .bind(item.product_id,tenantId).first<{id:string;name:string;base_price:number;tax_rate:number|null;category_id:string|null;print_to_kitchen:number;is_active:number}>();
         if (!product || product.is_active!==1) { badItem=true; break; }
         let price = Number(product.base_price), variantId:string|null=null, variantName:string|null=null;
         if (item.variant_id) {
@@ -219,9 +232,80 @@ sync.post("/sync/push", async (c) => {
         const qty=Number(item.quantity), lineSubtotal=money(price*qty), rate=0, lineTax=0;
         subtotal=money(subtotal+lineSubtotal); taxAmount=money(taxAmount+lineTax);
         const kitchen=product.print_to_kitchen===1; hasKitchen ||= kitchen;
-        lines.push({productId:product.id,variantId,name:product.name,variantName,qty,price,rate,tax:lineTax,subtotal:lineSubtotal,notes:typeof item.notes==="string"?item.notes.slice(0,200):null,kitchen});
+        lines.push({productId:product.id,categoryId:product.category_id,variantId,name:product.name,variantName,qty,price,rate,tax:lineTax,subtotal:lineSubtotal,notes:typeof item.notes==="string"?item.notes.slice(0,200):null,kitchen});
       }
       if (badItem) { results.push({id,status:"error",code:404,error:"One or more products or variants are unavailable"}); continue; }
+
+      let chosenOffer: Record<string,unknown> | null = null;
+      let offerDiscount = 0;
+      let freeOfferLine: {productId:string;categoryId:string|null;variantId:string|null;name:string;variantName:string|null;qty:number;price:number;rate:number;tax:number;subtotal:number;notes:string|null;kitchen:boolean} | null = null;
+      const autoOffers = input.auto_offers === true && can("offers.apply") && requestedOfferId === null && requestedOfferCode === null;
+      if (requestedOfferId !== null || requestedOfferCode !== null || autoOffers) {
+        const offerRows = await c.env.DB.prepare("SELECT * FROM offers WHERE tenant_id=? AND is_active=1 ORDER BY priority DESC,created_at")
+          .bind(tenantId).all<Record<string,unknown>>();
+        if (!offerRows.success) { results.push({id,status:503,error:"Could not load offers for offline billing"}); continue; }
+        const candidates = offerRows.results;
+        let selected: Record<string,unknown> | null = null;
+        if (requestedOfferId !== null) selected = candidates.find(o => String(o.id) === requestedOfferId) || null;
+        if (requestedOfferCode !== null) selected = candidates.find(o => typeof o.code === "string" && o.code.toUpperCase() === String(requestedOfferCode).trim().toUpperCase()) || null;
+        if (!autoOffers && (requestedOfferId !== null || requestedOfferCode !== null) && !selected) {
+          results.push({id,status:404,error:"The selected offer is not active or does not exist"}); continue;
+        }
+        const evaluateCandidate = async (offer: Record<string,unknown>) => {
+          const needsVisits = offer.kind === "loyalty" && Number(offer.min_visits || 0) > 0;
+          let visits = 0, redemptions = 0;
+          if (customerId && needsVisits) {
+            const windowDays = Number(offer.visits_window_days || 0);
+            const visitQuery = windowDays > 0
+              ? "SELECT COUNT(*) AS total FROM orders WHERE tenant_id=? AND customer_id=? AND status='completed' AND completed_at>=?"
+              : "SELECT COUNT(*) AS total FROM orders WHERE tenant_id=? AND customer_id=? AND status='completed'";
+            const visitValues = windowDays > 0
+              ? [tenantId,customerId,new Date(Date.now()-windowDays*86400000).toISOString()]
+              : [tenantId,customerId];
+            const visitRow = await c.env.DB.prepare(visitQuery).bind(...visitValues).first<{total:number}>();
+            visits = Number(visitRow?.total || 0);
+          }
+          if (customerId && offer.max_uses_per_customer !== null && offer.max_uses_per_customer !== undefined) {
+            const redemptionRow = await c.env.DB.prepare("SELECT COUNT(*) AS total FROM offer_redemptions WHERE tenant_id=? AND offer_id=? AND customer_id=?")
+              .bind(tenantId,String(offer.id),customerId).first<{total:number}>();
+            redemptions = Number(redemptionRow?.total || 0);
+          }
+          return evaluateOfflineOffer(offer,{
+            lines:lines.map(line=>({productId:line.productId,categoryId:line.categoryId,quantity:line.qty,amount:line.subtotal})),
+            channel,orderType:input.order_type as string,customerId,visits,redemptions,
+            code:requestedOfferCode===null?null:String(requestedOfferCode),requireCode:autoOffers,
+            now:new Date(),timezone:c.env.TIMEZONE||"Asia/Colombo",
+          });
+        };
+        if (selected) {
+          const evaluation = await evaluateCandidate(selected);
+          if (!evaluation.eligible) { results.push({id,status:400,error:"Offer can't be applied: "+(evaluation.reason||"Not eligible")}); continue; }
+          chosenOffer = selected; offerDiscount = evaluation.discount;
+          if (evaluation.freeProductId) {
+            const free = await c.env.DB.prepare("SELECT id,name,category_id,print_to_kitchen,is_active FROM products WHERE id=? AND tenant_id=?")
+              .bind(evaluation.freeProductId,tenantId).first<{id:string;name:string;category_id:string|null;print_to_kitchen:number;is_active:number}>();
+            if (!free || free.is_active !== 1) { results.push({id,status:400,error:"The free item for this offer is no longer available"}); continue; }
+            freeOfferLine={productId:free.id,categoryId:free.category_id,variantId:null,name:free.name,variantName:null,qty:evaluation.freeQuantity,price:0,rate:0,tax:0,subtotal:0,notes:"Free — "+String(selected.name),kitchen:free.print_to_kitchen===1};
+          }
+        } else if (autoOffers) {
+          const evaluated = [];
+          for (const offer of candidates) if (Number(offer.auto_apply)===1) {
+            const evaluation = await evaluateCandidate(offer);
+            if (evaluation.eligible) evaluated.push({offer,evaluation});
+          }
+          evaluated.sort((a,b)=>b.evaluation.discount-a.evaluation.discount);
+          if (evaluated.length) {
+            chosenOffer=evaluated[0].offer; offerDiscount=evaluated[0].evaluation.discount;
+            if (evaluated[0].evaluation.freeProductId) {
+              const free=await c.env.DB.prepare("SELECT id,name,category_id,print_to_kitchen,is_active FROM products WHERE id=? AND tenant_id=?")
+                .bind(evaluated[0].evaluation.freeProductId,tenantId).first<{id:string;name:string;category_id:string|null;print_to_kitchen:number;is_active:number}>();
+              if (!free || free.is_active!==1) { chosenOffer=null; offerDiscount=0; }
+              else freeOfferLine={productId:free.id,categoryId:free.category_id,variantId:null,name:free.name,variantName:null,qty:evaluated[0].evaluation.freeQuantity,price:0,rate:0,tax:0,subtotal:0,notes:"Free — "+String(chosenOffer.name),kitchen:free.print_to_kitchen===1};
+            }
+          }
+        }
+      }
+      if (freeOfferLine) { lines.push(freeOfferLine); hasKitchen ||= freeOfferLine.kitchen; }
 
       const discount = input.discount && typeof input.discount==="object" && !Array.isArray(input.discount) ? input.discount as Record<string,unknown> : null;
       let manualDiscount=0;
@@ -243,7 +327,7 @@ sync.post("/sync/push", async (c) => {
         if (!customer || Number(customer.points)<redeemPoints) { results.push({id,status:"error",code:400,error:"Customer does not have enough points"}); continue; }
         redemptionValue=money(redeemPoints*Number(loyalty.loyalty_point_value||0));
       }
-      const discountAmount=Math.min(subtotal,money(manualDiscount+redemptionValue));
+      const discountAmount=Math.min(subtotal,money(manualDiscount+redemptionValue+offerDiscount));
       const total=money(subtotal-discountAmount+taxAmount);
       let incoming=0,cashIncoming=0,badPayment=false;
       const paymentRows:Array<{method:string;amount:number;reference:string|null}>=[];
@@ -284,11 +368,11 @@ sync.post("/sync/push", async (c) => {
       }
 
       const statements:D1PreparedStatement[]=[
-        c.env.DB.prepare("INSERT INTO orders (id,tenant_id,location_id,table_id,customer_id,brand_id,code,type,channel,status,payment_status,customer_name,customer_phone,delivery_address,notes,subtotal,discount_amount,tax_amount,total_amount,commission_amount,loyalty_points_redeemed,created_by,waiter_id,settled_by,invoice_no,stock_deducted,created_at,completed_at,updated_at,bill_label,guests) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)")
+        c.env.DB.prepare("INSERT INTO orders (id,tenant_id,location_id,table_id,customer_id,brand_id,code,type,channel,status,payment_status,customer_name,customer_phone,delivery_address,notes,subtotal,discount_amount,tax_amount,total_amount,commission_amount,loyalty_points_redeemed,offer_id,offer_name,offer_discount,created_by,waiter_id,settled_by,invoice_no,stock_deducted,created_at,completed_at,updated_at,bill_label,guests) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)")
           .bind(id,tenantId,location.id,tableId,customerId,brandId,code,orderType,channel,fullyPaid?"completed":"open",fullyPaid?"paid":paid>0?"partial":"unpaid",
             typeof input.customer_name==="string"?input.customer_name.slice(0,100):null,typeof input.customer_phone==="string"?input.customer_phone.slice(0,20):null,
             typeof input.delivery_address==="string"?input.delivery_address.slice(0,500):null,typeof input.notes==="string"?input.notes.slice(0,500):null,
-            subtotal,discountAmount,taxAmount,total,money(total*Number(channelRow.commission_pct||0)/100),redeemPoints,principal.staffId,principal.staffId,
+            subtotal,discountAmount,taxAmount,total,money(total*Number(channelRow.commission_pct||0)/100),redeemPoints,chosenOffer?.id??null,chosenOffer?.name??null,offerDiscount,principal.staffId,principal.staffId,
             fullyPaid?principal.staffId:null,invoiceNo,fullyPaid?1:0,createdAt,fullyPaid?now:null,now,
             typeof input.bill_label==="string"?input.bill_label.slice(0,40):null,
             Number.isInteger(input.guests)&&Number(input.guests)>0&&Number(input.guests)<=500?Number(input.guests):null),
@@ -302,6 +386,12 @@ sync.post("/sync/push", async (c) => {
         tableClaimIndex = statements.length;
         statements.push(c.env.DB.prepare("UPDATE tables SET status='occupied',current_order_id=?,updated_at=? WHERE id=? AND tenant_id=? AND status='free'")
           .bind(id,now,tableId,tenantId));
+      }
+      if (fullyPaid && chosenOffer) {
+        statements.push(c.env.DB.prepare("INSERT OR IGNORE INTO offer_redemptions (id,tenant_id,offer_id,order_id,customer_id,discount_amount,created_at) VALUES (?,?,?,?,?,?,?)")
+          .bind(crypto.randomUUID(),tenantId,String(chosenOffer.id),id,customerId,discountAmount,now));
+        statements.push(c.env.DB.prepare("UPDATE offers SET uses_count=uses_count+1,updated_at=? WHERE id=? AND tenant_id=?")
+          .bind(now,String(chosenOffer.id),tenantId));
       }
       if(fullyPaid){
         statements.push(c.env.DB.prepare("INSERT INTO inventory_logs (id,tenant_id,product_id,location_id,quantity_change,reason,note,order_id,created_at) SELECT lower(hex(randomblob(16))),?,oi.product_id,?,-SUM(oi.quantity),'sale',?,?,? FROM order_items oi INNER JOIN products p ON p.id=oi.product_id AND p.tenant_id=? AND p.track_stock=1 WHERE oi.order_id=? AND COALESCE(oi.kitchen_status,'') NOT IN ('void','removed') GROUP BY oi.product_id")

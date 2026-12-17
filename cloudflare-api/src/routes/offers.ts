@@ -1,5 +1,6 @@
 import { Hono, type Context } from "hono";
 import { requireBusinessAuth, requireBusinessPermission, type BusinessAuthEnv } from "../lib/business-auth";
+import { evaluateOfflineOffer } from "../lib/offline-offers";
 
 const offers = new Hono<BusinessAuthEnv>();
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -117,4 +118,71 @@ offers.put("/offers/:id/active",requireBusinessPermission("offers.manage"),async
  const row=await c.env.DB.prepare(`SELECT ${FIELDS} FROM offers WHERE id=? AND tenant_id=?`).bind(id,tenantId).first<Record<string,unknown>>();
  return c.json(row?serialize(row):null);
 });
+
+offers.post("/offers/evaluate",requireBusinessPermission("offers.apply"),async(c)=>{
+ const tenantId=c.get("businessPrincipal").tenantId;
+ const body=await c.req.json<unknown>().catch(()=>null);
+ if(!body||typeof body!=="object"||Array.isArray(body)) return c.json({success:false,error:{code:"VALIDATION_ERROR",message:"A JSON object is required"}},400);
+ const input=body as Record<string,unknown>,items=input.items;
+ const channel=typeof input.channel==="string"?input.channel.trim().toUpperCase():"POS";
+ const orderType=typeof input.order_type==="string"?input.order_type.toUpperCase():"TAKEAWAY";
+ const code=typeof input.code==="string"?input.code.trim().toUpperCase():null;
+ if(!Array.isArray(items)||!items.length||items.length>200||!["DINE_IN","TAKEAWAY","DELIVERY","RETAIL_WALKIN"].includes(orderType)||
+    (input.customer_id!==undefined&&input.customer_id!==null&&(typeof input.customer_id!=="string"||!UUID_RE.test(input.customer_id)))||
+    (input.customer_phone!==undefined&&input.customer_phone!==null&&(typeof input.customer_phone!=="string"||input.customer_phone.length>30))||
+    (input.code!==undefined&&input.code!==null&&(typeof input.code!=="string"||input.code.length>32)))
+   return c.json({success:false,error:{code:"VALIDATION_ERROR",message:"Invalid cart, customer or offer code"}},400);
+ const channelRow=await c.env.DB.prepare("SELECT code,enabled,price_adjust_pct FROM sales_channels WHERE tenant_id=? AND code=?").bind(tenantId,channel).first<{code:string;enabled:number;price_adjust_pct:number}>();
+ if(!channelRow||channelRow.enabled!==1) return c.json({success:false,error:{code:"CHANNEL_UNAVAILABLE",message:"Sales channel is unavailable"}},400);
+ const lines:Array<{productId:string;categoryId:string|null;quantity:number;amount:number}>=[];
+ for(const raw of items){
+   if(!raw||typeof raw!=="object"||Array.isArray(raw)) return c.json({success:false,error:{code:"VALIDATION_ERROR",message:"Invalid cart item"}},400);
+   const item=raw as Record<string,unknown>;
+   if(typeof item.product_id!=="string"||!UUID_RE.test(item.product_id)||!Number.isSafeInteger(item.quantity)||Number(item.quantity)<1||Number(item.quantity)>9999||
+      (item.variant_id!==undefined&&item.variant_id!==null&&(typeof item.variant_id!=="string"||!UUID_RE.test(item.variant_id))))
+     return c.json({success:false,error:{code:"VALIDATION_ERROR",message:"Invalid cart item"}},400);
+   const product=await c.env.DB.prepare("SELECT id,category_id,base_price,is_active FROM products WHERE id=? AND tenant_id=?").bind(item.product_id,tenantId).first<{id:string;category_id:string|null;base_price:number;is_active:number}>();
+   if(!product||product.is_active!==1) return c.json({success:false,error:{code:"INVALID_PRODUCT",message:"One or more products are unavailable"}},400);
+   let price=Number(product.base_price);
+   if(item.variant_id){
+     const variant=await c.env.DB.prepare("SELECT price_modifier FROM product_variants WHERE id=? AND product_id=? AND is_active=1").bind(item.variant_id,product.id).first<{price_modifier:number}>();
+     if(!variant) return c.json({success:false,error:{code:"INVALID_VARIANT",message:"A selected product variant is unavailable"}},400);
+     price+=Number(variant.price_modifier);
+   }
+   price=Math.round((price*(1+Number(channelRow.price_adjust_pct||0)/100)+Number.EPSILON)*100)/100;
+   lines.push({productId:product.id,categoryId:product.category_id,quantity:Number(item.quantity),amount:Math.round((price*Number(item.quantity)+Number.EPSILON)*100)/100});
+ }
+ let customerId=typeof input.customer_id==="string"?input.customer_id:null;
+ if(customerId&&!await c.env.DB.prepare("SELECT id FROM customers WHERE id=? AND tenant_id=?").bind(customerId,tenantId).first())
+   return c.json({success:false,error:{code:"NOT_FOUND",message:"Customer not found in this business"}},404);
+ if(!customerId&&typeof input.customer_phone==="string"&&input.customer_phone.trim())
+   customerId=(await c.env.DB.prepare("SELECT id FROM customers WHERE phone=? AND tenant_id=?").bind(input.customer_phone.replace(/\\s/g,""),tenantId).first<{id:string}>())?.id||null;
+ const rows=await c.env.DB.prepare("SELECT * FROM offers WHERE tenant_id=? AND is_active=1 ORDER BY priority DESC,created_at").bind(tenantId).all<Record<string,unknown>>();
+ if(!rows.success) return c.json({success:false,error:{code:"DATABASE_ERROR",message:"Could not load offers"}},503);
+ const now=new Date(),timezone=c.env.TIMEZONE||"Asia/Colombo";
+ const evaluations=[];
+ for(const offer of rows.results){
+   let visits=0,redemptions=0;
+   if(customerId&&offer.kind==="loyalty"&&Number(offer.min_visits||0)>0){
+     const days=Number(offer.visits_window_days||0);
+     const query=days>0?"SELECT COUNT(*) AS total FROM orders WHERE tenant_id=? AND customer_id=? AND status='completed' AND completed_at>=?":"SELECT COUNT(*) AS total FROM orders WHERE tenant_id=? AND customer_id=? AND status='completed'";
+     const values=days>0?[tenantId,customerId,new Date(now.getTime()-days*86400000).toISOString()]:[tenantId,customerId];
+     visits=Number((await c.env.DB.prepare(query).bind(...values).first<{total:number}>())?.total||0);
+   }
+   if(customerId&&offer.max_uses_per_customer!==null&&offer.max_uses_per_customer!==undefined)
+     redemptions=Number((await c.env.DB.prepare("SELECT COUNT(*) AS total FROM offer_redemptions WHERE tenant_id=? AND offer_id=? AND customer_id=?").bind(tenantId,String(offer.id),customerId).first<{total:number}>())?.total||0);
+   const result=evaluateOfflineOffer(offer,{lines,channel,orderType,customerId,visits,redemptions,code,requireCode:true,now,timezone});
+   let reason=result.reason,eligible=result.eligible;
+   if(eligible&&result.freeProductId){
+     const free=await c.env.DB.prepare("SELECT id FROM products WHERE id=? AND tenant_id=? AND is_active=1").bind(result.freeProductId,tenantId).first();
+     if(!free){eligible=false;reason="The free item for this offer is no longer available";}
+   }
+   evaluations.push({offer_id:String(offer.id),name:String(offer.name),description:String(offer.description||""),eligible,reason,
+     discount:eligible?result.discount:0,free_product_id:eligible?result.freeProductId:null,auto_apply:Number(offer.auto_apply)===1});
+ }
+ const best=evaluations.filter(o=>o.eligible&&o.auto_apply).sort((a,b)=>b.discount-a.discount)[0];
+ evaluations.sort((a,b)=>(Number(!a.eligible)-Number(!b.eligible))||b.discount-a.discount);
+ return c.json({best_auto_offer_id:best?.offer_id||null,offers:evaluations});
+});
+
 export default offers;
