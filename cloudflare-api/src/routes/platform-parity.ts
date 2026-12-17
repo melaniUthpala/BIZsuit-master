@@ -380,8 +380,13 @@ r.post("/platform/owner-requests/:id/resolve",async c=>{
  if(!row)return fail(c,404,"NOT_FOUND","Pending owner request not found");
  const ids=parse<string[]>(row.order_ids,[]);
  if(b.action==="archive"&&ids.length){
-  const stmts=ids.map(orderId=>c.env.DB.prepare("UPDATE orders SET archived_at=CURRENT_TIMESTAMP WHERE id=? AND tenant_id=?").bind(orderId,row.vendor_id));
-  await c.env.DB.batch(stmts);
+  const validIds=ids.filter((value)=>uuid(value));
+  const placeholders=validIds.map(()=>"?").join(",");
+  const orders=validIds.length?await c.env.DB.prepare("SELECT id,status FROM orders WHERE tenant_id=? AND id IN ("+placeholders+")").bind(row.vendor_id,...validIds).all<any>():{results:[]};
+  if((orders.results||[]).some((x:any)=>!["completed","cancelled","merged"].includes(x.status)))
+   return fail(c,409,"OPEN_BILLS","Open bills must be settled or cancelled before archiving");
+  if(validIds.length)await c.env.DB.prepare("UPDATE orders SET archived_at=?,archived_reason=? WHERE tenant_id=? AND id IN ("+placeholders+")")
+   .bind(new Date().toISOString(),"Owner request: "+b.response.trim().slice(0,170),row.vendor_id,...validIds).run();
  }
  if(b.action==="delete")return fail(c,409,"DELETE_REQUIRES_RECORDS_SERVICE","Permanent deletion must use the audited records service; this endpoint will not bypass stock/loyalty reversal.");
  const now=new Date().toISOString();
