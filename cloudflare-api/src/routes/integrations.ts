@@ -80,6 +80,29 @@ r.post("/integrations/:channel/orders/:tenantId", async c => {
     .bind(tenantId).first<{id:string}>();
   if (!location) return jsonError(c, 503, "LOCATION_NOT_CONFIGURED", "Business location is unavailable");
 
+  // Mirror FastAPI's customer resolution: match by phone within the tenant, creating a
+  // zero-points guest customer when a phone is supplied but no match exists.
+  const customerPhone = typeof payload.customer_phone === "string"
+    ? payload.customer_phone.replace(/ /g, "")
+    : null;
+  let customerId: string | null = null;
+  let resolvedCustomerName = typeof payload.customer_name === "string" ? payload.customer_name : null;
+  let customerInsert: D1PreparedStatement | null = null;
+  if (customerPhone) {
+    const customer = await c.env.DB.prepare("SELECT id,name FROM customers WHERE tenant_id=? AND phone=? LIMIT 1")
+      .bind(tenantId, customerPhone).first<{id:string;name:string}>();
+    if (customer) {
+      customerId = customer.id;
+      if (!resolvedCustomerName) resolvedCustomerName = customer.name;
+    } else {
+      customerId = crypto.randomUUID();
+      resolvedCustomerName = resolvedCustomerName?.trim() || "Guest";
+      customerInsert = c.env.DB.prepare(
+        "INSERT INTO customers(id,tenant_id,name,phone,points,created_at,updated_at) VALUES(?,?,?,?,0,?,?)"
+      ).bind(customerId, tenantId, resolvedCustomerName, customerPhone, '', nowPlaceholder());
+    }
+  }
+
   const normalized: Array<{productId:string;name:string;quantity:number;unitPrice:number;subtotal:number;notes:string|null;toKitchen:boolean}> = [];
   let subtotal = 0;
   let toKitchen = false;
@@ -109,7 +132,14 @@ r.post("/integrations/:channel/orders/:tenantId", async c => {
     catch { return jsonError(c, 503, "MENU_CONFIGURATION_INVALID", "Channel pricing is invalid for a product"); }
     const override = overrides[channel] || {};
     if (override.available === false) return jsonError(c, 422, "PRODUCT_UNAVAILABLE", "A product is unavailable on this sales channel");
-    const unitPrice = money(override.price !== undefined ? Number(override.price) : Number(product.base_price) * (1 + Number(salesChannel.price_adjust_pct || 0) / 100));
+    const markup = Number(salesChannel.price_adjust_pct || 0);
+    // Match backend channel_menu.unit_price: an explicit channel price wins; otherwise a
+    // configured percentage markup is rounded to the nearest whole rupee (half-up).
+    const unitPrice = override.price !== undefined
+      ? money(Number(override.price))
+      : markup
+        ? Math.floor(Number(product.base_price) * (1 + markup / 100) + 0.5)
+        : money(Number(product.base_price));
     if (!Number.isFinite(unitPrice) || unitPrice < 0) return jsonError(c, 503, "MENU_CONFIGURATION_INVALID", "Product price is invalid");
     const quantity = Number(item.quantity), line = money(unitPrice * quantity);
     subtotal = money(subtotal + line);
@@ -119,7 +149,13 @@ r.post("/integrations/:channel/orders/:tenantId", async c => {
   }
 
   const orderId = crypto.randomUUID(), now = new Date().toISOString();
-  const code = "AG-" + crypto.randomUUID().replace(/-/g,"").slice(0,12).toUpperCase();
+  if (customerInsert) {
+    // Bind the same timestamp used by the order for deterministic customer history.
+    customerInsert = c.env.DB.prepare(
+      "INSERT INTO customers(id,tenant_id,name,phone,points,created_at,updated_at) VALUES(?,?,?,?,0,?,?)"
+    ).bind(customerId, tenantId, resolvedCustomerName, customerPhone, now, now);
+  }
+  const code = orderId.replace(/-/g, "").slice(0, 10).toUpperCase();
   const status = salesChannel.auto_accept === 1 ? "open" : "placed";
   const kotId = status === "open" && toKitchen ? crypto.randomUUID() : null;
   const day = new Intl.DateTimeFormat("en-CA",{timeZone:"Asia/Colombo"}).format(new Date());
@@ -131,11 +167,12 @@ r.post("/integrations/:channel/orders/:tenantId", async c => {
   if (kotId && !kotCounter) return jsonError(c, 503, "COUNTER_UNAVAILABLE", "Could not allocate kitchen ticket number");
   const commission = money(subtotal * Number(salesChannel.commission_pct || 0) / 100);
   const statements: D1PreparedStatement[] = [
-    c.env.DB.prepare(`INSERT INTO orders(id,tenant_id,location_id,code,token_no,type,channel,external_order_id,status,payment_status,
+    ...(customerInsert ? [customerInsert] : []),
+    c.env.DB.prepare(`INSERT INTO orders(id,tenant_id,location_id,customer_id,code,token_no,type,channel,external_order_id,status,payment_status,
       customer_name,customer_phone,delivery_address,notes,subtotal,discount_amount,tax_amount,total_amount,commission_amount,created_at,updated_at)
-      VALUES(?,?,?,?,?,?,?, ?,?,'unpaid',?,?,?,?,?,0,0,?,?,?,?)`)
-      .bind(orderId,tenantId,location.id,code,counter.value,orderType,channel,externalId.trim(),status,
-        payload.customer_name ?? null,payload.customer_phone ?? null,payload.delivery_address ?? null,payload.notes ?? null,
+      VALUES(?,?,?,?,?,?,?,?,?,?,'unpaid',?,?,?,?,?,0,0,?,?,?,?)`)
+      .bind(orderId,tenantId,location.id,customerId,code,counter.value,orderType,channel,externalId.trim(),status,
+        resolvedCustomerName,payload.customer_phone ?? null,payload.delivery_address ?? null,payload.notes ?? null,
         subtotal,subtotal,commission,now,now),
   ];
   if (kotId) statements.push(c.env.DB.prepare("INSERT INTO kots(id,tenant_id,order_id,kot_no,status,created_at,updated_at) VALUES(?,?,?,?,'pending',?,?)")
