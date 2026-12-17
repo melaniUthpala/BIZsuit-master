@@ -5,6 +5,8 @@ const sync = new Hono<BusinessAuthEnv>();
 sync.use("*", requireBusinessAuth);
 
 type Row = Record<string, unknown>;
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+const money = (value: number) => Math.round((value + Number.EPSILON) * 100) / 100;
 const MAX_CUSTOMERS = 2000;
 
 /**
