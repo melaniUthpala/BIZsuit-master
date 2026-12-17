@@ -206,7 +206,7 @@ async function saveSubscriptionOffer(c:any,id:string,body:any,action:string){
   if(action==="subscription_offer.create")await c.env.DB.prepare(`INSERT INTO subscription_offers(id,name,description,code,discount_type,discount_value,extra_days,plan_keys,min_months,starts_at,ends_at,max_redemptions,new_businesses_only,show_to_owners,is_active) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`).bind(id,...fields).run();
   else await c.env.DB.prepare(`UPDATE subscription_offers SET name=?,description=?,code=?,discount_type=?,discount_value=?,extra_days=?,plan_keys=?,min_months=?,starts_at=?,ends_at=?,max_redemptions=?,new_businesses_only=?,show_to_owners=?,is_active=?,updated_at=CURRENT_TIMESTAMP WHERE id=?`).bind(...fields,id).run();
  }catch{return fail(c,409,"OFFER_CONFLICT","Could not save the offer because its code or ID conflicts with another record");}
- const saved=await c.env.DB.prepare("SELECT * FROM subscription_offers WHERE id=?").bind(id).first<any>();
+ const saved=await c.env.DB.prepare("SELECT * FROM subscription_offers WHERE id=?").bind(id).first() as any;
  await audit(c,action,null,{name:saved.name,code:saved.code,summary:offerSummary(saved)});
  return c.json(serializeOffer(saved),action==="subscription_offer.create"?201:200);
 }
