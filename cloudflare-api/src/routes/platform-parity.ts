@@ -442,8 +442,12 @@ r.put("/platform/subscription-offers/:id",async c=>{
 });
 
 r.get("/platform/audit",async c=>{
- const rows=await c.env.DB.prepare("SELECT * FROM platform_audit_logs ORDER BY created_at DESC LIMIT 500").all<any>();
- return c.json(rows.results.map((x:any)=>({...x,details:parse(x.details,null)})));
+ const businessId=c.req.query("business_id")||"",limit=Math.min(500,Math.max(1,Number(c.req.query("limit")||100)));
+ if(businessId&&!uuid(businessId))return fail(c,422,"INVALID_ID","Invalid business id");
+ const rows=await c.env.DB.prepare("SELECT * FROM platform_audit_logs WHERE (?='' OR target_tenant_id=?) ORDER BY created_at DESC LIMIT ?")
+  .bind(businessId,businessId,limit).all<any>();
+ return c.json((rows.results||[]).map((x:any)=>({id:x.id,actor_email:x.actor_email,action:x.action,business_id:x.target_tenant_id||null,
+  details:parse(x.details,null),created_at:x.created_at})));
 });
 r.get("/platform/settings",async c=>{
  const rows=await c.env.DB.prepare("SELECT key,value FROM platform_settings").all<any>();
