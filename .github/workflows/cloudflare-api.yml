@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - cloudflare-migration
+      - feat/cloudflare-auth-d1-integration-main
       - main
     paths:
       - "cloudflare-api/**"
@@ -30,7 +31,10 @@ jobs:
       - name: Install dependencies
         run: npm install
       - name: Validate D1 migration against local SQLite
-        run: npx wrangler d1 execute bizsuit-db --local --file=migrations/0001_initial.sql
+        run: |
+          npx wrangler d1 execute bizsuit-db --local --file=migrations/0001_initial.sql
+          npx wrangler d1 execute bizsuit-db --local --file=migrations/0002_password_reset_tokens.sql
+          npx wrangler d1 execute bizsuit-db --local --file=migrations/0003_password_reset_rate_limits.sql
       - name: Audit production dependencies
         run: npm audit --omit=dev --audit-level=high
       - name: Typecheck
