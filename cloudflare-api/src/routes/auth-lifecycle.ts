@@ -349,8 +349,7 @@ router.post("/businesses", requireAccess, async (c) => {
   if(!current||current.role!=="owner") return jsonError(c,403,"Only a business owner can add another business to this account.");
   const ip=(c.req.header("CF-Connecting-IP")||"").slice(0,64)||null;
   const membership=await provisionBusiness(c.env.DB,user,name,String(type),(c.req.header("user-agent")||"Unknown device").slice(0,120),ip);
-  const session=await c.env.DB.prepare("SELECT id FROM user_sessions WHERE tenant_id=? AND staff_id=? ORDER BY created_at DESC LIMIT 1").bind(membership.tenant_id,membership.id).first<{id:string}>();
-  return c.json(await issueTokens(c,user,membership,session?.id||""));
+  return c.json(await issueTokens(c,user,membership,membership.session_id));
 });
 
 
@@ -420,20 +419,25 @@ router.post("/delete-account", requireAccess, async (c) => {
   if(!(await rateLimit(c.env.DB,c.env.JWT_SECRET,"delete-account",claims.sub,5))) return jsonError(c,429,"Too many attempts. Please try again later.");
   const user=await c.env.DB.prepare("SELECT id,email,password_hash,is_active FROM global_users WHERE id=?").bind(claims.sub).first<any>();
   if(!user||user.is_active!==1||!(await verifyPassword(body.password,user.password_hash))) return jsonError(c,400,"Password is incorrect.");
-  const member=claims.tenant_id?await c.env.DB.prepare("SELECT id,role,tenant_id FROM users WHERE id=? AND tenant_id=? AND is_active=1").bind(claims.staff_id,claims.tenant_id).first<any>():null;
+  const member=claims.tenant_id?await c.env.DB.prepare("SELECT id,role,tenant_id,username FROM users WHERE id=? AND tenant_id=? AND is_active=1").bind(claims.staff_id,claims.tenant_id).first<any>():null;
   if(!member) return jsonError(c,403,"Only an active business account can request deletion.");
   const now=new Date().toISOString();
-  const erasedEmail="deleted-"+crypto.randomUUID().replace(/-/g,"").slice(0,16)+"@deleted.invalid";
   const randomHash=await hashPassword(crypto.randomUUID()+crypto.randomUUID());
   const statements:D1PreparedStatement[]=[];
   if(member.role==="owner") {
+    // Match the FastAPI deletion contract: close this tenant, disable every tenant login,
+    // erase customer contact data, and retain orders/payments/financial history.
+    statements.push(c.env.DB.prepare("UPDATE user_sessions SET revoked_at=?,revoked_reason='Business account deleted' WHERE revoked_at IS NULL AND user_id IN (SELECT gu.id FROM global_users gu WHERE lower(gu.email) IN (SELECT lower(u.username) FROM users u WHERE u.tenant_id=?))").bind(now,member.tenant_id));
+    statements.push(c.env.DB.prepare("UPDATE global_users SET email='deleted-'||replace(id,'-','')||'@deleted.invalid',phone=NULL,full_name=NULL,profile_photo=NULL,password_hash=?,is_active=0 WHERE lower(email) IN (SELECT lower(username) FROM users WHERE tenant_id=?)").bind(randomHash,member.tenant_id));
+    statements.push(c.env.DB.prepare("UPDATE users SET is_active=0,full_name=NULL,username='deleted-'||replace(id,'-','')||'@deleted.invalid',password_hash=? WHERE tenant_id=?").bind(randomHash,member.tenant_id));
+    statements.push(c.env.DB.prepare("UPDATE customers SET name='Deleted customer',phone='deleted-'||substr(id,1,8),email=NULL,notes=NULL WHERE tenant_id=?").bind(member.tenant_id));
     statements.push(c.env.DB.prepare("UPDATE tenant_configs SET status='deleted',status_reason='Owner requested account deletion' WHERE vendor_id=?").bind(member.tenant_id));
-    statements.push(c.env.DB.prepare("UPDATE users SET is_active=0,full_name=NULL,username='deleted-'||substr(id,1,8)||'@deleted.invalid',password_hash=? WHERE tenant_id=?").bind(randomHash,member.tenant_id));
   } else {
+    const erasedEmail="deleted-"+crypto.randomUUID().replace(/-/g,"").slice(0,16)+"@deleted.invalid";
+    statements.push(c.env.DB.prepare("UPDATE user_sessions SET revoked_at=?,revoked_reason='Account deleted' WHERE user_id=? AND revoked_at IS NULL").bind(now,claims.sub));
     statements.push(c.env.DB.prepare("UPDATE users SET is_active=0,full_name=NULL,username=?,password_hash=? WHERE id=? AND tenant_id=?").bind(erasedEmail,randomHash,member.id,member.tenant_id));
+    statements.push(c.env.DB.prepare("UPDATE global_users SET email=?,phone=NULL,full_name=NULL,profile_photo=NULL,password_hash=?,is_active=0 WHERE id=?").bind(erasedEmail,randomHash,claims.sub));
   }
-  statements.push(c.env.DB.prepare("UPDATE global_users SET email=?,phone=NULL,full_name=NULL,profile_photo=NULL,password_hash=?,is_active=0 WHERE id=?").bind(erasedEmail,randomHash,claims.sub));
-  statements.push(c.env.DB.prepare("UPDATE user_sessions SET revoked_at=?,revoked_reason='Account deleted' WHERE user_id=? AND revoked_at IS NULL").bind(now,claims.sub));
   await c.env.DB.batch(statements);
   return c.json({success:true,business_closed:member.role==="owner"});
 });
