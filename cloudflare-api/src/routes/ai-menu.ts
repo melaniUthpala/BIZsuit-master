@@ -100,11 +100,7 @@ router.post("/ai/menu/extract", requireBusinessAuth, requireBusinessPermission("
   try {
     const results: MenuResult[] = [];
     for (const file of files) results.push(await extractOne(c.env.AI, file));
-    const merged = results.flatMap((result, index) => ({
-      result,
-      index,
-    }));
-    const candidates = merged.flatMap(({ result }) => result.items);
+    const candidates = results.flatMap((result) => result.items);
     const seen = new Set<string>();
     const items = candidates.filter((item) => {
       const key = `${item.name.toLowerCase().replace(/[^0-9a-z]/g, "")}|${item.price === null ? "null" : item.price}`;
