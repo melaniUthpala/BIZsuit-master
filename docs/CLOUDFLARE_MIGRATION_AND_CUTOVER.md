@@ -85,3 +85,7 @@ Use a staging build with the Worker base URL. Exercise login, refresh, logout, s
 ## 8. Current completion boundary
 
 The consolidated PR contains substantial Worker route parity and automated CI checks, but it is not a completed migration. The FastAPI/PostgreSQL backend remains the live system of record and the production mobile API URL has not been changed. Still required: final ORM/Alembic-to-D1 schema reconciliation; repeatable PostgreSQL export/import and financial/inventory/loyalty/payroll reconciliation; inbound aggregator webhook parity with HMAC and idempotency; full frontend/mobile endpoint contract tests; durable automated email event delivery; R2 provisioning and bulk media copy; staging deployment, backup/restore and rollback rehearsal. These steps require owner-approved staging/production resources and must not be improvised against the live database.
+
+
+### Aggregator webhook implementation note (2026-12-17)
+The Worker now accepts HMAC-signed unpaid aggregator orders with tenant/channel idempotency, product matching, channel pricing/commission, optional KOT creation and KV rate limiting. The signature remains `hex(HMAC-SHA256(webhook_secret, raw_request_body))`, matching the FastAPI contract. Because prepaid orders require complete invoice/payment/stock/loyalty/offer settlement, requests with `prepaid:true` (and omitted `prepaid`, which defaults to true in the source API) are rejected. Use `prepaid:false` only for unpaid order intake. This is a guarded partial port, not full aggregator parity or production cutover approval.
