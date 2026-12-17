@@ -188,7 +188,7 @@ async function saveSubscriptionOffer(c:any,id:string,body:any,action:string){
  (body.description!==undefined&&body.description!==null&&(typeof body.description!=="string"||body.description.length>300))||
  (body.max_redemptions!==undefined&&body.max_redemptions!==null&&(!Number.isInteger(body.max_redemptions)||body.max_redemptions<1))||
  (body.plan_keys!==undefined&&body.plan_keys!==null&&(!Array.isArray(body.plan_keys)||body.plan_keys.length>100||!body.plan_keys.every((x:any)=>typeof x==="string"&&x.length<=40)))||
- (body.starts_at&&Number.isNaN(Date.parse(body.starts_at)))||(body.ends_at&&Number.isNaN(Date.parse(body.ends_at)))||
+ (body.new_businesses_only!==undefined&&typeof body.new_businesses_only!=="boolean")||(body.show_to_owners!==undefined&&typeof body.show_to_owners!=="boolean")||(body.is_active!==undefined&&typeof body.is_active!=="boolean")||\n (body.starts_at&&Number.isNaN(Date.parse(body.starts_at)))||(body.ends_at&&Number.isNaN(Date.parse(body.ends_at)))||
  (body.starts_at&&body.ends_at&&Date.parse(body.ends_at)<=Date.parse(body.starts_at)))
  return fail(c,422,"VALIDATION_ERROR","Invalid subscription offer details");
  const planKeys=[...new Set((body.plan_keys||[]) as string[])];
