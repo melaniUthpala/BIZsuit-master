@@ -1,4 +1,4 @@
-import { Hono } from "hono";
+import { Hono, type Context } from "hono";
 import { requireBusinessAuth, requireBusinessPermission, type BusinessAuthEnv } from "../lib/business-auth";
 
 const kitchen = new Hono<BusinessAuthEnv>();
@@ -71,7 +71,7 @@ kitchen.get("/kitchen/tickets", requireBusinessPermission("orders.view"), async 
   })) });
 });
 
-async function updateTicket(c: Parameters<Parameters<typeof kitchen.put>[1]>[0]) {
+async function updateTicket(c: Context<BusinessAuthEnv>) {
   const tenantId = c.get("businessPrincipal").tenantId;
   const id = c.req.param("kot_id");
   if (!UUID_RE.test(id)) return c.json({ success: false, error: { code: "VALIDATION_ERROR", message: "Invalid kitchen ticket id" } }, 400);
