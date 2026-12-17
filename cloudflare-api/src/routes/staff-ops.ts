@@ -23,6 +23,7 @@ const todayInBusinessZone = (timezone?: string) => {
   }
 };
 const money = (value: unknown) => Number(value ?? 0).toFixed(2);
+const numericValue = (value: unknown) => typeof value === "number" ? value : typeof value === "string" && value.trim() !== "" ? Number(value) : Number.NaN;
 const attendanceItem = (row: Record<string, unknown>) => ({
   id: row.id, staff_id: row.staff_id, work_date: row.work_date,
   clock_in: row.clock_in, clock_out: row.clock_out ?? null, status: row.status, note: row.note ?? null,
@@ -210,19 +211,21 @@ ops.post("/payroll", requireBusinessPermission("payroll.manage"), async (c) => {
   const staffId = input?.staff_id; const start = input?.period_start; const end = input?.period_end;
   const base = input?.base_salary; const hours = input?.overtime_hours ?? 0; const rate = input?.overtime_rate ?? 0;
   const bonus = input?.bonus ?? 0; const deductions = input?.deductions ?? 0; const currency = input?.currency ?? "LKR"; const note = input?.note;
-  const numeric = [base, hours, rate, bonus, deductions];
+  const baseValue = numericValue(base); const hoursValue = numericValue(hours); const rateValue = numericValue(rate);
+  const bonusValue = numericValue(bonus); const deductionsValue = numericValue(deductions);
+  const numeric = [baseValue, hoursValue, rateValue, bonusValue, deductionsValue];
   if (typeof staffId !== "string" || !UUID_RE.test(staffId) || !validDate(start) || !validDate(end) || start > end ||
-      numeric.some((v) => typeof v !== "number" || !Number.isFinite(v) || v < 0) ||
+      numeric.some((v) => !Number.isFinite(v) || v < 0) ||
       typeof currency !== "string" || !/^[A-Za-z]{3,8}$/.test(currency) ||
       (note !== undefined && note !== null && (typeof note !== "string" || note.length > 1000)))
     return c.json({ success: false, error: { code: "VALIDATION_ERROR", message: "Invalid payroll details" } }, 400);
   const staff = await c.env.DB.prepare("SELECT id FROM users WHERE id=? AND tenant_id=? AND is_active=1").bind(staffId, principal.tenantId).first();
   if (!staff) return c.json({ success: false, error: { code: "NOT_FOUND", message: "Active staff member not found" } }, 404);
-  const gross = Number(base) + Number(hours) * Number(rate) + Number(bonus);
-  if (Number(deductions) > gross) return c.json({ success: false, error: { code: "VALIDATION_ERROR", message: "Deductions cannot exceed gross salary" } }, 400);
+  const gross = baseValue + hoursValue * rateValue + bonusValue;
+  if (deductionsValue > gross) return c.json({ success: false, error: { code: "VALIDATION_ERROR", message: "Deductions cannot exceed gross salary" } }, 400);
   const id = crypto.randomUUID();
   const result = await c.env.DB.prepare("INSERT INTO payroll_entries (id,tenant_id,staff_id,period_start,period_end,base_salary,overtime_hours,overtime_rate,bonus,deductions,currency,note,status) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,'draft')")
-    .bind(id, principal.tenantId, staffId, start, end, base, hours, rate, bonus, deductions, currency.toUpperCase(), note ?? null).run();
+    .bind(id, principal.tenantId, staffId, start, end, baseValue, hoursValue, rateValue, bonusValue, deductionsValue, currency.toUpperCase(), note ?? null).run();
   if (!result.success) return c.json({ success: false, error: { code: "PAYROLL_CONFLICT", message: "Could not create payroll entry; this staff member may already have an entry for that period" } }, 409);
   const row = await c.env.DB.prepare("SELECT id,staff_id,period_start,period_end,base_salary,overtime_hours,overtime_rate,bonus,deductions,currency,note,status,paid_at FROM payroll_entries WHERE id=? AND tenant_id=?")
     .bind(id, principal.tenantId).first<Record<string, unknown>>();
