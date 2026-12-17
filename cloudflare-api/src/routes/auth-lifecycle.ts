@@ -14,6 +14,17 @@ type Env = {
 };
 
 const router = new Hono<Env>();
+/** Reject platform tokens immediately when an administrator's platform role is removed or changed in D1. */
+export function isActivePlatformSession(
+  session: { kind?: unknown; user_platform_role?: unknown } | null | undefined,
+  claims: { role?: unknown } | null | undefined,
+): boolean {
+  return !!session && !!claims &&
+    session.kind === "platform" &&
+    typeof claims.role === "string" && claims.role.length > 0 &&
+    session.user_platform_role === claims.role;
+}
+
 const OWNER_PERMISSIONS = [
   "orders.create","orders.view_all","orders.pay","orders.discount","orders.void_item","orders.cancel","orders.reprint","orders.accept_online",
   "tables.view","tables.manage","tables.transfer","kitchen.view","kitchen.update","menu.view","menu.manage",
@@ -116,7 +127,7 @@ async function requireAccess(c: any, next: () => Promise<void>) {
     const claims = await verifyBizSuitToken(match[1], c.env.JWT_SECRET, "access");
     const session = (await c.env.DB.prepare(`
       SELECT s.id, s.user_id, s.tenant_id, s.staff_id, s.kind, s.revoked_at,
-             gu.is_active AS user_active, tc.status AS tenant_status,
+             gu.is_active AS user_active, gu.platform_role AS user_platform_role, tc.status AS tenant_status,
              tc.session_version, u.role AS membership_role, u.is_active AS membership_active
       FROM user_sessions s
       INNER JOIN global_users gu ON gu.id = s.user_id
@@ -132,7 +143,7 @@ async function requireAccess(c: any, next: () => Promise<void>) {
           session.membership_role !== claims.role) {
         return jsonError(c, 401, "Business session is no longer active. Please sign in again.");
       }
-    } else if (session.kind !== "platform" || !claims.role) {
+    } else if (!isActivePlatformSession(session, claims)) {
       return jsonError(c, 401, "Platform session is no longer active.");
     }
     c.set("authClaims", claims);
