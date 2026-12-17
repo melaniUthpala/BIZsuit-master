@@ -87,6 +87,34 @@ describe("offline sync push validation and permissions", () => {
     expect(await response.json()).toMatchObject({success:false,error:{code:"FORBIDDEN"}});
   });
 
+  it("requires discount permission for offline manual discounts and loyalty redemption", async () => {
+    const {app,env} = makeApp("cashier");
+    const response = await app.request("/api/v1/sync/push", {
+      method:"POST", headers:await headers("cashier"),
+      body:JSON.stringify({orders:[{
+        id:"22222222-2222-4222-8222-222222222223",order_type:"TAKEAWAY",
+        items:[{product_id:"33333333-3333-4333-8333-333333333333",quantity:1}],
+        redeem_points:1,
+      }]}),
+    }, env);
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({results:[{status:"error",code:403}]});
+  });
+
+  it("requires offer permission when an offline order explicitly selects an offer", async () => {
+    const {app,env} = makeApp("cashier");
+    const response = await app.request("/api/v1/sync/push", {
+      method:"POST", headers:await headers("cashier"),
+      body:JSON.stringify({orders:[{
+        id:"22222222-2222-4222-8222-222222222224",order_type:"TAKEAWAY",
+        items:[{product_id:"33333333-3333-4333-8333-333333333333",quantity:1}],
+        offer_id:"44444444-4444-4444-8444-444444444444",
+      }]}),
+    }, env);
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({results:[{status:"error",code:403}]});
+  });
+
   it("rejects fractional loyalty point redemption amounts", async () => {
     const {app,env} = makeApp();
     const response = await app.request("/api/v1/sync/push", {
