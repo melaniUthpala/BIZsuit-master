@@ -169,6 +169,9 @@ sync.post("/sync/push", async (c) => {
       if ((requestedOfferId !== null || requestedOfferCode !== null) && !can("offers.apply")) {
         results.push({id,status:"error",code:403,error:"You do not have permission to apply offers"}); continue;
       }
+      if ((redeemPointsValue > 0 || (input.discount !== undefined && input.discount !== null)) && !can("orders.discount")) {
+        results.push({id,status:403,error:"You do not have permission to give discounts or redeem loyalty points"}); continue;
+      }
       const redeemPoints: number = redeemPointsValue;
       if (payments.length && !can("payments.manage")) {
         results.push({id,status:"error",code:403,error:"You do not have permission to take payments"});
