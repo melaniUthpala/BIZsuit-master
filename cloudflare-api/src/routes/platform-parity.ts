@@ -481,7 +481,8 @@ r.put("/platform/settings",async c=>{
  const payment=b?.payment;
  if(payment!==undefined&&(!payment||typeof payment!=="object"||Array.isArray(payment)||Object.entries(payment).some(([key,value])=>!["upi_id","payee_name","bank_details","support_phone","support_email","instructions"].includes(key)||typeof value!=="string"||value.length>600)))return fail(c,422,"VALIDATION_ERROR","Invalid payment settings");
  if(!b||!Number.isInteger(b.trial_days)||b.trial_days<0||b.trial_days>365||!Number.isInteger(b.grace_days)||b.grace_days<0||b.grace_days>60||!Number.isInteger(b.reminder_days)||b.reminder_days<0||b.reminder_days>60)return fail(c,422,"VALIDATION_ERROR","Invalid platform settings");
- const entries:[string,unknown][]=[["trial_days",b.trial_days],["grace_days",b.grace_days],["reminder_days",b.reminder_days],["payment",b.payment??{}]];
+ const entries:[string,unknown][]=[["trial_days",b.trial_days],["grace_days",b.grace_days],["reminder_days",b.reminder_days]];
+ if(payment!==undefined)entries.push(["payment",payment]);
  await c.env.DB.batch(entries.map(([k,v])=>c.env.DB.prepare("INSERT INTO platform_settings(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value,updated_at=CURRENT_TIMESTAMP").bind(k,typeof v==="string"?v:JSON.stringify(v))));
  await audit(c,"platform.settings",null,b);
  const rows=await c.env.DB.prepare("SELECT key,value FROM platform_settings").all<any>();
