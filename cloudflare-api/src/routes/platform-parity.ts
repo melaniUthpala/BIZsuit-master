@@ -268,11 +268,42 @@ r.post("/platform/subscription-requests/:id/review",async c=>{
  return c.json({success:true,status:b.action==="approve"?"approved":"rejected"});
 });
 
+r.post("/platform/subscription-requests/:id/approve",async c=>{
+ const body=await c.req.json<any>().catch(()=>null);
+ if(!body|| (body.note!=null&&(typeof body.note!=="string"||body.note.length>300)) ||
+  (body.amount_paid!=null&&(typeof body.amount_paid!=="number"||!Number.isFinite(body.amount_paid)||body.amount_paid<0||body.amount_paid>10000000)) ||
+  (body.ignore_offer!==undefined&&typeof body.ignore_offer!=="boolean"))return fail(c,422,"VALIDATION_ERROR","Invalid approval details");
+ return r.request(`/platform/subscription-requests/${c.req.param("id")}/review`,{
+  method:"POST",headers:{Authorization:c.req.header("Authorization")||"","Content-Type":"application/json"},
+  body:JSON.stringify({action:"approve",note:body.note,amount_paid:body.amount_paid,ignore_offer:body.ignore_offer})
+ },c.env);
+});
+r.post("/platform/subscription-requests/:id/reject",async c=>{
+ const body=await c.req.json<any>().catch(()=>null);
+ if(!body||typeof body.note!=="string"||body.note.trim().length<2||body.note.length>300)return fail(c,422,"NOTE_REQUIRED","A rejection reason is required");
+ return r.request(`/platform/subscription-requests/${c.req.param("id")}/review`,{
+  method:"POST",headers:{Authorization:c.req.header("Authorization")||"","Content-Type":"application/json"},
+  body:JSON.stringify({action:"reject",note:body.note})
+ },c.env);
+});
+
 r.get("/platform/owner-requests",async c=>{
- const status=c.req.query("status")||"pending";
- const rows=await c.env.DB.prepare(`SELECT o.*,g.name AS business_name FROM owner_requests o JOIN global_vendors g ON g.id=o.vendor_id
- WHERE (?='all' OR o.status=?) ORDER BY o.created_at DESC LIMIT 500`).bind(status,status).all<any>();
- return c.json(rows.results.map((x:any)=>({...x,order_ids:parse(x.order_ids,[])})));
+ const status=c.req.query("status")||"pending",q=(c.req.query("q")||"").trim().slice(0,80);
+ const limit=Math.min(500,Math.max(1,Number(c.req.query("limit")||100))),offset=Math.max(0,Number(c.req.query("offset")||0));
+ if(!["pending","done","rejected","all"].includes(status))return fail(c,422,"INVALID_STATUS","Invalid owner request status");
+ const where="(?='all' OR o.status=?) AND (?='' OR g.name LIKE '%'||?||'%' OR o.message LIKE '%'||?||'%' OR COALESCE(o.requested_by,'') LIKE '%'||?||'%')";
+ const [count,counts,rows]=await Promise.all([
+  c.env.DB.prepare(`SELECT COUNT(*) AS total FROM owner_requests o JOIN global_vendors g ON g.id=o.vendor_id WHERE ${where}`).bind(status,status,q,q,q,q).first<any>(),
+  c.env.DB.prepare("SELECT status,COUNT(*) AS n FROM owner_requests GROUP BY status").all<any>(),
+  c.env.DB.prepare(`SELECT o.*,g.name AS business_name FROM owner_requests o JOIN global_vendors g ON g.id=o.vendor_id
+   WHERE ${where} ORDER BY o.created_at DESC LIMIT ? OFFSET ?`).bind(status,status,q,q,q,q,limit,offset).all<any>()
+ ]);
+ c.header("X-Total-Count",String(count?.total||0));
+ const byStatus=Object.fromEntries((counts.results||[]).map((x:any)=>[x.status,Number(x.n)]));
+ c.header("X-Counts",JSON.stringify({...byStatus,all:Object.values(byStatus).reduce((a:any,b:any)=>a+Number(b),0)}));
+ return c.json((rows.results||[]).map((x:any)=>({id:x.id,business_id:x.vendor_id,business_name:x.business_name,kind:x.kind,
+  order_ids:parse(x.order_ids,[]),message:x.message,status:x.status,requested_by:x.requested_by,handled_by:x.handled_by,
+  action_taken:x.action_taken,response:x.response,created_at:x.created_at,handled_at:x.handled_at})));
 });
 r.post("/platform/owner-requests/:id/resolve",async c=>{
  const denied=writeOnly(c);if(denied)return denied;
