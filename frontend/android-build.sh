@@ -16,6 +16,43 @@ if [[ "${1:-}" == "backup-keystore" ]]; then
   exit 0
 fi
 
+# A release APK must never silently ship with the Android-emulator-only localhost URL.
+API_URL="${EXPO_PUBLIC_API_URL:-}"
+API_URL="${API_URL%/}"
+if [[ -z "$API_URL" ]]; then
+  echo "ERROR: APK_API_URL is missing. Set it in the repository-root .env before building."
+  echo "Example: APK_API_URL=https://your-real-domain.example/api/v1"
+  exit 1
+fi
+if [[ ! "$API_URL" =~ ^https?://[^/]+/api/v1$ ]]; then
+  echo "ERROR: APK_API_URL must be an absolute http(s) URL ending in /api/v1."
+  echo "Received: $API_URL"
+  exit 1
+fi
+if [[ "$API_URL" =~ ^https?://(localhost|127\\.0\\.0\\.1|0\\.0\\.0\\.0|10\\.0\\.2\\.2)(:|/) ]]; then
+  echo "ERROR: $API_URL is a local/emulator address and will not work on Sir's phone."
+  echo "Use a reachable HTTPS API domain, or the PC's LAN IP when both devices share Wi-Fi."
+  exit 1
+fi
+HEALTH_URL="${API_URL%/api/v1}/health"
+echo "==> Checking the configured FastAPI server: $HEALTH_URL"
+HEALTH_JSON=$(curl -fsS --max-time 15 "$HEALTH_URL") || {
+  echo "ERROR: BIZsuit API health check failed. Start/deploy the backend and check APK_API_URL."
+  exit 1
+}
+python3 - "$HEALTH_JSON" <<'PY'
+import json, sys
+try:
+    data = json.loads(sys.argv[1])
+except Exception:
+    raise SystemExit("ERROR: API /health did not return valid JSON.")
+if data.get("status") != "ok" or data.get("checks", {}).get("database") != "ok" or not data.get("version"):
+    raise SystemExit("ERROR: API is not a healthy FastAPI BIZsuit server with a working database.")
+if data.get("runtime") == "cloudflare-workers":
+    raise SystemExit("ERROR: The current mobile app still requires the FastAPI API contract; do not build against the incomplete Worker.")
+print("    API healthy · version", data["version"], "· database", data["checks"]["database"])
+PY
+
 echo "==> Copying sources"
 rm -rf "$APP" && mkdir -p "$APP"
 (cd "$SRC" && tar --exclude=node_modules --exclude=android --exclude=ios --exclude=.expo --exclude=dist -cf - .) | (cd "$APP" && tar -xf -)
@@ -29,7 +66,7 @@ mkdir -p "$KEYDIR"
 if [[ ! -f "$KEYDIR/release.jks" ]]; then
   PASS=$(head -c 24 /dev/urandom | base64 | tr -dc 'A-Za-z0-9' | head -c 24)
   keytool -genkeypair -v -keystore "$KEYDIR/release.jks" -alias bizsuit -keyalg RSA -keysize 4096 -validity 10000 \
-    -storepass "$PASS" -keypass "$PASS" -dname "CN=BIZsuit, OU=POS, O=BIZsuit, C=IN" > /dev/null
+    -storepass "$PASS" -keypass "$PASS" -dname "CN=BIZsuit, OU=POS, O=BIZsuit, C=LK" > /dev/null
   printf 'storePassword=%s\nkeyPassword=%s\nkeyAlias=bizsuit\n' "$PASS" "$PASS" > "$KEYDIR/keystore.properties"
   chmod 600 "$KEYDIR/release.jks" "$KEYDIR/keystore.properties"
   echo "    Created a new release keystore (back it up!)"
