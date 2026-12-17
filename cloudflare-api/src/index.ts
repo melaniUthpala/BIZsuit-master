@@ -82,6 +82,7 @@ app.use("*", async (c, next) => {
   c.header("Referrer-Policy", "strict-origin-when-cross-origin");
 });
 
+app.route("/api/v1", publicRoutes);
 app.route("/api/v1", catalogRoutes);
 app.route("/api/v1", inventoryRoutes);
 app.route("/api/v1", orderRoutes);
@@ -90,7 +91,6 @@ app.route("/api/v1", staffOpsRoutes);
 app.route("/api/v1", tableRoutes);
 app.route("/api/v1", kitchenRoutes);
 app.route("/api/v1", offerRoutes);
-app.route("/api/v1", publicRoutes);
 app.route("/api/v1", syncRoutes);
 app.route("/api/v1", reportRoutes);
 app.route("/api/v1", adminParityRoutes);
