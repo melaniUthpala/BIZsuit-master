@@ -98,7 +98,7 @@ describe("offline sync push validation and permissions", () => {
       }]}),
     }, env);
     expect(response.status).toBe(200);
-    expect(await response.json()).toMatchObject({results:[{status:"error",code:403}]});
+    expect(await response.json()).toMatchObject({results:[{status:403}]});
   });
 
   it("requires offer permission when an offline order explicitly selects an offer", async () => {
