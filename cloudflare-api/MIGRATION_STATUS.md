@@ -88,3 +88,35 @@ This is a partial migration audit, not yet a complete schema specification. Actu
 - [x] Commit 0c677774b6fd7f35e02e6a2bcc1436bc9ceaf813 passed GitHub Actions run 49640660041: dependency installation, production dependency audit, TypeScript typecheck, and unit tests all succeeded.
 - [x] Initial tenant-scoped D1 read helpers and their unit tests are present under src/lib/tenant-db.ts and src/lib/tenant-db.test.ts.
 - [ ] Integrate these primitives only after verified authentication middleware supplies tenantId from the validated session; add tenant-safe write/update/delete helpers and cross-tenant mutation tests before any business route is considered ported.
+
+
+## Current implementation status — consolidated PR #71 (2026-12-17)
+
+This section supersedes the older scaffold-only checklist above where they conflict. It describes code present on `feat/cloudflare-cutover-completion-batch`; it does **not** certify production readiness.
+
+### Code-level Worker routes now present
+- [x] Business authentication/session validation, tenant membership checks, role permissions, refresh/logout/session lifecycle and password reset routes.
+- [x] Catalog, inventory, orders/payments/KOT, customers, tables, kitchen, offline sync, public ordering and reports route families.
+- [x] Business access/roles/staff/settings/modules, channels/brands, tax classes, offers and email-template administration.
+- [x] Attendance, leave and payroll endpoints. Payroll monetary calculations use BigInt-backed minor units to avoid binary floating-point arithmetic.
+- [x] Owner request workflow and owner-only watch report/timeline.
+- [x] Platform business lifecycle, plans, subscription offers/requests, quote/renewal records, demo/development access, owner password reset, session controls, tax presets, jobs and audit routes.
+- [x] Business subscription status/quote/payment request routes and configurable expiry enforcement.
+- [x] Daily subscription-check Cron configured for 01:00 Asia/Colombo; manual platform trigger remains available.
+- [x] Workers AI menu extraction, including the legacy single-image `/ai/upload-menu` response alias.
+- [x] Tenant-prefixed authenticated R2 media upload/read/delete handlers; actual R2 binding and bucket provisioning remain outstanding.
+
+### Current automated verification
+The last fully successful CI run before the newest owner-watch, payroll, and legacy AI-alias commits was run `50009452215` on commit `61c7253`. New commits trigger fresh validation; only the latest run matching the current PR head can be used as the final verification result. CI validates D1 migration SQL against SQLite, production dependency audit, TypeScript, and unit tests. It does not validate live Cloudflare bindings, PostgreSQL data transfer, or full client/server contract parity.
+
+### Still incomplete — do not switch production
+- [ ] Complete final ORM-vs-all-67-Alembic schema reconciliation, including every column, constraint, index, default, trigger/immutability rule and tenant relationship. The checked-in D1 schema must not be assumed equivalent just because its migration applies to SQLite.
+- [ ] Implement and independently verify a repeatable PostgreSQL snapshot export → D1 import pipeline with parent-first ordering, exact decimal/JSON conversion, row-count checks, per-tenant checks, financial/inventory/loyalty/payroll reconciliation and orphan detection.
+- [ ] Port and test inbound aggregator/channel webhooks with HMAC verification, replay/idempotency protection and safe order/payment/stock settlement parity.
+- [ ] Complete frontend/mobile endpoint-by-endpoint contract tests. The production API URL remains unchanged.
+- [ ] Wire transactional email events (receipts, welcome, loyalty, offer announcements and reminders) through a durable/retryable provider workflow, respecting customer marketing consent. Current email routes support template editing, preview, test send and logs only.
+- [ ] Provision and test the private R2 bucket, media bulk copy, retention, malware scanning and restore.
+- [ ] Deploy an isolated staging Worker with staging-only D1/KV/R2/secrets, run smoke and cross-tenant tests, backup/restore and rollback rehearsal.
+- [ ] Obtain owner approval before production data import, API-origin switch or production deployment.
+
+The FastAPI/PostgreSQL backend remains the live system of record. No production database, credentials, live Worker deployment or mobile API-origin change has been performed by this PR.
