@@ -1,4 +1,4 @@
-import { Hono } from "hono";
+import { Hono, type Context } from "hono";
 
 type PublicEnv = { Bindings: { DB: D1Database; CACHE?: KVNamespace } };
 const routes = new Hono<PublicEnv>();
@@ -119,9 +119,8 @@ routes.get("/public/:tenantId/tables/:tableId", async (c) => {
 
 
 const PHONE_RE = /^\\+?[0-9][0-9\\s().-]{5,30}$/;
-const PAYMENT_NOTES = ["Will pay at the counter", "Will pay by UPI"];
 
-async function rateLimit(c: Parameters<Parameters<typeof routes.post>[1]>[0], key: string, max: number) {
+async function rateLimit(c: Context<PublicEnv>, key: string, max: number) {
   const cache = c.env.CACHE;
   if (!cache) return true;
   const current = Number(await cache.get(key) || 0);
@@ -184,7 +183,7 @@ routes.post("/public/:tenantId/orders", async (c) => {
   if (channel === "ONLINE" && Number(settings.store_enabled)!==1) return c.json({success:false,error:{code:"CHANNEL_DISABLED",message:"Online ordering is unavailable"}},403);
   if (channel === "QR" && Number(settings.qr_ordering_enabled)!==1) return c.json({success:false,error:{code:"CHANNEL_DISABLED",message:"QR ordering is unavailable"}},403);
   const mode=String(settings.qr_payment_mode||"counter"), upiEnabled=["upi","both"].includes(mode)&&Boolean(settings.upi_id);
-  if (channel==="QR" && (payment==="upi"?!upiEnabled:!["counter","both"].includes(mode))) return c.json({success:false,error:{code:"PAYMENT_METHOD_UNAVAILABLE",message:"This payment method is not enabled"}},400);
+  if ((channel==="ONLINE" && payment!=="counter") || (channel==="QR" && (payment==="upi"?!upiEnabled:!["counter","both"].includes(mode)))) return c.json({success:false,error:{code:"PAYMENT_METHOD_UNAVAILABLE",message:"This payment method is not enabled"}},400);
 
   const existing=await c.env.DB.prepare("SELECT id,code,status,payment_status,total_amount,token_no,bill_label,payment_claim,subtotal,tax_amount,discount_amount FROM orders WHERE id=? AND tenant_id=?")
     .bind(id,tenantId).first<Record<string,unknown>>();
