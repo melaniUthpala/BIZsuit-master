@@ -88,7 +88,7 @@ r.post("/integrations/:channel/orders/:tenantId", async c => {
     ? payload.customer_phone.replace(/ /g, "")
     : null;
   let customerId: string | null = null;
-  let resolvedCustomerName = typeof payload.customer_name === "string" ? payload.customer_name : null;
+  let resolvedCustomerName = typeof payload.customer_name === "string" && payload.customer_name ? payload.customer_name : null;
   let customerInsert: D1PreparedStatement | null = null;
   if (customerPhone) {
     const customer = await c.env.DB.prepare("SELECT id,name FROM customers WHERE tenant_id=? AND phone=? LIMIT 1")
