@@ -232,6 +232,8 @@ r.get("/platform/settings",async c=>{
 r.put("/platform/settings",async c=>{
  const denied=writeOnly(c);if(denied)return denied;
  const b=await c.req.json<any>().catch(()=>null);
+ const payment=b?.payment;
+ if(payment!==undefined&&(!payment||typeof payment!=="object"||Array.isArray(payment)||Object.entries(payment).some(([key,value])=>!["upi_id","payee_name","bank_details","support_phone","support_email","instructions"].includes(key)||typeof value!=="string"||value.length>600)))return fail(c,422,"VALIDATION_ERROR","Invalid payment settings");
  if(!b||!Number.isInteger(b.trial_days)||b.trial_days<0||b.trial_days>365||!Number.isInteger(b.grace_days)||b.grace_days<0||b.grace_days>60||!Number.isInteger(b.reminder_days)||b.reminder_days<0||b.reminder_days>60)return fail(c,422,"VALIDATION_ERROR","Invalid platform settings");
  const entries:[string,unknown][]=[["trial_days",b.trial_days],["grace_days",b.grace_days],["reminder_days",b.reminder_days],["payment",b.payment??{}]];
  await c.env.DB.batch(entries.map(([k,v])=>c.env.DB.prepare("INSERT INTO platform_settings(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value,updated_at=CURRENT_TIMESTAMP").bind(k,typeof v==="string"?v:JSON.stringify(v))));
@@ -277,7 +279,6 @@ r.post("/platform/sessions/:session_id/revoke", async c => {
  const now=new Date().toISOString();
  const result=await c.env.DB.prepare("UPDATE user_sessions SET revoked_at=?,revoked_reason=? WHERE id=? AND revoked_at IS NULL").bind(now,b.reason.trim(),id).run();
  if(!result.success)return fail(c,503,"DATABASE_ERROR","Could not revoke session");
- if(row.tenant_id) await c.env.DB.prepare("UPDATE tenant_configs SET session_version=session_version+1 WHERE vendor_id=?").bind(row.tenant_id).run();
  await audit(c,"session.revoke",row.tenant_id,{session_id:id,device:row.device,reason:b.reason.trim()});
  return c.json({signed_out:(result.meta?.changes??0)>0?1:0});
 });
