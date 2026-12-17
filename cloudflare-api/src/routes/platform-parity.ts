@@ -507,7 +507,7 @@ r.get("/platform/businesses/:id/orders",async c=>{
  if(q){sql+=" AND (COALESCE(code,'') LIKE '%'||?||'%' OR COALESCE(invoice_no,'') LIKE '%'||?||'%' OR COALESCE(customer_name,'') LIKE '%'||?||'%')";values.push(q,q,q);}
  if(ids.length){sql+=" AND id IN ("+ids.map(()=>"?").join(",")+")";values.push(...ids);}
  sql+=" ORDER BY created_at DESC LIMIT ?";values.push(limit);
- const rows=await c.env.DB.prepare(sql).bind(...values).all<any>();
+ const rows=await c.env.DB.prepare(sql).bind(...values).all();
  return c.json((rows.results||[]).map((x:any)=>({id:x.id,code:x.code,invoice_no:x.invoice_no,status:x.status,total:Number(x.total_amount||0),
   customer_name:x.customer_name,channel:x.channel,created_at:x.created_at,archived:!!x.archived_at,archived_reason:x.archived_reason||null})));
 });
