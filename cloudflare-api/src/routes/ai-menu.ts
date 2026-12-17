@@ -115,7 +115,7 @@ const extractMenu = async (c: Context<Env>, legacy = false) => {
     const result: Record<string, unknown> = { items, categories, lines, warnings };
     if (legacy) {
       result.message = "Menu processed successfully.";
-      result.raw_ocr_text = lines.join("\\n").slice(0, 500);
+      result.raw_ocr_text = lines.join("\n").slice(0, 500);
       result.extracted_items = items.map((item) => ({ category: item.category || "Scanned", name: item.name, price: item.price, description: "" }));
     }
     return c.json(result);
