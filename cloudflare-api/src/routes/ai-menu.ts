@@ -2,9 +2,9 @@ import { Hono, type Context } from "hono";
 import { requireBusinessAuth, requireBusinessPermission, type BusinessAuthEnv } from "../lib/business-auth";
 
 type AiBinding = { run(model: string, input: Record<string, unknown>): Promise<unknown> };
-type Env = {
-  Bindings: { DB: D1Database; JWT_SECRET: string; AI?: AiBinding };
-  Variables: { businessPrincipal: { tenantId: string; role: string }; traceId: string };
+type Env = BusinessAuthEnv & {
+  Bindings: BusinessAuthEnv["Bindings"] & { AI?: AiBinding };
+  Variables: BusinessAuthEnv["Variables"] & { traceId: string };
 };
 const router = new Hono<Env>();
 const MAX_FILES = 5;
