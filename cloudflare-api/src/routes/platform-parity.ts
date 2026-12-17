@@ -8,7 +8,7 @@ type Env = {
 const r = new Hono<Env>();
 const fail = (c:any,status:number,code:string,message:string)=>c.json({success:false,error:{code,message}},status);
 const parse = <T>(v:unknown,fallback:T):T=>{try{return (typeof v==="string"?JSON.parse(v):v) as T ?? fallback;}catch{return fallback;}};
-const uuid=(v:string)=>/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(v);
+const uuid=(v:string)=>/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(v);\nconst splitPresetRate=(rate:number)=>rate? [{name:"CGST",rate:Math.round(rate*500)/1000},{name:"SGST",rate:Math.round(rate*500)/1000}]:[];
 const adminOnly=(c:any)=>c.get("platform").role==="super_admin";
 
 r.use("*",async(c,next)=>{
@@ -306,7 +306,7 @@ r.post("/platform/tax/presets", async c => {
  const now=new Date().toISOString();
  const result=await c.env.DB.batch([
   c.env.DB.prepare("INSERT INTO tax_presets(key,name,hsn_sac,description,sort_order,is_active) VALUES(?,?,?,?,100,1)").bind(b.key,b.name.trim(),b.hsn_sac||null,b.description||null),
-  c.env.DB.prepare("INSERT INTO tax_preset_rates(id,preset_key,effective_from,components,total_rate,note) VALUES(?,?,?,?,?,'Initial rate')").bind(crypto.randomUUID(),b.key,new Date(b.effective_from).toISOString(),JSON.stringify([{name:"VAT",rate:b.rate}]),b.rate)
+  c.env.DB.prepare("INSERT INTO tax_preset_rates(id,preset_key,effective_from,components,total_rate,note) VALUES(?,?,?,?,?,'Initial rate')").bind(crypto.randomUUID(),b.key,new Date(b.effective_from).toISOString(),JSON.stringify(splitPresetRate(b.rate)),b.rate)
  ]);
  if(result.some((x:any)=>!x.success))return fail(c,409,"PRESET_CONFLICT","Could not create tax preset");
  await audit(c,"tax.preset_create",null,{key:b.key,name:b.name.trim(),rate:b.rate});
@@ -322,7 +322,7 @@ r.post("/platform/tax/presets/:key/rates", async c => {
  const effective=new Date(b.effective_from).toISOString();
  if(Date.parse(effective)<Date.now()-5*60*1000)return fail(c,409,"RATE_IN_PAST","A new tax rate cannot start in the past");
  if(await c.env.DB.prepare("SELECT id FROM tax_preset_rates WHERE preset_key=? AND effective_from=?").bind(key,effective).first())return fail(c,409,"RATE_EXISTS","A rate already exists for this effective date");
- const id=crypto.randomUUID(),components=JSON.stringify([{name:"VAT",rate:b.rate}]);
+ const id=crypto.randomUUID(),components=JSON.stringify(splitPresetRate(b.rate));
  const result=await c.env.DB.batch([
   c.env.DB.prepare("INSERT INTO tax_preset_rates(id,preset_key,effective_from,components,total_rate,note) VALUES(?,?,?,?,?,?)").bind(id,key,effective,components,b.rate,b.note||null),
   c.env.DB.prepare("INSERT INTO tax_class_rates(id,tax_class_id,effective_from,components,total_rate,note,source) SELECT lower(hex(randomblob(16))),id,?,?,?,?,'preset' FROM tax_classes WHERE preset_key=? AND follow_preset=1 AND is_active=1").bind(effective,components,b.rate,b.note||null,key)
