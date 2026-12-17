@@ -14,6 +14,7 @@ import offerRoutes from "./routes/offers";
 import publicRoutes from "./routes/public";
 import syncRoutes from "./routes/sync";
 import adminParityRoutes from "./routes/admin-parity";
+import emailParityRoutes from "./routes/email-parity";
 
 type Bindings = {
   DB: D1Database;
@@ -83,6 +84,7 @@ app.route("/api/v1", publicRoutes);
 app.route("/api/v1", syncRoutes);
 app.route("/api/v1", reportRoutes);
 app.route("/api/v1", adminParityRoutes);
+app.route("/api/v1", emailParityRoutes);
 app.route("/api/v1/auth", authLifecycleRoutes);
 app.route("/api/v1/auth", passwordResetRoutes);
 
