@@ -180,6 +180,7 @@ r.get("/platform/subscription-offers",async c=>{
 });
 async function saveSubscriptionOffer(c:any,id:string,body:any,action:string){
  const denied=writeOnly(c);if(denied)return denied;
+ if(body&&typeof body==="object"&&!Array.isArray(body))body={...body,discount_type:body.discount_type??"percent",discount_value:body.discount_value??0,extra_days:body.extra_days??0,min_months:body.min_months??1,new_businesses_only:body.new_businesses_only??false,show_to_owners:body.show_to_owners??true,is_active:body.is_active??true};
  if(!body||typeof body!=="object"||Array.isArray(body)||typeof body.name!=="string"||body.name.trim().length<2||body.name.trim().length>80||
  !["percent","flat","none"].includes(body.discount_type)||typeof body.discount_value!=="number"||!Number.isFinite(body.discount_value)||body.discount_value<0||body.discount_value>1000000||
  !Number.isInteger(body.extra_days)||body.extra_days<0||body.extra_days>730||!Number.isInteger(body.min_months)||body.min_months<1||body.min_months>60||
@@ -188,7 +189,8 @@ async function saveSubscriptionOffer(c:any,id:string,body:any,action:string){
  (body.description!==undefined&&body.description!==null&&(typeof body.description!=="string"||body.description.length>300))||
  (body.max_redemptions!==undefined&&body.max_redemptions!==null&&(!Number.isInteger(body.max_redemptions)||body.max_redemptions<1))||
  (body.plan_keys!==undefined&&body.plan_keys!==null&&(!Array.isArray(body.plan_keys)||body.plan_keys.length>100||!body.plan_keys.every((x:any)=>typeof x==="string"&&x.length<=40)))||
- (body.new_businesses_only!==undefined&&typeof body.new_businesses_only!=="boolean")||(body.show_to_owners!==undefined&&typeof body.show_to_owners!=="boolean")||(body.is_active!==undefined&&typeof body.is_active!=="boolean")||\n (body.starts_at&&Number.isNaN(Date.parse(body.starts_at)))||(body.ends_at&&Number.isNaN(Date.parse(body.ends_at)))||
+ (body.new_businesses_only!==undefined&&typeof body.new_businesses_only!=="boolean")||(body.show_to_owners!==undefined&&typeof body.show_to_owners!=="boolean")||(body.is_active!==undefined&&typeof body.is_active!=="boolean")||
+ (body.starts_at&&Number.isNaN(Date.parse(body.starts_at)))||(body.ends_at&&Number.isNaN(Date.parse(body.ends_at)))||
  (body.starts_at&&body.ends_at&&Date.parse(body.ends_at)<=Date.parse(body.starts_at)))
  return fail(c,422,"VALIDATION_ERROR","Invalid subscription offer details");
  const planKeys=[...new Set((body.plan_keys||[]) as string[])];
