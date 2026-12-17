@@ -20,7 +20,7 @@ r.get("/channels", async (c) => {
   const p = c.get("businessPrincipal");
   const rows = await c.env.DB.prepare("SELECT * FROM sales_channels WHERE tenant_id=? ORDER BY name COLLATE NOCASE").bind(p.tenantId).all<any>();
   if (!rows.success) return err(c, 503, "DATABASE_ERROR", "Could not load sales channels");
-  const canManage = p.role === "owner" || p.role === "manager";
+  const canManage = p.role === "owner";
   return c.json(rows.results.map((row: any) => channelRow(row, canManage)));
 });
 
