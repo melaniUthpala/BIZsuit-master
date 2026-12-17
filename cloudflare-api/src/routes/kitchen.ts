@@ -73,7 +73,7 @@ kitchen.get("/kitchen/tickets", requireBusinessPermission("orders.view"), async 
 
 async function updateTicket(c: Context<BusinessAuthEnv>) {
   const tenantId = c.get("businessPrincipal").tenantId;
-  const id = c.req.param("kot_id");
+  const id = c.req.param("kot_id") || "";
   if (!UUID_RE.test(id)) return c.json({ success: false, error: { code: "VALIDATION_ERROR", message: "Invalid kitchen ticket id" } }, 400);
   const body = await c.req.json<unknown>().catch(() => null);
   if (!body || typeof body !== "object" || Array.isArray(body)) return c.json({ success: false, error: { code: "VALIDATION_ERROR", message: "A JSON object is required" } }, 400);
