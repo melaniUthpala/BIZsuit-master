@@ -10,7 +10,7 @@ async function signed(body: string) {
   const sig=new Uint8Array(await crypto.subtle.sign("HMAC",key,new TextEncoder().encode(body)));
   return Array.from(sig,b=>b.toString(16).padStart(2,"0")).join("");
 }
-function app(channel: any = {enabled:1,webhook_secret:SECRET,price_adjust_pct:0,commission_pct:0,auto_accept:0}) {
+function app(channel: any = {enabled:1,webhook_secret:SECRET,price_adjust_pct:0,commission_pct:0,auto_accept:0}, productPrice=100) {
   const DB={
     prepare(sql:string){return {bind(...values:unknown[]){return {
       async first<T>() {
@@ -18,7 +18,7 @@ function app(channel: any = {enabled:1,webhook_secret:SECRET,price_adjust_pct:0,
         if(sql.includes("FROM orders WHERE tenant_id=? AND channel=?")) return null;
         if(sql.includes("FROM locations")) return {id:"22222222-2222-4222-8222-222222222222"} as T;
         if(sql.includes("RETURNING value")) return {value:1} as T;
-        if(sql.includes("FROM products") && sql.includes("sku")) return {id:"33333333-3333-4333-8333-333333333333",name:"Test product",base_price:100,channel_prices:null,print_to_kitchen:0,is_active:1} as T;
+        if(sql.includes("FROM products") && sql.includes("sku")) return {id:"33333333-3333-4333-8333-333333333333",name:"Test product",base_price:productPrice,channel_prices:null,print_to_kitchen:0,is_active:1} as T;
         return null;
       },
       async all<T>() {return {success:true,results:[] as T[]};},
@@ -54,5 +54,14 @@ describe("signed aggregator webhook",()=>{
     expect(res.status).toBe(201);
     const json=await res.json() as any;
     expect(json).toMatchObject({success:true,created:true,status:"placed",payment_status:"unpaid",total_amount:200});
+  });
+  it("rounds channel markups to whole rupees like the FastAPI channel pricing service",async()=>{
+    const {a,env}=app({enabled:1,webhook_secret:SECRET,price_adjust_pct:8,commission_pct:0,auto_accept:0},249);
+    const body=JSON.stringify(payload);
+    const res=await a.request("/api/v1/integrations/SWIGGY/orders/"+TENANT,{method:"POST",headers:{"X-BIZsuit-Signature":await signed(body)},body},env);
+    expect(res.status).toBe(201);
+    const json=await res.json() as any;
+    // Rs.249 + 8% is Rs.268.92, rounded half-up to Rs.269 per unit.
+    expect(json.total_amount).toBe(538);
   });
 });
