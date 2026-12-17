@@ -41,6 +41,18 @@ describe("Cloudflare API scaffold", () => {
     expect(body).toMatchObject({ status: "degraded", database: "error" });
   });
 
+  it("keeps public menu validation routes accessible without business authentication", async () => {
+    const { env } = envWithDatabase();
+    const response = await app.request("/api/v1/public/not-a-uuid/menu", {}, env);
+    const body = await response.json();
+
+    expect(response.status).toBe(400);
+    expect(body).toMatchObject({
+      success: false,
+      error: { code: "VALIDATION_ERROR", message: "Invalid business or sales channel" },
+    });
+  });
+
   it("returns a structured 404 and trace id", async () => {
     const { env } = envWithDatabase();
     const response = await app.request("/missing", {}, env);
