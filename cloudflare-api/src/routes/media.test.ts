@@ -21,7 +21,7 @@ describe("private R2 media routes", () => {
   it("detects supported image types from file signatures, not MIME headers alone", () => {
     expect(detectImageContentType(new Uint8Array([0xff, 0xd8, 0xff, 0x00]), "image/jpeg")).toBe("image/jpeg");
     expect(detectImageContentType(new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0, 0, 0, 0, 0]), "image/png")).toBe("image/png");
-    expect(detectImageContentType(new Uint8Array([..."RIFFxxxxWEBP"].map((x) => x.charCodeAt(0))), "image/webp")).toBe("image/webp");
+    expect(detectImageContentType(new Uint8Array([..."RIFFxxxxWEBPxxxx"].map((x) => x.charCodeAt(0))), "image/webp")).toBe("image/webp");
     expect(detectImageContentType(new Uint8Array([0xff, 0xd8, 0xff, 0x00]), "image/png")).toBeNull();
     expect(detectImageContentType(new Uint8Array([1, 2, 3, 4]), "image/jpeg")).toBeNull();
     expect(detectImageContentType(new Uint8Array([0xff, 0xd8, 0xff, 0x00]), "image/svg+xml")).toBeNull();
