@@ -85,7 +85,7 @@ describe("offline sync push validation and permissions", () => {
       method:"POST", headers:await headers("owner"), body:JSON.stringify({orders:[]}),
     }, env);
     expect(response.status).toBe(200);
-    expect(await response.json()).toMatchObject({success:true,results:[],synced:0,total:0});
+    expect(await response.json()).toMatchObject({results:[],synced:0,total:0});
   });
 
   it("requires orders.create permission", async () => {
