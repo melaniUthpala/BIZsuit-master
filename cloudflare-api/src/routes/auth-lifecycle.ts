@@ -349,7 +349,11 @@ router.post("/register", async (c) => {
     return c.json(await issueTokens(c,user,membership,membership.session_id));
   } catch(error) {
     await c.env.DB.prepare("DELETE FROM global_users WHERE id=?").bind(user.id).run().catch(()=>undefined);
-    console.error("BIZsuit registration failed",{message:error instanceof Error?error.message:"unknown"});
+    const registrationError=error instanceof Error?error.message:"unknown";
+    console.error("BIZsuit registration failed",{message:registrationError});
+    if(c.env.APP_ENV==="staging") {
+      return c.json({detail:"Registration failed in staging.",debug_error:registrationError},500);
+    }
     return jsonError(c,500,"Registration could not be completed. Please try again.");
   }
 });
