@@ -2,7 +2,7 @@ import { Hono, type Context } from "hono";
 import { requireBusinessAuth, requireBusinessPermission, type BusinessAuthEnv } from "../lib/business-auth";
 
 const catalog = new Hono<BusinessAuthEnv>();
-catalog.use("*", requireBusinessAuth, requireBusinessPermission("menu.view"));
+catalog.use("/catalog/*", requireBusinessAuth, requireBusinessPermission("menu.view"));
 
 catalog.get("/catalog/categories", async (c) => {
   const tenantId = c.get("businessPrincipal").tenantId;
