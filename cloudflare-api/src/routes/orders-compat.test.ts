@@ -1,6 +1,6 @@
 import { Hono } from "hono";
 import { describe, expect, it } from "vitest";
-import compat from "./orders-compat";
+import compat, { serializeOrderItem } from "./orders-compat";
 import { signBizSuitToken, type BizSuitTokenClaims } from "../lib/jwt";
 
 const SECRET = "orders-compat-test-secret-at-least-32-characters";
@@ -44,6 +44,11 @@ async function authHeaders() {
 }
 
 describe("frontend-compatible order routes", () => {
+  it("serializes the stored item subtotal as the mobile line total", () => {
+    expect(serializeOrderItem({ id: "line-1", quantity: 1, unit_price: 1519, subtotal: 1519 })).toMatchObject({ line_total: 1519 });
+    expect(serializeOrderItem({ id: "line-2", quantity: 2, unit_price: 100, subtotal: 200 })).toMatchObject({ line_total: 200 });
+    expect(serializeOrderItem({ id: "line-3", subtotal: 0 })).toMatchObject({ line_total: 0 });
+  });
   it("rejects unauthenticated item additions", async () => {
     const { app, env } = makeApp();
     const response = await app.request("/api/v1/orders/33333333-3333-4333-8333-333333333333/items", {
