@@ -63,7 +63,16 @@ const payrollItem = (row: Record<string, unknown>) => {
   };
 };
 
-ops.use("*", requireBusinessAuth);
+ops.use("/staff", requireBusinessAuth);
+ops.use("/staff/*", requireBusinessAuth);
+ops.use("/attendance", requireBusinessAuth);
+ops.use("/attendance/*", requireBusinessAuth);
+ops.use("/leave", requireBusinessAuth);
+ops.use("/leave/*", requireBusinessAuth);
+ops.use("/leave-requests", requireBusinessAuth);
+ops.use("/leave-requests/*", requireBusinessAuth);
+ops.use("/payroll", requireBusinessAuth);
+ops.use("/payroll/*", requireBusinessAuth);
 
 // Staff directory: return the same raw-array shape consumed by teamApi.staff().
 ops.get("/staff", requireBusinessPermission("staff.view"), async (c) => {
