@@ -28,7 +28,7 @@ async function cartForOrder(c:any,id:string) {
   return {ok:true as const,order,body:{items:rows.results.map((x:any)=>({product_id:x.product_id,variant_id:x.variant_id,quantity:Number(x.quantity)})),channel:order.channel||"POS",order_type:orderTypes[order.type]||"TAKEAWAY",customer_id:order.customer_id||null}};
 }
 
-router.get("/orders/:id/offers",requireBusinessPermission("offers.apply"),async c=>{
+router.get("/orders/:id/offers",requireBusinessAuth, requireBusinessPermission("offers.apply"),async c=>{
   const id=c.req.param("id");if(!UUID.test(id))return c.json({success:false,error:{code:"VALIDATION_ERROR",message:"Invalid order id"}},400);
   const cart=await cartForOrder(c,id);if(!cart.ok)return cart.error;
   const response=await evaluate(c,cart.body);const body=await response.json().catch(()=>null) as any;
@@ -36,7 +36,7 @@ router.get("/orders/:id/offers",requireBusinessPermission("offers.apply"),async 
   return c.json((body?.offers||[]).map((item:any)=>({...item,applied:item.offer_id===cart.order.offer_id})));
 });
 
-router.post("/orders/:id/offer",requireBusinessPermission("offers.apply"),async c=>{
+router.post("/orders/:id/offer",requireBusinessAuth, requireBusinessPermission("offers.apply"),async c=>{
   const id=c.req.param("id"),tenant=c.get("businessPrincipal").tenantId;
   if(!UUID.test(id))return c.json({success:false,error:{code:"VALIDATION_ERROR",message:"Invalid order id"}},400);
   const input=await c.req.json<any>().catch(()=>null);
@@ -82,7 +82,7 @@ router.post("/orders/:id/offer",requireBusinessPermission("offers.apply"),async 
 });
 
 const esc=(s:string)=>s.replace(/[&<>"']/g,x=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[x]!));
-router.post("/offers/:id/announce",requireBusinessPermission("offers.manage"),requireBusinessPermission("email.manage"),async c=>{
+router.post("/offers/:id/announce",requireBusinessAuth,requireBusinessPermission("offers.manage"),requireBusinessPermission("email.manage"),async c=>{
   const tenant=c.get("businessPrincipal").tenantId,id=c.req.param("id");
   if(!UUID.test(id))return c.json({success:false,error:{code:"VALIDATION_ERROR",message:"Invalid offer id"}},400);
   if(!c.env.RESEND_API_KEY||!c.env.EMAIL_FROM)return c.json({success:false,error:{code:"EMAIL_NOT_CONFIGURED",message:"Set RESEND_API_KEY and EMAIL_FROM before sending"}},503);
