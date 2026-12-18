@@ -17,16 +17,119 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: bizsuit-staging-apk-release
+  cancel-in-progress: false
+
 jobs:
+  staging-backend:
+    name: Deploy and verify Cloudflare staging backend
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: cloudflare-api
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+
+      - name: Setup Node
+        uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: cloudflare-api/package-lock.json
+
+      - name: Install dependencies
+        run: npm ci --no-audit --no-fund
+
+      - name: Verify Worker code
+        run: |
+          npm run typecheck
+          npm test
+
+      - name: Validate staging credentials and target
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          BIZSUIT_JWT_SECRET: ${{ secrets.BIZSUIT_JWT_SECRET }}
+          API_URL: ${{ inputs.api_url }}
+        run: |
+          test "$API_URL" = "https://bizsuit-api-staging.melaniuthpala97.workers.dev/api/v1" || {
+            echo "Only the isolated staging API may be used by this review build."
+            exit 1
+          }
+          test -n "$CLOUDFLARE_API_TOKEN" || { echo "Missing CLOUDFLARE_API_TOKEN"; exit 1; }
+          test -n "$CLOUDFLARE_ACCOUNT_ID" || { echo "Missing CLOUDFLARE_ACCOUNT_ID"; exit 1; }
+          test -n "$BIZSUIT_JWT_SECRET" || { echo "Missing BIZSUIT_JWT_SECRET"; exit 1; }
+          test "${#BIZSUIT_JWT_SECRET}" -ge 32 || { echo "BIZSUIT_JWT_SECRET must be at least 32 characters"; exit 1; }
+
+      - name: Ensure isolated staging R2 bucket exists
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          if ! npx wrangler r2 bucket list | grep -q "bizsuit-media-staging"; then
+            npx wrangler r2 bucket create bizsuit-media-staging
+          fi
+
+      - name: Apply migrations to isolated staging D1 only
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: npx wrangler d1 migrations apply bizsuit-staging-db --remote --config wrangler.staging.toml
+
+      - name: Deploy isolated staging Worker
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: npx wrangler deploy --config wrangler.staging.toml
+
+      - name: Configure staging Worker secrets
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          BIZSUIT_JWT_SECRET: ${{ secrets.BIZSUIT_JWT_SECRET }}
+          RESEND_API_KEY: ${{ secrets.RESEND_API_KEY }}
+          EMAIL_FROM: ${{ secrets.EMAIL_FROM }}
+        run: |
+          printf '%s' "$BIZSUIT_JWT_SECRET" | npx wrangler secret put JWT_SECRET --config wrangler.staging.toml
+          if [ -n "$RESEND_API_KEY" ] && [ -n "$EMAIL_FROM" ]; then
+            printf '%s' "$RESEND_API_KEY" | npx wrangler secret put RESEND_API_KEY --config wrangler.staging.toml
+            printf '%s' "$EMAIL_FROM" | npx wrangler secret put EMAIL_FROM --config wrangler.staging.toml
+            echo "Staging password-reset email provider configured."
+          else
+            echo "::warning::RESEND_API_KEY and EMAIL_FROM GitHub Actions secrets are not both configured; password-reset email delivery will remain disabled in staging."
+          fi
+
+      - name: Verify staging Worker health
+        run: |
+          HEALTH_URL="https://bizsuit-api-staging.melaniuthpala97.workers.dev/health"
+          for attempt in $(seq 1 12); do
+            if curl --fail --silent --show-error "$HEALTH_URL" --output /tmp/bizsuit-staging-health.json; then
+              if node -e 'const fs=require("node:fs");const h=JSON.parse(fs.readFileSync("/tmp/bizsuit-staging-health.json","utf8"));if(h.status!=="ok"||h.database!=="ok"||h.service!=="bizsuit")process.exit(1);console.log(JSON.stringify(h));'; then
+                exit 0
+              fi
+            fi
+            sleep 5
+          done
+          echo "Staging Worker health check failed."
+          exit 1
+
+      - name: Run registration, catalog, orders, payments and R2 staging E2E
+        env:
+          STAGING_API_URL: "https://bizsuit-api-staging.melaniuthpala97.workers.dev/api/v1"
+        run: node scripts/staging-smoke.mjs
+
   android-apk:
     name: Build signed BIZsuit APK for Cloudflare staging
+    needs: staging-backend
     runs-on: ubuntu-latest
     timeout-minutes: 90
     steps:
       - name: Checkout
         uses: actions/checkout@v5
 
-      - name: Validate staging API and build inputs
+      - name: Validate Android build inputs
         env:
           API_URL: ${{ inputs.api_url }}
           VERSION_CODE: ${{ inputs.version_code }}
@@ -34,15 +137,13 @@ jobs:
           python3 - <<'PY'
           import os, re
           from urllib.parse import urlparse
-          value = os.environ["API_URL"].strip().rstrip("/")
-          parsed = urlparse(value)
-          expected_host = "bizsuit-api-staging.melaniuthpala97.workers.dev"
-          if parsed.scheme != "https" or parsed.hostname != expected_host or parsed.path != "/api/v1":
-              raise SystemExit("api_url must be the isolated BIZsuit staging Worker URL ending in /api/v1")
-          if not re.fullmatch(r"[1-9][0-9]*", os.environ["VERSION_CODE"]):
-              raise SystemExit("version_code must be a positive integer")
+          value=os.environ["API_URL"].strip().rstrip("/")
+          parsed=urlparse(value)
+          if parsed.scheme!="https" or parsed.hostname!="bizsuit-api-staging.melaniuthpala97.workers.dev" or parsed.path!="/api/v1":
+              raise SystemExit("APK must target the isolated BIZsuit staging Worker.")
+          if not re.fullmatch(r"[1-9][0-9]*",os.environ["VERSION_CODE"]):
+              raise SystemExit("version_code must be a positive integer.")
           PY
-          curl --fail --silent --show-error "https://bizsuit-api-staging.melaniuthpala97.workers.dev/health"
 
       - name: Build Android image
         run: docker build -f frontend/android.Dockerfile -t bizsuit-android-build frontend
