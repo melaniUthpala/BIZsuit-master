@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import app from "../index";
-import { detectImageContentType, mediaObjectKey } from "./media";
+import { decodeMediaBase64, detectImageContentType, encodeMediaBase64, mediaObjectKey } from "./media";
 
 const env = {
   DB: {} as D1Database,
@@ -8,7 +8,7 @@ const env = {
   APP_ENV: "test",
 } as never;
 
-describe("private R2 media routes", () => {
+describe("private KV media routes", () => {
   it.each([
     ["POST", "/api/v1/media/upload"],
     ["GET", "/api/v1/media/00000000-0000-4000-8000-000000000000"],
@@ -27,7 +27,7 @@ describe("private R2 media routes", () => {
     expect(detectImageContentType(new Uint8Array([0xff, 0xd8, 0xff, 0x00]), "image/svg+xml")).toBeNull();
   });
 
-  it("always namespaces media objects by tenant", () => {
+  it("round-trips image bytes through base64 storage encoding", () => {\n    const source = new Uint8Array([0, 1, 2, 127, 128, 255]);\n    expect(decodeMediaBase64(encodeMediaBase64(source))).toEqual(source);\n  });\n\n  it("always namespaces media objects by tenant", () => {
     expect(mediaObjectKey("tenant-a", "object-1")).toBe("tenant-a/object-1");
     expect(mediaObjectKey("tenant-b", "object-1")).not.toBe(mediaObjectKey("tenant-a", "object-1"));
   });
