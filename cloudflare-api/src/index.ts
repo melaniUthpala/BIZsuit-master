@@ -83,6 +83,9 @@ app.use("*", async (c, next) => {
   c.header("Referrer-Policy", "strict-origin-when-cross-origin");
 });
 
+// Public authentication and password-reset endpoints must precede protected route modules.
+app.route("/api/v1/auth", passwordResetRoutes);
+app.route("/api/v1/auth", authLifecycleRoutes);
 app.route("/api/v1", publicRoutes);
 app.route("/api/v1", catalogRoutes);
 app.route("/api/v1", inventoryRoutes);
@@ -108,8 +111,6 @@ app.route("/api/v1", mediaRoutes);
 app.route("/api/v1", ownerWatchRoutes);
 app.route("/api/v1", integrationsRoutes);
 app.route("/api/v1", subscriptionRoutes);
-app.route("/api/v1/auth", passwordResetRoutes);
-app.route("/api/v1/auth", authLifecycleRoutes);
 
 app.get("/", (c) =>
   c.json({
