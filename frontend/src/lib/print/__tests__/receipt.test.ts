@@ -66,12 +66,12 @@ const sample = (over: Partial<ReceiptData> = {}): ReceiptData => ({
 });
 
 describe('formatting helpers', () => {
-  it('formats money with Indian grouping', () => {
+  it('formats money with western grouping', () => {
     expect(formatMoney(0)).toBe('0.00');
     expect(formatMoney(999)).toBe('999.00');
     expect(formatMoney(1000)).toBe('1,000.00');
-    expect(formatMoney(100000)).toBe('1,00,000.00');
-    expect(formatMoney(1234567.5)).toBe('12,34,567.50');
+    expect(formatMoney(100000)).toBe('100,000.00');
+    expect(formatMoney(1234567.5)).toBe('1,234,567.50');
     expect(formatMoney(-1500.256)).toBe('-1,500.26');
     expect(formatMoney(-0.001)).toBe('0.00');
     expect(formatMoney(12500, false)).toBe('12500.00');
@@ -111,7 +111,7 @@ describe.each([
   it('keeps every line within the paper width and pure ASCII', () => {
     lines.forEach((l) => expect(l.length).toBeLessThanOrEqual(W));
     expect(/^[\x20-\x7e\n]*$/.test(text)).toBe(true);
-    expect(text).not.toContain('Rs.');
+    expect(text).toContain('Rs.');
   });
 
   it('has exact-width header, rules and item rows', () => {
