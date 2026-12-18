@@ -5,7 +5,8 @@ const kitchen = new Hono<BusinessAuthEnv>();
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const STATUSES = ["pending", "preparing", "ready", "served", "cancelled"] as const;
 type TicketStatus = typeof STATUSES[number];
-kitchen.use("*", requireBusinessAuth);
+kitchen.use("/kitchen/*", requireBusinessAuth);
+kitchen.use("/kots/*", requireBusinessAuth);
 
 kitchen.get("/kitchen/tickets", requireBusinessPermission("orders.view"), async (c) => {
   const tenantId = c.get("businessPrincipal").tenantId;
