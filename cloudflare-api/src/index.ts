@@ -100,13 +100,15 @@ app.route("/api/v1", offerRoutes);
 app.route("/api/v1", syncRoutes);
 app.route("/api/v1", reportCompatRoutes);
 app.route("/api/v1", reportRoutes);
+// Mount UUID-based KV media routes before the legacy wildcard /media/*
+// compatibility routes so private KV objects are not shadowed by the old R2 handler.
+app.route("/api/v1", mediaRoutes);
 app.route("/api/v1", adminParityRoutes);
 app.route("/api/v1", emailParityRoutes);
 app.route("/api/v1", taxRoutes);
 app.route("/api/v1", channelOwnerParityRoutes);
 app.route("/api/v1", platformParityRoutes);
 app.route("/api/v1", aiMenuRoutes);
-app.route("/api/v1", mediaRoutes);
 app.route("/api/v1", ownerWatchRoutes);
 app.route("/api/v1", integrationsRoutes);
 app.route("/api/v1", subscriptionRoutes);
