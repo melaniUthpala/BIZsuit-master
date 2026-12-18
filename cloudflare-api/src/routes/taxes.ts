@@ -28,7 +28,7 @@ const recordAudit = async (c: any, action: string, entityId: string | null, summ
     .bind(crypto.randomUUID(), p.tenantId, p.staffId, p.role, action, "tax_class", entityId, summary, details ? JSON.stringify(details) : null).run();
 };
 
-r.use("*", requireBusinessAuth);
+r.use("/taxes", requireBusinessAuth);r.use("/taxes/*", requireBusinessAuth);
 
 async function overview(c: any) {
   const tenant = c.get("businessPrincipal").tenantId;

@@ -3,7 +3,8 @@ import { requireBusinessAuth, type BusinessAuthEnv } from "../lib/business-auth"
 import { evaluateOfflineOffer } from "../lib/offline-offers";
 
 const sync = new Hono<BusinessAuthEnv>();
-sync.use("*", requireBusinessAuth);
+sync.use("/sync", requireBusinessAuth);
+sync.use("/sync/*", requireBusinessAuth);
 
 type Row = Record<string, unknown>;
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;

@@ -35,7 +35,7 @@ const eventItem = (row: any) => ({
 const fail = (c: any, status: number, code: string, message: string) =>
  c.json({ success: false, error: { code, message } }, status);
 
-r.use("*", requireBusinessAuth);
+r.use("/owner/*", requireBusinessAuth);
 r.get("/owner/watch/events", requireBusinessRoles("owner"), async c => {
  const now = new Date(), end = dateValue(c.req.query("date_to"), now);
  const start = dateValue(c.req.query("date_from"), new Date(now.getTime() - 7 * 86400000));

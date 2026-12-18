@@ -35,9 +35,9 @@ if [[ "$API_URL" =~ ^https?://(localhost|127\.0\.0\.1|0\.0\.0\.0|10\.0\.2\.2)(:|
   exit 1
 fi
 HEALTH_URL="${API_URL%/api/v1}/health"
-echo "==> Checking the configured FastAPI server: $HEALTH_URL"
+echo "==> Checking the configured BIZsuit API: $HEALTH_URL"
 HEALTH_JSON=$(curl -fsS --max-time 15 "$HEALTH_URL") || {
-  echo "ERROR: BIZsuit API health check failed. Start/deploy the backend and check APK_API_URL."
+  echo "ERROR: BIZsuit API health check failed. Confirm the staging Worker is deployed and its D1 database is healthy."
   exit 1
 }
 python3 - "$HEALTH_JSON" <<'PY'
@@ -46,11 +46,16 @@ try:
     data = json.loads(sys.argv[1])
 except Exception:
     raise SystemExit("ERROR: API /health did not return valid JSON.")
-if data.get("status") != "ok" or data.get("checks", {}).get("database") != "ok" or not data.get("version"):
-    raise SystemExit("ERROR: API is not a healthy FastAPI BIZsuit server with a working database.")
+if data.get("status") != "ok" or data.get("database") != "ok":
+    raise SystemExit("ERROR: BIZsuit API or its database is unhealthy.")
 if data.get("runtime") == "cloudflare-workers":
-    raise SystemExit("ERROR: The current mobile app still requires the FastAPI API contract; do not build against the incomplete Worker.")
-print("    API healthy · version", data["version"], "· database", data["checks"]["database"])
+    if data.get("service") != "bizsuit":
+        raise SystemExit("ERROR: Unexpected Cloudflare Worker health response.")
+    print("    Cloudflare Worker healthy · D1 database", data["database"])
+else:
+    if data.get("checks", {}).get("database") != "ok" or not data.get("version"):
+        raise SystemExit("ERROR: FastAPI health response is missing a healthy database or version.")
+    print("    FastAPI healthy · version", data["version"], "· database", data["checks"]["database"])
 PY
 
 echo "==> Copying sources"

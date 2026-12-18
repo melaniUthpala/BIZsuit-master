@@ -18,7 +18,13 @@ const obj=(v:unknown):Record<string,unknown>|null=>v&&typeof v==="object"&&!Arra
 const bad=(c:any,s:400|403|404|409|413|422|503,code:string,message:string)=>c.json({success:false,error:{code,message}},s);
 const uuid=(s:string)=>/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(s);
 const email=(v:unknown)=>typeof v==="string"&&v.length<255&&/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v);
-r.use("*",requireBusinessAuth);
+r.use("/access/*",requireBusinessAuth);
+r.use("/roles",requireBusinessAuth);r.use("/roles/*",requireBusinessAuth);
+r.use("/staff",requireBusinessAuth);r.use("/staff/*",requireBusinessAuth);
+r.use("/audit",requireBusinessAuth);r.use("/audit/*",requireBusinessAuth);
+r.use("/modules",requireBusinessAuth);
+r.use("/media/*",requireBusinessAuth);
+r.use("/settings",requireBusinessAuth);
 
 // Access and permission catalogue
 r.get("/access/me",async c=>{

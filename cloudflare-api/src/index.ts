@@ -2,14 +2,17 @@ import { Hono } from "hono";
 import { cors } from "hono/cors";
 import catalogRoutes from "./routes/catalog";
 import inventoryRoutes from "./routes/inventory";
+import orderCompatRoutes from "./routes/orders-compat";
 import orderRoutes from "./routes/orders";
 import customerRoutes from "./routes/customers";
 import staffOpsRoutes from "./routes/staff-ops";
+import reportCompatRoutes from "./routes/reports-compat";
 import reportRoutes from "./routes/reports";
 import passwordResetRoutes from "./routes/password-reset";
 import authLifecycleRoutes from "./routes/auth-lifecycle";
 import tableRoutes from "./routes/tables";
 import kitchenRoutes from "./routes/kitchen";
+import offerCompatRoutes from "./routes/offers-compat";
 import offerRoutes from "./routes/offers";
 import publicRoutes from "./routes/public";
 import syncRoutes from "./routes/sync";
@@ -44,8 +47,6 @@ type Variables = {
 
 const app = new Hono<{ Bindings: Bindings; Variables: Variables }>();
 
-// Keep browser clients compatible with the FastAPI contract while restricting
-// credentialed access to an explicit origin allowlist.
 app.use(
   "*",
   cors({
@@ -82,16 +83,23 @@ app.use("*", async (c, next) => {
   c.header("Referrer-Policy", "strict-origin-when-cross-origin");
 });
 
+// Public authentication and password-reset endpoints must precede protected route modules.
+app.route("/api/v1/auth", passwordResetRoutes);
+app.route("/api/v1/auth", authLifecycleRoutes);
 app.route("/api/v1", publicRoutes);
 app.route("/api/v1", catalogRoutes);
 app.route("/api/v1", inventoryRoutes);
+// Register the FastAPI-compatible order endpoints before the lower-level Worker routes.
+app.route("/api/v1", orderCompatRoutes);
 app.route("/api/v1", orderRoutes);
 app.route("/api/v1", customerRoutes);
 app.route("/api/v1", staffOpsRoutes);
 app.route("/api/v1", tableRoutes);
 app.route("/api/v1", kitchenRoutes);
+app.route("/api/v1", offerCompatRoutes);
 app.route("/api/v1", offerRoutes);
 app.route("/api/v1", syncRoutes);
+app.route("/api/v1", reportCompatRoutes);
 app.route("/api/v1", reportRoutes);
 app.route("/api/v1", adminParityRoutes);
 app.route("/api/v1", emailParityRoutes);
@@ -103,8 +111,6 @@ app.route("/api/v1", mediaRoutes);
 app.route("/api/v1", ownerWatchRoutes);
 app.route("/api/v1", integrationsRoutes);
 app.route("/api/v1", subscriptionRoutes);
-app.route("/api/v1/auth", authLifecycleRoutes);
-app.route("/api/v1/auth", passwordResetRoutes);
 
 app.get("/", (c) =>
   c.json({
@@ -152,7 +158,6 @@ app.notFound((c) =>
 );
 
 app.onError((error, c) => {
-  // Keep internal exception details out of API responses.
   console.error("BIZsuit API error", {
     traceId: c.get("traceId"),
     message: error.message,

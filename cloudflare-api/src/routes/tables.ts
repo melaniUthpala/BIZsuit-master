@@ -4,7 +4,8 @@ import { requireBusinessAuth, requireBusinessPermission, type BusinessAuthEnv } 
 const tables = new Hono<BusinessAuthEnv>();
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const clean = (value: unknown, max: number) => typeof value === "string" ? value.trim().slice(0, max) : "";
-tables.use("*", requireBusinessAuth);
+tables.use("/tables", requireBusinessAuth);
+tables.use("/tables/*", requireBusinessAuth);
 
 tables.get("/tables", requireBusinessPermission("tables.view"), async (c) => {
   const tenantId = c.get("businessPrincipal").tenantId;

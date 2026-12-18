@@ -7,7 +7,8 @@ const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-
 const TYPES = ["percent", "flat", "free_item"] as const;
 const KINDS = ["bill", "items", "loyalty"] as const;
 const FIELDS = "id,name,description,code,kind,benefit_type,benefit_value,max_discount,free_product_id,free_quantity,min_order_amount,product_ids,category_ids,min_visits,visits_window_days,channels,order_types,days_of_week,start_time,end_time,starts_at,ends_at,auto_apply,is_active,priority,max_uses_total,max_uses_per_customer,uses_count,notify_email,created_by,created_at,updated_at";
-offers.use("*", requireBusinessAuth);
+offers.use("/offers", requireBusinessAuth);
+offers.use("/offers/*", requireBusinessAuth);
 
 function decode(value: unknown) { if (typeof value !== "string") return []; try { const parsed=JSON.parse(value); return Array.isArray(parsed)?parsed:[]; } catch { return []; } }
 function describe(row: Record<string, unknown>) {

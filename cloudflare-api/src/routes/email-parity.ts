@@ -16,7 +16,7 @@ const fail=(c:any,s:number,code:string,message:string)=>c.json({success:false,er
 const email=(v:unknown)=>typeof v==="string"&&v.length<255&&/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v);
 const esc=(s:string)=>s.replace(/[&<>"']/g,x=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[x]!));
 const fill=(s:string,v:Record<string,string>)=>s.replace(/\{([a-z_]+)\}/g,(_m,k)=>v[k]??"{"+k+"}");
-r.use("*",requireBusinessAuth);
+r.use("/email",requireBusinessAuth);r.use("/email/*",requireBusinessAuth);
 r.get("/email/status",requireBusinessPermission("email.manage"),async c=>c.json({configured:!!(c.env.RESEND_API_KEY&&c.env.EMAIL_FROM),placeholders:placeholders.map(key=>({key,description:key.replaceAll("_"," ")}))}));
 r.get("/email/templates",requireBusinessPermission("email.manage"),async c=>{
  const tenant=c.get("businessPrincipal").tenantId,rows=await c.env.DB.prepare("SELECT * FROM email_templates WHERE tenant_id=?").bind(tenant).all<any>(),map=new Map(rows.results.map((x:any)=>[x.key,x]));

@@ -2,7 +2,8 @@ import { Hono } from "hono";
 import { requireBusinessAuth, type BusinessAuthEnv } from "../lib/business-auth";
 
 const router = new Hono<BusinessAuthEnv>();
-router.use("*", requireBusinessAuth);
+router.use("/subscription", requireBusinessAuth);
+router.use("/subscription/*", requireBusinessAuth);
 
 const fail = (c: any, status: number, code: string, message: string) =>
   c.json({ success: false, error: { code, message } }, status);

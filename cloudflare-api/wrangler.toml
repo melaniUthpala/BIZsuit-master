@@ -18,6 +18,10 @@ migrations_dir = "migrations"
 binding = "CACHE"
 id = "084b08b9583742a5a63b1077424dc1d9"
 
+[[r2_buckets]]
+binding = "MEDIA"
+bucket_name = "bizsuit-media"
+
 # Workers AI powers the optional AI menu scanner. First use requires accepting the model license.
 [ai]
 binding = "AI"
@@ -26,9 +30,8 @@ binding = "AI"
 # 01:00 Asia/Colombo (UTC+05:30) daily.
 crons = ["30 19 * * *"]
 
-# R2 is optional and is intentionally not bound until a bucket is provisioned.
 # Add JWT_SECRET with: npx wrangler secret put JWT_SECRET
-# Never commit production secrets to Git.
+# Never commit production secrets to Git. Create bizsuit-media before a production deploy.
 
 # Isolated staging environment. Production bindings above remain unchanged.
 [env.staging]
@@ -49,6 +52,10 @@ migrations_dir = "migrations"
 [[env.staging.kv_namespaces]]
 binding = "CACHE"
 id = "6232387d3db84662a0feaca0113fc4a1"
+
+[[env.staging.r2_buckets]]
+binding = "MEDIA"
+bucket_name = "bizsuit-media-staging"
 
 [env.staging.ai]
 binding = "AI"
