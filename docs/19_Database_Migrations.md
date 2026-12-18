@@ -1,3 +1,7 @@
+> **Database migration update — 18 Dec 2026:** This guide's `backend/manage.py` and Alembic commands apply to the legacy PostgreSQL backend. The Cloudflare staging backend has a separate D1 schema/migration workflow managed through Wrangler and GitHub Actions. Never run destructive Alembic reset commands against production, and do not assume applying the D1 migration proves PostgreSQL schema/data parity. Production data export/import and reconciliation remain incomplete.
+
+---
+
 > **Current build status**
 >
 > This note overrides older feature descriptions below where they conflict with the current build:
