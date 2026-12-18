@@ -37,7 +37,6 @@ type Bindings = {
   JWT_SECRET: string;
   RESEND_API_KEY?: string;
   EMAIL_FROM?: string;
-  MEDIA?: R2Bucket;
   AI?: { run(model: string, input: Record<string, unknown>): Promise<unknown> };
 };
 
