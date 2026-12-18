@@ -58,17 +58,25 @@ try {
       category_id: category.body.id,
       unit: "pcs",
       is_active: true,
-      print_to_kitchen: false,
+      print_to_kitchen: true,
       track_stock: false,
     }),
   });
   if (!product.body?.id) throw new Error("Catalog product creation failed");
   console.log("PASS: category and product creation");
 
+  const table = await call("/tables", {
+    method: "POST",
+    body: JSON.stringify({ table_number: `SMOKE-${crypto.randomUUID().slice(0, 6)}`, section: "Smoke", capacity: 2 }),
+  });
+  const tableId = table.body?.item?.id;
+  if (!tableId) throw new Error("Table creation did not return a table id");
+
   const order = await call("/orders", {
     method: "POST",
     body: JSON.stringify({
-      order_type: "TAKEAWAY",
+      order_type: "DINE_IN",
+      table_id: tableId,
       customer_name: "Staging Smoke Customer",
       customer_phone: ownerA.phone,
       items: [{ product_id: product.body.id, quantity: 1 }],
@@ -76,7 +84,24 @@ try {
   });
   const orderId = order.body?.id;
   if (!orderId || Number(order.body.total_amount) !== 100) throw new Error("Frontend-compatible order creation returned an unexpected order");
-  console.log("PASS: order creation and customer association");
+  console.log("PASS: dine-in order creation and customer association");
+
+  const occupied = await call("/tables");
+  if (!Array.isArray(occupied.body?.items) || occupied.body.items.find((x) => x.id === tableId)?.status !== "occupied") {
+    throw new Error("A table with an active dine-in order was not marked occupied");
+  }
+  const kitchen = await call("/kitchen/tickets?status=active");
+  const ticket = kitchen.body?.items?.find((x) => x.order_id === orderId);
+  if (!ticket?.id || !Array.isArray(ticket.items) || !ticket.items.some((x) => x.name === "Staging smoke item")) {
+    throw new Error("Kitchen did not receive the kitchen-enabled dine-in order");
+  }
+  for (const status of ["preparing", "ready", "served"]) {
+    const updated = await call(`/kitchen/tickets/${encodeURIComponent(ticket.id)}/status`, {
+      method: "PUT", body: JSON.stringify({ status }),
+    });
+    if (updated.body?.status !== status) throw new Error(`Kitchen ticket did not transition to ${status}`);
+  }
+  console.log("PASS: table occupancy and Kitchen KOT status lifecycle");
 
   const added = await call(`/orders/${encodeURIComponent(orderId)}/items`, {
     method: "POST",
@@ -108,6 +133,61 @@ try {
     throw new Error("Order detail response did not match the frontend contract");
   }
   console.log("PASS: cash payment, order settlement, order list and detail");
+
+  const freeTable = await call("/tables");
+  if (freeTable.body?.items?.find((x) => x.id === tableId)?.status !== "free") {
+    throw new Error("A paid dine-in order did not release its table");
+  }
+
+  const offlineId = crypto.randomUUID();
+  const offlinePayload = {
+    id: offlineId,
+    order_type: "TAKEAWAY",
+    channel: "POS",
+    items: [{ product_id: product.body.id, quantity: 1 }],
+    payments: [],
+    send_to_kitchen: true,
+    created_at: new Date().toISOString(),
+  };
+  const firstSync = await call("/sync/push", { method: "POST", body: JSON.stringify({ orders: [offlinePayload] }) });
+  const firstResult = firstSync.body?.results?.[0];
+  if (firstResult?.id !== offlineId || firstResult?.status !== "ok" || firstResult?.created !== true) {
+    throw new Error(`Offline order did not sync: ${JSON.stringify(firstResult)}`);
+  }
+  const secondSync = await call("/sync/push", { method: "POST", body: JSON.stringify({ orders: [offlinePayload] }) });
+  const secondResult = secondSync.body?.results?.[0];
+  if (secondResult?.id !== offlineId || secondResult?.status !== "ok" || secondResult?.created !== false) {
+    throw new Error("Retrying an offline order created a duplicate instead of returning the existing order");
+  }
+  const offlineKitchen = await call("/kitchen/tickets?status=active");
+  if (!offlineKitchen.body?.items?.some((x) => x.order_id === offlineId)) {
+    throw new Error("A successfully synchronized offline kitchen order did not appear in Kitchen");
+  }
+  console.log("PASS: offline bill synchronization, idempotent retry and offline KOT delivery");
+
+  const invalidDelivery = await fetch(`${base}/orders`, {
+    method: "POST",
+    headers: { Authorization: `Bearer ${accessToken}`, "Content-Type": "application/json" },
+    body: JSON.stringify({ order_type: "DELIVERY", items: [{ product_id: product.body.id, quantity: 1 }] }),
+  });
+  const invalidDeliveryBody = await invalidDelivery.json().catch(() => ({}));
+  if (invalidDelivery.status !== 400 || !String(invalidDeliveryBody?.error?.message || "").includes("customer name and phone")) {
+    throw new Error("Delivery without customer name/phone was not rejected with the expected validation");
+  }
+  const validDelivery = await call("/orders", {
+    method: "POST",
+    body: JSON.stringify({
+      order_type: "DELIVERY",
+      customer_name: "Staging Delivery Customer",
+      customer_phone: ownerA.phone,
+      delivery_address: "Staging address, Colombo, Sri Lanka",
+      items: [{ product_id: product.body.id, quantity: 1 }],
+    }),
+  });
+  if (!validDelivery.body?.id || Number(validDelivery.body.total_amount) !== 100) {
+    throw new Error("Valid delivery order was not created with the expected total");
+  }
+  console.log("PASS: delivery customer validation and valid delivery creation");
 
   const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/7WQAAAAASUVORK5CYII=", "base64");
   const form = new FormData();
