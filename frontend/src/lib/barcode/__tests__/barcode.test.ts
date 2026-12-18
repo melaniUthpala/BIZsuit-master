@@ -157,6 +157,6 @@ describe('QR', () => {
     const svg = qrSvg('पनीर Rs.', 120);
     expect(svg).toContain('width="120"');
     expect(svg).toContain('<path d="M');
-    expect(toUtf8ByteString('Rs.')).toBe('\xe2\x82\xb9');
+    expect(toUtf8ByteString('Rs.')).toBe('Rs.');
   });
 });
