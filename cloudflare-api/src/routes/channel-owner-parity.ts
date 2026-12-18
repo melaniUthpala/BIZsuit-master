@@ -13,7 +13,9 @@ const channelRow = (row: any, secret = false) => ({
 });
 const secretValue = () => Array.from(crypto.getRandomValues(new Uint8Array(32)), (b) => b.toString(16).padStart(2, "0")).join("");
 
-r.use("*", requireBusinessAuth);
+r.use("/channels", requireBusinessAuth);r.use("/channels/*", requireBusinessAuth);
+r.use("/brands", requireBusinessAuth);r.use("/brands/*", requireBusinessAuth);
+r.use("/owner/*", requireBusinessAuth);
 
 // Sales channel configuration and channel-specific menu projection.
 r.get("/channels", async (c) => {
