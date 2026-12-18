@@ -68,6 +68,18 @@ npm ci --no-audit --no-fund
 
 echo "==> Preparing signing key"
 mkdir -p "$KEYDIR"
+# CI runners are ephemeral: never silently create a different signing key on every APK build.
+if [[ -n "${ANDROID_KEYSTORE_BASE64:-}" ]]; then
+  : "${ANDROID_KEYSTORE_PASSWORD:?ANDROID_KEYSTORE_PASSWORD is required with ANDROID_KEYSTORE_BASE64}"
+  : "${ANDROID_KEY_ALIAS:?ANDROID_KEY_ALIAS is required with ANDROID_KEYSTORE_BASE64}"
+  : "${ANDROID_KEY_PASSWORD:?ANDROID_KEY_PASSWORD is required with ANDROID_KEYSTORE_BASE64}"
+  printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 -d > "$KEYDIR/release.jks"
+  printf 'storePassword=%s\\nkeyPassword=%s\\nkeyAlias=%s\\n' "$ANDROID_KEYSTORE_PASSWORD" "$ANDROID_KEY_PASSWORD" "$ANDROID_KEY_ALIAS" > "$KEYDIR/keystore.properties"
+  chmod 600 "$KEYDIR/release.jks" "$KEYDIR/keystore.properties"
+elif [[ "${CI:-}" == "true" ]]; then
+  echo "ERROR: CI release builds require a persistent signing keystore. Configure ANDROID_KEYSTORE_BASE64, ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS and ANDROID_KEY_PASSWORD GitHub Actions secrets."
+  exit 1
+fi
 if [[ ! -f "$KEYDIR/release.jks" ]]; then
   PASS=$(head -c 24 /dev/urandom | base64 | tr -dc 'A-Za-z0-9' | head -c 24)
   keytool -genkeypair -v -keystore "$KEYDIR/release.jks" -alias bizsuit -keyalg RSA -keysize 4096 -validity 10000 \
