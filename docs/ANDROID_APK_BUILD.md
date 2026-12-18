@@ -1,6 +1,6 @@
 # Build and share the BIZsuit Android APK
 
-The **Build Android APK** GitHub Actions workflow now performs the staging backend deployment and end-to-end smoke tests first. It builds the APK only if those checks pass. The APK uses the Cloudflare staging Worker; it does not depend on your PC, local Docker backend, or Tailscale Funnel staying online.
+When this verified batch is merged to `main`, the **Build Android APK** workflow runs automatically. It performs the staging backend deployment and end-to-end smoke tests first, then builds the APK only if those checks pass. You can also run it manually from Actions. The APK uses the Cloudflare staging Worker; it does not depend on your PC, local Docker backend, or Tailscale Funnel staying online.
 
 ## One-click GitHub Actions build
 
