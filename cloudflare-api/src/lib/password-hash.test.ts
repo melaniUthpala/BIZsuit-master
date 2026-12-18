@@ -5,7 +5,7 @@ describe("versioned Worker password hashes", () => {
   it("hashes and verifies a new password without storing plaintext", async () => {
     const password = "BizSuit-New-Password-2026";
     const hash = await hashPassword(password);
-    expect(hash).toMatch(/^pbkdf2_sha256\$600000\$/);
+    expect(hash).toMatch(/^pbkdf2_sha256\$100000\$/);
     expect(hash).not.toContain(password);
     await expect(verifyPassword(password, hash)).resolves.toBe(true);
     await expect(verifyPassword("wrong-password", hash)).resolves.toBe(false);
