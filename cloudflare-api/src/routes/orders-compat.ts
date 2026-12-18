@@ -172,9 +172,19 @@ router.post("/orders", requireBusinessPermission("orders.create"), async (c) => 
     })},c.env);
     if (!paid.ok) return new Response(paid.body,{status:paid.status,headers:paid.headers});
   } else {
-    if (input.offer_id || input.offer_code) {
+    let offerId=input.offer_id ?? null;
+    let offerCode=input.offer_code ?? null;
+    if (!offerId && !offerCode && input.auto_offers !== false) {
+      const candidatesResponse=await offersCompatRoutes.request(`/orders/${id}/offers`,{headers:authHeaders(c)},c.env);
+      if(candidatesResponse.ok) {
+        const candidates=await candidatesResponse.json().catch(()=>[]) as any[];
+        const best=candidates.filter((item:any)=>item.eligible&&item.auto_apply).sort((a:any,b:any)=>Number(b.discount||0)-Number(a.discount||0))[0];
+        if(best)offerId=best.offer_id;
+      }
+    }
+    if (offerId || offerCode) {
       const applied = await offersCompatRoutes.request(`/orders/${id}/offer`,{method:"POST",headers:authHeaders(c),
-        body:JSON.stringify({offer_id:input.offer_id ?? null,offer_code:input.offer_code ?? null})},c.env);
+        body:JSON.stringify({offer_id:offerId,offer_code:offerCode})},c.env);
       if (!applied.ok) return new Response(applied.body,{status:applied.status,headers:applied.headers});
     }
     if (input.discount || Number(input.redeem_points||0)>0) {
