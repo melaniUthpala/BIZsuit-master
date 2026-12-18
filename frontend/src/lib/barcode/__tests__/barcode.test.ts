@@ -28,8 +28,10 @@ describe('Code 128', () => {
     expect(enc.totalModules).toBe(13 * 11 + 13);
     expect(enc.bits.startsWith(START_B_BITS)).toBe(true);
     expect(enc.bits.endsWith(STOP_BITS)).toBe(true);
-    // Third symbol is "A" (value 33) = 10100011000
-    expect(enc.bits.slice(22, 33)).toBe('10100011000');
+    // Second data character is "I" (Code 128 B value 41).
+    const iPattern = CODE128_PATTERNS[41]!.split("").map(Number);
+    const iBits = iPattern.map((width, index) => (index % 2 === 0 ? "1" : "0").repeat(width)).join("");
+    expect(enc.bits.slice(22, 33)).toBe(iBits);
     // Widths sum to the module count and start with a bar
     expect(enc.widths.reduce((a, b) => a + b, 0)).toBe(enc.totalModules);
     expect(enc.bits[0]).toBe('1');
