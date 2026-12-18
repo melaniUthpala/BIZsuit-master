@@ -95,7 +95,7 @@ try {
     body: JSON.stringify({ payments: [{ method: "CASH", amount: 100 }] }),
   });
   if (paid.body?.status !== "completed" || Number(paid.body.balance_due) !== 0) {
-    throw new Error("Order payment did not settle the bill");
+    throw new Error(`Order payment did not settle the bill: ${JSON.stringify(paid.body)}`);
   }
   const list = await call("/orders?limit=10&offset=0");
   if (!Array.isArray(list.body?.items) || !list.body.items.some((item) => item.id === orderId) || !Number.isFinite(Number(list.body.total))) {
