@@ -16,7 +16,7 @@ const session = {
   session_version: 1, membership_role: "owner", membership_active: 1,
 };
 
-function makeApp(role = "owner") {
+function makeApp(role = "owner", rolePermissions?: string[]) {
   const calls: Array<{sql:string;values:unknown[]}> = [];
   const DB = {
     prepare(sql: string) {
@@ -26,6 +26,7 @@ function makeApp(role = "owner") {
           return {
             async first<T>() {
               if (sql.includes("FROM user_sessions s")) return {...session, membership_role: role} as T;
+              if (sql.includes("FROM roles WHERE") && rolePermissions) return {permissions: JSON.stringify(rolePermissions)} as T;
               return null;
             },
             async all<T>() { return {success:true, results: [] as T[]}; },
@@ -78,7 +79,16 @@ describe("offline sync push validation and permissions", () => {
     });
   });
 
-  it("requires orders.manage permission", async () => {
+  it("allows an owner whose persisted role grants orders.create to sync offline bills", async () => {
+    const {app,env} = makeApp("owner", ["orders.create", "orders.view", "payments.manage"]);
+    const response = await app.request("/api/v1/sync/push", {
+      method:"POST", headers:await headers("owner"), body:JSON.stringify({orders:[]}),
+    }, env);
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({success:true,results:[],synced:0,total:0});
+  });
+
+  it("requires orders.create permission", async () => {
     const {app,env} = makeApp("kitchen");
     const response = await app.request("/api/v1/sync/push", {
       method:"POST", headers:await headers("kitchen"), body:JSON.stringify({orders:[]}),
