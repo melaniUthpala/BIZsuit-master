@@ -1,3 +1,7 @@
+> **Audit status update — 18 Dec 2026:** The source inspection below is a historical audit of an earlier supplied source snapshot. It must not be read as a live verification of the current main-branch code or current staging behaviour. The current documented billing behaviour is tax-free for new bills and public QR ordering is counter-payment; payment method selection is not proof of a live gateway. Re-audit current source before making claims about GST/UPI controls, currency defaults or region-specific demo fixtures.
+
+---
+
 # Regional features and payment workflow audit
 
 This note records what was found in the supplied BIZSUIT source ZIP. It is an inspection note, not a claim that every workflow has passed runtime testing.
