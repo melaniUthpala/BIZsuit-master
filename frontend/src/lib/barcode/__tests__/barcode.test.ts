@@ -74,7 +74,7 @@ describe('Code 128', () => {
     expect(isCode128Encodable('ORD-1')).toBe(true);
     expect(isCode128Encodable('')).toBe(false);
     expect(isCode128Encodable('Rs.10')).toBe(true);
-    expect(isCode128Encodable('unsupported-unicode')).toBe(false);
+    expect(isCode128Encodable('\\u0D9A')).toBe(false);
     expect(() => encodeCode128('a\tb')).toThrow(RangeError);
   });
 });
