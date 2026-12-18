@@ -112,28 +112,28 @@ try {
   form.append("file", new Blob([png], { type: "image/png" }), "staging-smoke.png");
   const uploaded = await call("/media/upload", { method: "POST", body: form });
   const mediaId = uploaded.body?.id;
-  if (!mediaId || uploaded.body?.content_type !== "image/png") throw new Error("R2 upload returned an invalid media record");
+  if (!mediaId || uploaded.body?.content_type !== "image/png") throw new Error("KV media upload returned an invalid media record");
   const downloaded = await call(`/media/${encodeURIComponent(mediaId)}`);
   if (!(downloaded.body instanceof Uint8Array) || Buffer.compare(Buffer.from(downloaded.body), png) !== 0) {
-    throw new Error("R2 download did not match the uploaded image bytes");
+    throw new Error("KV media download did not match the uploaded image bytes");
   }
-  console.log("PASS: authenticated R2 image upload and download");
+  console.log("PASS: authenticated KV-backed image upload and download");
 
   const ownerB = await registerAccount("b");
   const crossTenantRead = await fetch(`${base}/media/${encodeURIComponent(mediaId)}`, {
     headers: { Authorization: `Bearer ${ownerB.accessToken}` },
   });
-  if (crossTenantRead.status !== 404) throw new Error(`Another tenant should not read this R2 object; got ${crossTenantRead.status}`);
+  if (crossTenantRead.status !== 404) throw new Error(`Another tenant should not read this KV media object; got ${crossTenantRead.status}`);
   const crossTenantDelete = await fetch(`${base}/media/${encodeURIComponent(mediaId)}`, {
     method: "DELETE",
     headers: { Authorization: `Bearer ${ownerB.accessToken}` },
   });
-  if (crossTenantDelete.status !== 404) throw new Error(`Another tenant should not delete this R2 object; got ${crossTenantDelete.status}`);
+  if (crossTenantDelete.status !== 404) throw new Error(`Another tenant should not delete this KV media object; got ${crossTenantDelete.status}`);
   accessToken = ownerA.accessToken;
   await call(`/media/${encodeURIComponent(mediaId)}`, { method: "DELETE" });
   const missing = await fetch(`${base}/media/${encodeURIComponent(mediaId)}`, { headers: { Authorization: `Bearer ${ownerA.accessToken}` } });
-  if (missing.status !== 404) throw new Error(`Deleted R2 object should return 404, got ${missing.status}`);
-  console.log("PASS: R2 tenant isolation and delete lifecycle");
+  if (missing.status !== 404) throw new Error(`Deleted KV media object should return 404, got ${missing.status}`);
+  console.log("PASS: KV media tenant isolation and delete lifecycle");
 } finally {
   for (const account of accounts) {
     const cleanup = await fetch(`${base}/auth/delete-account`, {
