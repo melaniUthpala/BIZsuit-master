@@ -6,6 +6,7 @@ type Env = {
   Bindings: {
     DB: D1Database;
     JWT_SECRET: string;
+    APP_ENV?: string;
   };
   Variables: {
     authUser?: { id: string; email: string; full_name: string | null; profile_photo: string | null; platform_role: string | null };
