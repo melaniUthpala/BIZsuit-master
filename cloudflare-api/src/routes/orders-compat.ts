@@ -32,10 +32,10 @@ async function recalculate(c: any, orderId: string, tenantId: string) {
   const totals = await c.env.DB.prepare(`
     SELECT COALESCE(SUM(subtotal),0) AS subtotal, COALESCE(SUM(tax_amount),0) AS tax
     FROM order_items WHERE order_id=? AND COALESCE(kitchen_status,'') NOT IN ('void','removed')
-  `).bind(orderId).first<{subtotal:number;tax:number}>();
+  `).bind(orderId).first();
   if (!totals) throw new Error("Could not recalculate order totals");
   const current = await c.env.DB.prepare("SELECT discount_amount FROM orders WHERE id=? AND tenant_id=?")
-    .bind(orderId, tenantId).first<{discount_amount:number}>();
+    .bind(orderId, tenantId).first();
   if (!current) throw new Error("Order not found");
   const discount = Math.min(Number(totals.subtotal), Number(current.discount_amount || 0));
   const total = money(Number(totals.subtotal) - discount + Number(totals.tax));
@@ -283,7 +283,7 @@ router.post("/orders/:id/pay", requireBusinessPermission("orders.pay"), async (c
   const change = Math.max(0,incoming-due);
   if (change > cashTotal) return c.json({success:false,error:{code:"PAYMENT_EXCEEDS_BALANCE",message:"Only cash payments can include change"}},400);
   const methods: Record<string,string> = {CASH:"cash",cash:"cash",CARD:"card",card:"card",WALLET:"mobile",wallet:"mobile",AGGREGATOR:"bank_transfer",aggregator:"bank_transfer",CREDIT:"other",credit:"other",OTHER:"other",other:"other"};
-  const mapped = body.payments.map((p:any)=>({method:methods[p.method],amount:Number(p.amount),reference:p.reference ?? null}));
+  const mapped: Array<{method:string;amount:number;reference:string|null}> = body.payments.map((p:any)=>({method:methods[p.method],amount:Number(p.amount),reference:p.reference ?? null}));
   if (mapped.some(p=>!p.method || !Number.isFinite(p.amount) || p.amount<=0 || (p.reference!==null && (typeof p.reference!=="string" || p.reference.length>120)))) return c.json({success:false,error:{code:"VALIDATION_ERROR",message:"Invalid payment method, amount or reference"}},400);
   let changeLeft = change;
   for (let index=mapped.length-1;index>=0 && changeLeft>0;index--) {
