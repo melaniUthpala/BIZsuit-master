@@ -341,9 +341,12 @@ router.post("/register", async (c) => {
     return jsonError(c,503,"Registration service is temporarily unavailable. Please try again later.");
   }
   if(existing) return jsonError(c,409,"An account with this email or phone number already exists.");
-  const user={id:crypto.randomUUID(),email,phone,full_name:ownerName,profile_photo:photo,password_hash:await hashPassword(body.password)};
+  const user={id:crypto.randomUUID(),email,phone,full_name:ownerName,profile_photo:photo,password_hash:""};
   const businessName=vendorName;
   try {
+    // Keep password derivation inside the guarded registration block so staging
+    // diagnostics can report crypto/runtime failures instead of a generic 500.
+    user.password_hash=await hashPassword(body.password);
     await c.env.DB.prepare("INSERT INTO global_users (id,email,phone,full_name,profile_photo,password_hash,is_active) VALUES (?,?,?,?,?,?,1)")
       .bind(user.id,user.email,user.phone,user.full_name,user.profile_photo,user.password_hash).run();
     const membership=await provisionBusiness(c.env.DB,user,businessName,String(businessType),(c.req.header("user-agent")||"Unknown device").slice(0,120),ip);
