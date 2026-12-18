@@ -1,3 +1,7 @@
+> **Deployment update — 18 Dec 2026:** The current staging API is already hosted on Cloudflare Workers with D1 and KV; the Android review build is produced by GitHub Actions. The always-on PC/cloud-VM Docker deployment below describes the legacy backend option, not the current staging deployment. This does not mean production has been migrated or approved for cutover.
+
+---
+
 # 17. Deploying BIZsuit
 
 BIZsuit can run on a shop-owned always-on PC or on a public cloud VM. The application stack is packaged in `docker-compose.prod.yml`: PostgreSQL, Redis, FastAPI, and Caddy (web app + API + automatic HTTPS).
