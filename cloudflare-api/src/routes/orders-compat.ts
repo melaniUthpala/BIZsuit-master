@@ -6,7 +6,6 @@ import offersCompatRoutes from "./offers-compat";
 const router = new Hono<BusinessAuthEnv>();
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const money = (value: number) => Math.round((value + Number.EPSILON) * 100) / 100;
-router.use("*", requireBusinessAuth);
 
 function authHeaders(c: any) {
   const headers = new Headers(c.req.raw.headers);
@@ -44,7 +43,7 @@ async function recalculate(c: any, orderId: string, tenantId: string) {
     .bind(money(Number(totals.subtotal)), discount, money(Number(totals.tax)), total, new Date().toISOString(), orderId, tenantId).run();
 }
 
-router.get("/orders", requireBusinessPermission("orders.view"), async (c) => {
+router.get("/orders", requireBusinessAuth, requireBusinessPermission("orders.view"), async (c) => {
   const tenantId = c.get("businessPrincipal").tenantId;
   const q = (c.req.query("q") || "").trim().slice(0, 80);
   const status = c.req.query("status") || "";
@@ -78,7 +77,7 @@ router.get("/orders", requireBusinessPermission("orders.view"), async (c) => {
   return c.json({items:rows.results,total:Number(count.total)});
 });
 
-router.get("/orders/:id", requireBusinessPermission("orders.view"), async (c) => {
+router.get("/orders/:id", requireBusinessAuth, requireBusinessPermission("orders.view"), async (c) => {
   const id = c.req.param("id");
   if (!UUID.test(id)) return c.json({success:false,error:{code:"VALIDATION_ERROR",message:"Invalid order id"}},400);
   const result = await orderPayload(c,id);
@@ -87,7 +86,7 @@ router.get("/orders/:id", requireBusinessPermission("orders.view"), async (c) =>
   return c.json({...result.body,paid_amount:money(paid),balance_due:money(Math.max(0,Number(result.body.total_amount||0)-paid))});
 });
 
-router.post("/orders", requireBusinessPermission("orders.create"), async (c) => {
+router.post("/orders", requireBusinessAuth, requireBusinessPermission("orders.create"), async (c) => {
   const tenantId = c.get("businessPrincipal").tenantId;
   const input = await c.req.json<any>().catch(() => null);
   if (!input || !Array.isArray(input.items) || input.items.length < 1 || input.items.length > 100) {
@@ -211,7 +210,7 @@ router.post("/orders", requireBusinessPermission("orders.create"), async (c) => 
   return c.json({...result.body,paid_amount:money(paidAmount),balance_due:money(Math.max(0,Number(result.body.total_amount||0)-paidAmount)),created:true},201);
 });
 
-router.post("/orders/:id/items", requireBusinessPermission("orders.create"), async (c) => {
+router.post("/orders/:id/items", requireBusinessAuth, requireBusinessPermission("orders.create"), async (c) => {
   const tenantId = c.get("businessPrincipal").tenantId;
   const orderId = c.req.param("id");
   if (!UUID.test(orderId)) return c.json({ success:false,error:{code:"VALIDATION_ERROR",message:"Invalid order id"} },400);
@@ -263,7 +262,7 @@ router.post("/orders/:id/items", requireBusinessPermission("orders.create"), asy
   return c.json(result.body);
 });
 
-router.delete("/orders/:id/items/:itemId", requireBusinessPermission("orders.create"), async (c) => {
+router.delete("/orders/:id/items/:itemId", requireBusinessAuth, requireBusinessPermission("orders.create"), async (c) => {
   const tenantId = c.get("businessPrincipal").tenantId;
   const principal = c.get("businessPrincipal");
   const orderId = c.req.param("id"), itemId = c.req.param("itemId");
@@ -291,7 +290,7 @@ router.delete("/orders/:id/items/:itemId", requireBusinessPermission("orders.cre
   return c.json(result.body);
 });
 
-router.post("/orders/:id/pay", requireBusinessPermission("orders.pay"), async (c) => {
+router.post("/orders/:id/pay", requireBusinessAuth, requireBusinessPermission("orders.pay"), async (c) => {
   const tenantId = c.get("businessPrincipal").tenantId;
   const orderId = c.req.param("id");
   if (!UUID.test(orderId)) return c.json({success:false,error:{code:"VALIDATION_ERROR",message:"Invalid order id"}},400);
