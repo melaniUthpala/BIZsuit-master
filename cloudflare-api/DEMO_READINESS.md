@@ -4,7 +4,7 @@
 
 ## Current result
 
-<badge>Staging review build available</badge>
+**STAGING REVIEW BUILD AVAILABLE — NOT PRODUCTION**
 
 The Cloudflare staging Worker and Android build workflow completed successfully in GitHub Actions run #30 (`50217961548`). The run produced:
 
