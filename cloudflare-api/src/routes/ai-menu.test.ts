@@ -1,8 +1,19 @@
 import { describe, expect, it } from "vitest";
-import { normalizeMenuResult } from "./ai-menu";
+import { classifyMenuAiError, normalizeMenuResult } from "./ai-menu";
 import app from "../index";
 
 describe("Cloudflare AI menu result normalization", () => {
+  it("explains when the Cloudflare model license has not been accepted", () => {
+    expect(classifyMenuAiError(new Error("Meta license must be accepted before use"))).toMatchObject({ status: 403, code: "AI_LICENSE_REQUIRED" });
+  });
+
+  it("explains when the configured model is unavailable", () => {
+    expect(classifyMenuAiError(new Error("Model unavailable (410)"))).toMatchObject({ status: 503, code: "AI_MODEL_UNAVAILABLE" });
+  });
+
+  it("keeps image/model failures safe and actionable", () => {
+    expect(classifyMenuAiError(new Error("opaque inference failure"))).toMatchObject({ status: 502, code: "MENU_EXTRACTION_FAILED" });
+  });
   it("normalizes model output to the mobile menu-scan contract", () => {
     const result = normalizeMenuResult({ response: JSON.stringify({
       items: [
