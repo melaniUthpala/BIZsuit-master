@@ -1,3 +1,7 @@
+> **Reliability status — 18 Dec 2026:** The current staging runtime is Cloudflare Workers/Hono + D1 + KV; the Docker/PostgreSQL/Redis operational notes below describe the legacy/local backend. Production rollback is not yet rehearsed or approved. Preserve the legacy backend and verified backups until PostgreSQL-to-D1 migration, reconciliation, restore and rollback have passed.
+
+---
+
 # Reliability & Rollback Strategy
 
 ## 1. The competitor weakness
