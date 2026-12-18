@@ -142,3 +142,24 @@ Rollback means pointing clients back to the original API and reconciling any wri
 ## 8. Known scope limits
 
 The current Cloudflare implementation is an incremental migration, not yet a verified full replacement for FastAPI. Public ONLINE/QR order submission, offline offers/loyalty parity, complete frontend endpoint parity, media/file storage, PostgreSQL data import and live production cutover must each be verified before declaring the migration complete.
+
+
+## 9. Staging-gated Android review build
+
+The repository's `Build Android APK` workflow is intentionally separate from production cutover. Relevant pushes to `main` run the staging pipeline before an APK is produced:
+
+1. Run Worker typecheck, unit tests and staging-smoke script syntax validation.
+2. Ensure the isolated `bizsuit-media-staging` R2 bucket exists.
+3. Apply pending schema migrations only to `bizsuit-staging-db` using `wrangler.staging.toml`.
+4. Deploy only `bizsuit-api-staging` and configure its JWT secret.
+5. Check the staging Worker/D1 health response.
+6. Run registration, catalog, order, payment, R2 upload/download/delete and cross-tenant media smoke tests.
+7. Build and upload the Android APK/AAB only if all previous steps pass.
+
+The review APK uses `https://bizsuit-api-staging.melaniuthpala97.workers.dev/api/v1`; it does not depend on a developer PC, local Docker backend or Tailscale Funnel. It is a staging/demo build, not a production cutover.
+
+The staging pipeline requires GitHub Actions secrets `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID` and `BIZSUIT_JWT_SECRET`. Live staging password-reset email delivery additionally requires `RESEND_API_KEY` and `EMAIL_FROM`. If those email secrets are absent, the pipeline warns and the reset email feature remains disabled in staging.
+
+The GitHub-hosted APK job uses a temporary signing key and deliberately does not publish that private key as a public artifact. Configure a protected persistent signing key before producing update APKs that must install over an earlier review build.
+
+This pipeline must never be repointed at `bizsuit-db` or the production Worker as a shortcut. Production remains gated by the backup, PostgreSQL-to-D1 data import, reconciliation, owner approval and rollback procedure above.
