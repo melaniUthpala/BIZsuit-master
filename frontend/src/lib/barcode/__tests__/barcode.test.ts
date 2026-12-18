@@ -21,9 +21,9 @@ describe('Code 128', () => {
 
   it('encodes "BIZSUIT-123" in set B with check digit 91', () => {
     const enc = encodeCode128('BIZSUIT-123');
-    // T A L L Y K O - 1 2 3 → char code - 32
-    expect(enc.values).toEqual([104, 52, 33, 44, 44, 57, 43, 47, 13, 17, 18, 19, 91]);
-    expect(enc.checkDigit).toBe(91);
+    // B I Z S U I T - 1 2 3 → character code - 32
+    expect(enc.values).toEqual([104, 34, 41, 58, 51, 53, 41, 52, 13, 17, 18, 19, 59]);
+    expect(enc.checkDigit).toBe(59);
     expect(enc.segments).toEqual([{ set: 'B', data: 'BIZSUIT-123' }]);
     expect(enc.totalModules).toBe(13 * 11 + 13);
     expect(enc.bits.startsWith(START_B_BITS)).toBe(true);
@@ -71,7 +71,7 @@ describe('Code 128', () => {
   it('rejects unsupported characters', () => {
     expect(isCode128Encodable('ORD-1')).toBe(true);
     expect(isCode128Encodable('')).toBe(false);
-    expect(isCode128Encodable('Rs.10')).toBe(false);
+    expect(isCode128Encodable('Rs.10')).toBe(true);\n    expect(isCode128Encodable('පොල්')).toBe(false);
     expect(() => encodeCode128('a\tb')).toThrow(RangeError);
   });
 });
