@@ -1,6 +1,7 @@
 import { Hono } from "hono";
 import { requireBusinessAuth, type BusinessAuthEnv } from "../lib/business-auth";
 import { evaluateOfflineOffer } from "../lib/offline-offers";
+import { validateDeliveryInput } from "../lib/order-validation";
 
 const sync = new Hono<BusinessAuthEnv>();
 sync.use("/sync", requireBusinessAuth);
@@ -151,6 +152,8 @@ sync.post("/sync/push", async (c) => {
       const typeMap: Record<string,string> = {DINE_IN:"dine_in",TAKEAWAY:"takeaway",DELIVERY:"delivery",RETAIL_WALKIN:"pickup"};
       const orderType = typeof input.order_type === "string" ? typeMap[input.order_type] : undefined;
       const channel = typeof input.channel === "string" ? input.channel.trim().toUpperCase() : "POS";
+      const deliveryError = validateDeliveryInput({ ...input, order_type: input.order_type, channel });
+      if (deliveryError) { results.push({id,status:"error",code:400,error:deliveryError}); continue; }
       const items = input.items;
       const payments = input.payments === undefined ? [] : input.payments;
       const redeemPointsValue: unknown = input.redeem_points === undefined ? 0 : input.redeem_points;

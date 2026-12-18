@@ -87,6 +87,24 @@ describe("offline sync push validation and permissions", () => {
     expect(await response.json()).toMatchObject({success:false,error:{code:"FORBIDDEN"}});
   });
 
+  it("rejects offline delivery orders without customer name, phone and address", async () => {
+    const {app,env} = makeApp();
+    const response = await app.request("/api/v1/sync/push", {
+      method:"POST", headers:await headers(),
+      body:JSON.stringify({orders:[{
+        id:"22222222-2222-4222-8222-222222222225",
+        order_type:"DELIVERY", channel:"POS",
+        items:[{product_id:"33333333-3333-4333-8333-333333333333",quantity:1}],
+        payments:[],
+      }]}),
+    }, env);
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({
+      results:[{status:"error",code:400,error:"Add the customer name and phone for delivery"}],
+      synced:0,total:1,
+    });
+  });
+
   it("requires discount permission for offline manual discounts and loyalty redemption", async () => {
     const {app,env} = makeApp("cashier");
     const response = await app.request("/api/v1/sync/push", {

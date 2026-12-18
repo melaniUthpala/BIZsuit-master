@@ -41,6 +41,8 @@ jobs:
           npx wrangler d1 execute bizsuit-db --local --file=migrations/0004_aggregator_external_order_id.sql
       - name: Audit production dependencies
         run: npm audit --omit=dev --audit-level=high
+      - name: Validate staging smoke script syntax
+        run: node --check scripts/staging-smoke.mjs
       - name: Typecheck
         run: npm run typecheck
       - name: Unit tests
