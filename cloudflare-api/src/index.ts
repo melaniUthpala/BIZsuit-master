@@ -2,6 +2,7 @@ import { Hono } from "hono";
 import { cors } from "hono/cors";
 import catalogRoutes from "./routes/catalog";
 import inventoryRoutes from "./routes/inventory";
+import orderCompatRoutes from "./routes/orders-compat";
 import orderRoutes from "./routes/orders";
 import customerRoutes from "./routes/customers";
 import staffOpsRoutes from "./routes/staff-ops";
@@ -44,8 +45,6 @@ type Variables = {
 
 const app = new Hono<{ Bindings: Bindings; Variables: Variables }>();
 
-// Keep browser clients compatible with the FastAPI contract while restricting
-// credentialed access to an explicit origin allowlist.
 app.use(
   "*",
   cors({
@@ -85,6 +84,8 @@ app.use("*", async (c, next) => {
 app.route("/api/v1", publicRoutes);
 app.route("/api/v1", catalogRoutes);
 app.route("/api/v1", inventoryRoutes);
+// Register the FastAPI-compatible order endpoints before the lower-level Worker routes.
+app.route("/api/v1", orderCompatRoutes);
 app.route("/api/v1", orderRoutes);
 app.route("/api/v1", customerRoutes);
 app.route("/api/v1", staffOpsRoutes);
@@ -152,7 +153,6 @@ app.notFound((c) =>
 );
 
 app.onError((error, c) => {
-  // Keep internal exception details out of API responses.
   console.error("BIZsuit API error", {
     traceId: c.get("traceId"),
     message: error.message,
