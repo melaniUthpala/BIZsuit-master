@@ -172,14 +172,21 @@ ops.post("/leave", requireBusinessPermission("leave.request"), async (c) => {
       typeof kind !== "string" || kind.length < 2 || kind.length > 30 ||
       (reason !== undefined && reason !== null && (typeof reason !== "string" || reason.length > 1000)))
     return c.json({ success: false, error: { code: "VALIDATION_ERROR", message: "Invalid leave dates, type or reason" } }, 400);
-  const overlap = await c.env.DB.prepare(`SELECT id FROM leave_requests WHERE tenant_id=? AND staff_id=?
-    AND status IN ('pending','approved') AND start_date<=? AND end_date>=? LIMIT 1`)
-    .bind(principal.tenantId, principal.staffId, end, start).first();
-  if (overlap) return c.json({ success: false, error: { code: "LEAVE_OVERLAP", message: "A pending or approved leave request overlaps these dates" } }, 409);
   const id = crypto.randomUUID();
-  const result = await c.env.DB.prepare("INSERT INTO leave_requests (id,tenant_id,staff_id,start_date,end_date,leave_type,reason,status) VALUES (?,?,?,?,?,?,?,'pending')")
-    .bind(id, principal.tenantId, principal.staffId, start, end, kind, reason ?? null).run();
+  // Keep overlap detection inside the write statement so concurrent requests cannot
+  // both pass a separate read-before-write check for the same staff member.
+  const result = await c.env.DB.prepare(`INSERT INTO leave_requests
+    (id,tenant_id,staff_id,start_date,end_date,leave_type,reason,status)
+    SELECT ?,?,?,?,?,?,?,'pending'
+    WHERE EXISTS (SELECT 1 FROM users WHERE id=? AND tenant_id=? AND is_active=1)
+      AND NOT EXISTS (
+        SELECT 1 FROM leave_requests WHERE tenant_id=? AND staff_id=?
+          AND status IN ('pending','approved') AND start_date<=? AND end_date>=?
+      )`)
+    .bind(id, principal.tenantId, principal.staffId, start, end, kind, reason ?? null,
+      principal.staffId, principal.tenantId, principal.tenantId, principal.staffId, end, start).run();
   if (!result.success) return c.json({ success: false, error: { code: "DATABASE_ERROR", message: "Could not submit leave request" } }, 503);
+  if ((result.meta?.changes ?? 0) !== 1) return c.json({ success: false, error: { code: "LEAVE_OVERLAP_OR_INACTIVE_STAFF", message: "A pending or approved leave request overlaps these dates, or the staff profile is inactive" } }, 409);
   const row = await c.env.DB.prepare("SELECT id,staff_id,start_date,end_date,leave_type,reason,status,review_note,reviewed_at,created_at FROM leave_requests WHERE id=? AND tenant_id=?")
     .bind(id, principal.tenantId).first<Record<string, unknown>>();
   return c.json(row ? leaveItem(row) : { id, staff_id: principal.staffId, start_date: start, end_date: end, leave_type: kind, reason: reason ?? null, status: "pending" }, 201);
@@ -191,9 +198,20 @@ ops.patch("/leave/:id", requireBusinessPermission("leave.manage"), async (c) => 
       (input.review_note !== undefined && input.review_note !== null && (typeof input.review_note !== "string" || input.review_note.length > 1000)))
     return c.json({ success: false, error: { code: "VALIDATION_ERROR", message: "Invalid leave review" } }, 400);
   if (principal.role !== "owner") return c.json({ success: false, error: { code: "FORBIDDEN", message: "Only the owner can review leave requests" } }, 403);
+  // Approval must re-check other approved requests in the same write statement;
+  // this mirrors the FastAPI rule and avoids approving overlapping leave periods.
   const result = await c.env.DB.prepare(`UPDATE leave_requests SET status=?,reviewer_staff_id=?,review_note=?,
-    reviewed_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP WHERE id=? AND tenant_id=? AND status='pending'`)
-    .bind(input.status, principal.staffId, input.review_note ?? null, id, principal.tenantId).run();
+    reviewed_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP
+    WHERE id=? AND tenant_id=? AND status='pending'
+      AND (? <> 'approved' OR NOT EXISTS (
+        SELECT 1 FROM leave_requests other
+        WHERE other.tenant_id=leave_requests.tenant_id
+          AND other.staff_id=leave_requests.staff_id
+          AND other.id<>leave_requests.id AND other.status='approved'
+          AND other.start_date<=leave_requests.end_date
+          AND other.end_date>=leave_requests.start_date
+      ))`)
+    .bind(input.status, principal.staffId, input.review_note ?? null, id, principal.tenantId, input.status).run();
   if (!result.success) return c.json({ success: false, error: { code: "DATABASE_ERROR", message: "Could not review leave request" } }, 503);
   if ((result.meta?.changes ?? 0) !== 1) return c.json({ success: false, error: { code: "NOT_FOUND_OR_REVIEWED", message: "Leave request not found or already reviewed" } }, 409);
   const row = await c.env.DB.prepare("SELECT id,staff_id,start_date,end_date,leave_type,reason,status,review_note,reviewed_at,created_at FROM leave_requests WHERE id=? AND tenant_id=?")

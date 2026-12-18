@@ -29,3 +29,30 @@ crons = ["30 19 * * *"]
 # R2 is optional and is intentionally not bound until a bucket is provisioned.
 # Add JWT_SECRET with: npx wrangler secret put JWT_SECRET
 # Never commit production secrets to Git.
+
+# Isolated staging environment. Production bindings above remain unchanged.
+[env.staging]
+name = "bizsuit-api-staging"
+workers_dev = true
+
+[env.staging.vars]
+APP_NAME = "BIZsuit"
+APP_ENV = "staging"
+ENFORCE_SUBSCRIPTION_LOCK = "true"
+
+[[env.staging.d1_databases]]
+binding = "DB"
+database_name = "bizsuit-staging-db"
+database_id = "cb32df2f-e03d-4b5d-97fd-dcb0635152b5"
+migrations_dir = "migrations"
+
+[[env.staging.kv_namespaces]]
+binding = "CACHE"
+id = "6232387d3db84662a0feaca0113fc4a1"
+
+[env.staging.ai]
+binding = "AI"
+
+[env.staging.triggers]
+# Keep scheduled subscription checks disabled in isolated staging.
+crons = []

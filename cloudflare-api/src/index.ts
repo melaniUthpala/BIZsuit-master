@@ -44,8 +44,8 @@ type Variables = {
 
 const app = new Hono<{ Bindings: Bindings; Variables: Variables }>();
 
-// Never use wildcard CORS with authenticated business data. Configure a comma-separated
-// allowlist in Worker vars/secrets for each environment.
+// Keep browser clients compatible with the FastAPI contract while restricting
+// credentialed access to an explicit origin allowlist.
 app.use(
   "*",
   cors({
@@ -62,8 +62,8 @@ app.use(
       return [...configured, ...developmentOrigins].includes(origin) ? origin : "";
     },
     allowMethods: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
-    allowHeaders: ["Authorization", "Content-Type", "X-Trace-ID"],
-    exposeHeaders: ["X-Trace-ID"],
+    allowHeaders: ["Authorization", "Content-Type", "X-Trace-ID", "X-BIZsuit-Signature"],
+    exposeHeaders: ["X-Trace-ID", "X-Total-Count", "X-Counts"],
     maxAge: 86400,
   }),
 );
@@ -82,6 +82,7 @@ app.use("*", async (c, next) => {
   c.header("Referrer-Policy", "strict-origin-when-cross-origin");
 });
 
+app.route("/api/v1", publicRoutes);
 app.route("/api/v1", catalogRoutes);
 app.route("/api/v1", inventoryRoutes);
 app.route("/api/v1", orderRoutes);
@@ -90,7 +91,6 @@ app.route("/api/v1", staffOpsRoutes);
 app.route("/api/v1", tableRoutes);
 app.route("/api/v1", kitchenRoutes);
 app.route("/api/v1", offerRoutes);
-app.route("/api/v1", publicRoutes);
 app.route("/api/v1", syncRoutes);
 app.route("/api/v1", reportRoutes);
 app.route("/api/v1", adminParityRoutes);
@@ -111,7 +111,7 @@ app.get("/", (c) =>
     service: c.env.APP_NAME || "BIZsuit",
     runtime: "cloudflare-workers",
     environment: c.env.APP_ENV || "development",
-    message: "BIZsuit Cloudflare API scaffold",
+    message: "BIZsuit Cloudflare API",
   }),
 );
 
