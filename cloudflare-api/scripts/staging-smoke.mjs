@@ -94,7 +94,9 @@ try {
     method: "POST",
     body: JSON.stringify({ payments: [{ method: "CASH", amount: 100 }] }),
   });
-  if (paid.body?.status !== "completed" || Number(paid.body.balance_due) !== 0) {
+  // The compatibility payment route returns the settled order payload
+  // (status/payment_status) rather than the list/detail balance_due projection.
+  if (paid.body?.status !== "completed" || paid.body?.payment_status !== "paid") {
     throw new Error(`Order payment did not settle the bill: ${JSON.stringify(paid.body)}`);
   }
   const list = await call("/orders?limit=10&offset=0");
