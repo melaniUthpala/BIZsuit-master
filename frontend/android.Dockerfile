@@ -15,15 +15,15 @@ RUN apt-get update \
     && apt-get install -y --no-install-recommends nodejs \
     && rm -rf /var/lib/apt/lists/*
 
-# Android command-line tools + the Android 37 platform required by this Expo SDK 58 app.
+# Android command-line tools + the Android 37.0 platform required by this Expo SDK 58 app.
 RUN mkdir -p $ANDROID_HOME/cmdline-tools \
     && curl -fsSL -o /tmp/tools.zip https://dl.google.com/android/repository/commandlinetools-linux-13114758_latest.zip \
     && unzip -q /tmp/tools.zip -d $ANDROID_HOME/cmdline-tools \
     && mv $ANDROID_HOME/cmdline-tools/cmdline-tools $ANDROID_HOME/cmdline-tools/latest \
     && rm /tmp/tools.zip \
     && yes | sdkmanager --licenses > /dev/null \
-    && sdkmanager "platform-tools" "platforms;android-37" "build-tools;36.0.0" > /dev/null \
-    && test -f "$ANDROID_HOME/platforms/android-37/android.jar"
+    && sdkmanager "platform-tools" "platforms;android-37.0" "build-tools;36.0.0" > /dev/null \
+    && test -f "$ANDROID_HOME/platforms/android-37.0/android.jar"
 
 COPY android-build.sh /usr/local/bin/android-build
 RUN chmod +x /usr/local/bin/android-build
