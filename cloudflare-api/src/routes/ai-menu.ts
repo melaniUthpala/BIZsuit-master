@@ -69,7 +69,6 @@ async function imageData(file: File): Promise<{ dataUrl: string; mime: string }>
   if (file.size <= 0 || file.size > MAX_FILE_BYTES) throw new Error("Each menu photo must be between 1 byte and 10 MB.");
   const bytes = new Uint8Array(await file.arrayBuffer());
   let mime = file.type.toLowerCase();
-  // Verify signatures rather than trusting the browser-supplied MIME type.
   const jpeg = bytes.length > 3 && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff;
   const png = bytes.length > 8 && bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4e && bytes[3] === 0x47;
   const webp = bytes.length > 12 && String.fromCharCode(...bytes.slice(0,4)) === "RIFF" && String.fromCharCode(...bytes.slice(8,12)) === "WEBP";
@@ -83,11 +82,14 @@ async function imageData(file: File): Promise<{ dataUrl: string; mime: string }>
 
 async function extractOne(ai: AiBinding, file: File): Promise<MenuResult> {
   const { dataUrl } = await imageData(file);
+  // Cloudflare's Llama 3.2 Vision binding accepts the image as a top-level
+  // data URL alongside text-only chat messages. Keep image bytes out of logs.
   const response = await ai.run(MODEL, {
     messages: [
       { role: "system", content: "You extract printed menus into structured data. Never invent a price or item. Return only valid JSON with keys items, categories, lines, warnings. Each item: name, price (number or null), category (string or null), variants (array of {name,price}), confidence (0..1). Preserve original item names, including Sinhala when visible. For multiple prices such as Half/Full, put each in variants and set price to the highest variant price. If uncertain, set price null and explain in warnings." },
-      { role: "user", content: [{ type: "text", text: "Read every menu item and visible price from this image. Ignore phone numbers, addresses, tax IDs and decorative text. Use numeric rupee values without currency symbols. Do not guess missing values." }, { type: "image_url", image_url: { url: dataUrl } }] },
+      { role: "user", content: "Read every menu item and visible price from the attached image. Ignore phone numbers, addresses, tax IDs and decorative text. Use numeric rupee values without currency symbols. Do not guess missing values. Return only the requested JSON object." },
     ],
+    image: dataUrl,
     max_tokens: 4096,
     temperature: 0,
   });
@@ -136,16 +138,14 @@ const extractMenu = async (c: Context<Env>, legacy = false) => {
       return c.json({ success: false, error: { code: "INVALID_IMAGE", message } }, 400);
     }
     const failure = classifyMenuAiError(error);
-    // Keep the underlying Cloudflare AI failure visible in Worker logs. Never log the
-    // uploaded image, base64 payload, request headers, or credentials.
     const rawMessage = error instanceof Error
       ? error.message
       : error && typeof error === "object" && "message" in error
         ? String((error as { message?: unknown }).message ?? "Unknown AI error")
         : String(error ?? "Unknown AI error");
     const safeMessage = rawMessage
-      .replace(/Bearer\\s+[^\\s,;]+/gi, "Bearer [REDACTED]")
-      .replace(/(api[_-]?key|token|secret|password)\\s*[:=]\\s*[^\\s,;]+/gi, "$1=[REDACTED]")
+      .replace(/Bearer\s+[^\s,;]+/gi, "Bearer [REDACTED]")
+      .replace(/(api[_-]?key|token|secret|password)\s*[:=]\s*[^\s,;]+/gi, "$1=[REDACTED]")
       .slice(0, 500);
     console.error("Menu extraction failed", {
       traceId: c.get("traceId"),
