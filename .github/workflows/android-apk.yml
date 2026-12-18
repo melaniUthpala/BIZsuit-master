@@ -58,7 +58,7 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           BIZSUIT_JWT_SECRET: ${{ secrets.BIZSUIT_JWT_SECRET }}
-          API_URL: ${{ inputs.api_url || 'https://bizsuit-api-staging.melaniuthpala97.workers.dev/api/v1' }}
+          API_URL: ${{ github.event.inputs.api_url || 'https://bizsuit-api-staging.melaniuthpala97.workers.dev/api/v1' }}
         run: |
           test "$API_URL" = "https://bizsuit-api-staging.melaniuthpala97.workers.dev/api/v1" || {
             echo "Only the isolated staging API may be used by this review build."
@@ -137,8 +137,8 @@ jobs:
 
       - name: Validate Android build inputs
         env:
-          API_URL: ${{ inputs.api_url || 'https://bizsuit-api-staging.melaniuthpala97.workers.dev/api/v1' }}
-          VERSION_CODE: ${{ inputs.version_code || format('{0}', github.run_number + 1) }}
+          API_URL: ${{ github.event.inputs.api_url || 'https://bizsuit-api-staging.melaniuthpala97.workers.dev/api/v1' }}
+          VERSION_CODE: ${{ github.event.inputs.version_code || format('{0}', github.run_number + 1) }}
         run: |
           python3 - <<'PY'
           import os, re
@@ -156,8 +156,8 @@ jobs:
 
       - name: Build signed APK and AAB
         env:
-          EXPO_PUBLIC_API_URL: ${{ inputs.api_url || 'https://bizsuit-api-staging.melaniuthpala97.workers.dev/api/v1' }}
-          APP_VERSION_CODE: ${{ inputs.version_code || format('{0}', github.run_number + 1) }}
+          EXPO_PUBLIC_API_URL: ${{ github.event.inputs.api_url || 'https://bizsuit-api-staging.melaniuthpala97.workers.dev/api/v1' }}
+          APP_VERSION_CODE: ${{ github.event.inputs.version_code || format('{0}', github.run_number + 1) }}
         run: |
           mkdir -p dist
           docker volume create bizsuit-apk-keystore
@@ -172,7 +172,7 @@ jobs:
       - name: Upload APK and AAB
         uses: actions/upload-artifact@v4
         with:
-          name: bizsuit-android-${{ inputs.version_code || format('{0}', github.run_number + 1) }}
+          name: bizsuit-android-${{ github.event.inputs.version_code || format('{0}', github.run_number + 1) }}
           path: |
             dist/*.apk
             dist/*.aab
