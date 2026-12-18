@@ -8,6 +8,7 @@ const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const FIELDS = "id,name,phone,email,notes,marketing_opt_in,points,total_spent,visits,last_visit_at,created_at,updated_at";
 customers.use("/customers", requireBusinessAuth);
 customers.use("/customers/*", requireBusinessAuth);
+customers.use("/crm/customers", requireBusinessAuth);
 customers.use("/crm/customers/*", requireBusinessAuth);
 
 function serialize(row: Record<string, unknown>) {
