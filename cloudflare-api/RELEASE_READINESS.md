@@ -4,7 +4,7 @@
 
 ## Release classification
 
-<badge>Staging review build — not production</badge>
+**STAGING REVIEW BUILD — NOT PRODUCTION**
 
 GitHub Actions run #30 (`50217961548`) passed the current staging end-to-end workflow and generated Android APK and AAB artifacts. The artifacts target the Cloudflare staging API.
 
