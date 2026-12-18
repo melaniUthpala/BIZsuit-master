@@ -1,133 +1,57 @@
 # BIZSUIT
 
-**BIZSUIT** is a Point of Sale (POS) and Business Management application designed to support retail and hospitality business operations.
+**BIZSUIT** is a multi-business POS and business operations application. The mobile client is built with React Native, Expo and TypeScript.
 
-The application combines a mobile frontend, a backend API, database storage and supporting services to manage business activities through one system.
+## Current deployment status (18 December 2026)
 
-## Project Overview
+The repository contains two backend tracks:
 
-BIZSUIT provides a centralized application for managing common business operations, including:
+- **Legacy/local backend:** Python, FastAPI, PostgreSQL and Redis, with Docker Compose used for local development and migration/reference work.
+- **Cloud staging backend:** Cloudflare Workers with Hono, D1 for relational data and KV for the current staging media/cache implementation.
 
-- POS billing and order management.
-- Product and category management.
-- Restaurant tables and order workflows.
-- Inventory management.
-- Customer records.
-- Staff access and management.
-- Business reports.
+The Android review build currently targets the Cloudflare **staging** API. GitHub Actions run **#30** (run ID `50217961548`) completed successfully and produced both an APK and an Android App Bundle (AAB). This confirms the staging build pipeline, not production readiness.
 
-## Technologies Used
+Staging API base: `https://bizsuit-api-staging.melaniuthpala97.workers.dev/api/v1`
 
-| Technology | Purpose |
-|---|---|
-| React Native | Mobile application development |
-| Expo | Mobile app development and build tooling |
-| TypeScript | Frontend programming language |
-| Python | Backend development |
-| FastAPI | Backend API framework |
-| PostgreSQL | Database and persistent data storage |
-| Redis | Supporting cache service |
-| Docker | Running backend services and development environment |
+## Verified staging scope
 
-## System Architecture
+The successful staging end-to-end run covered registration/login, product and category operations, order creation and updates, cash payment/invoice flow, media upload/download/delete through KV, tenant isolation for media, and test-data cleanup.
 
-BIZSUIT uses a frontend and backend architecture.
+The staging backend is hosted remotely. The developer's PC, local Docker services and Tailscale tunnel do not need to remain online for the deployed staging API or its APK to work.
 
-**Frontend – Mobile Application**
+## Important production boundary
 
-The mobile application is developed using React Native, Expo and TypeScript. It provides the user interface for accessing business features and communicating with the backend.
+**Do not treat the current APK or staging Worker as a production release.** The following remain release blockers:
 
-**Backend – API**
+- Complete and independently verify PostgreSQL-to-D1 schema and data migration.
+- Reconcile all tenant records and financial, inventory, loyalty and payroll totals after migration.
+- Prove production backup, restore and rollback procedures.
+- Complete endpoint-by-endpoint mobile/API contract validation and remaining provider workflows.
+- Configure and verify production secrets, email delivery and operational monitoring.
+- Obtain business-owner approval before changing the production API endpoint.
 
-The backend is developed using Python and FastAPI. It handles API requests from the mobile application and processes application operations.
+The existing FastAPI/PostgreSQL stack must not be deleted until migration, reconciliation and rollback are proven.
 
-**Database – PostgreSQL**
+## Main application areas
 
-PostgreSQL is used to store application data and maintain persistent business records.
+- POS billing, orders and payment-method recording
+- Products, categories and inventory
+- Restaurant tables, kitchen and public ordering
+- Customers, staff, roles and business settings
+- Reports, attendance, leave and payroll workflows
+- Platform and subscription administration
 
-**Cache – Redis**
+Feature presence in the repository is not, by itself, proof that every workflow has passed end-to-end testing.
 
-Redis provides a supporting cache service for the backend.
+## Billing and payment notes
 
-**Docker – Service Management**
+- New bills are tax-free in the current documented billing behaviour; historical tax fields and invoice snapshots remain for compatibility.
+- Cash/Card/Other/Credit selections are payment recording workflows unless a separately configured and verified payment provider is used.
+- Public QR ordering is currently documented as counter-payment only.
+- Tax-free billing is not a statement of legal tax compliance. Businesses must confirm their local invoicing obligations before live use.
 
-Docker Compose is used to run and manage the backend, database and supporting services in the development environment.
+## Development and deployment
 
-## How the Application Works
+Use the Cloudflare Worker/D1/KV staging workflow for current remote staging tests and the GitHub Actions Android build workflow for review APK/AAB artifacts. The legacy Docker/FastAPI instructions elsewhere in this repository describe the local/legacy backend track; they are not the current staging deployment path.
 
-The general application flow is:
-
-1. The user interacts with the mobile application.
-2. The mobile application communicates with the backend through API requests.
-3. The backend processes the requested operation.
-4. Relevant data is stored in or retrieved from PostgreSQL.
-5. The backend returns the response to the mobile application.
-6. The application displays the result to the user.
-
-## Main Application Modules
-
-### POS and Billing
-Supports point-of-sale billing, order totals, discounts, rounding and payment-method recording.
-
-### Products and Categories
-Provides product and category management for business operations.
-
-### Orders and Tables
-Supports order management and restaurant-related table workflows.
-
-### Inventory
-Provides inventory-related management features.
-
-### Customers and Staff
-Includes customer records and staff access-related functionality.
-
-### Reports
-Provides business reporting features available in the application.
-
-## Billing and Payment Behaviour
-
-- **BIZSUIT billing is tax-free:** new bills never add GST, VAT, or another tax amount.
-- Item prices, discounts and rounding determine the amount due.
-- Legacy tax settings, tax classes, and previously issued invoice snapshots are retained for historical compatibility only; they do not affect new bills.
-- Public QR orders are counter-payment only.
-- Cash, Card, Other, Credit and configured aggregator payment recording options remain subject to the existing workflows.
-- Recording a Card payment does not mean that a live bank payment gateway is connected.
-
-## Regional Configuration
-
-- Default timezone: `Asia/Colombo`
-- The timezone can be changed through the `TIMEZONE` environment variable.
-- The business model includes a currency-symbol setting that defaults to `Rs.`.
-
-## Development Environment
-
-The project uses Docker Compose to manage backend services.
-
-The main services include:
-
-- Backend API
-- PostgreSQL database
-- Redis cache
-- Mailpit
-- Web service
-
-An Android build environment is also available through the Android Docker Compose profile.
-
-## Development Connectivity
-
-Tailscale is used in the development environment to provide connectivity between the mobile application and the backend running on the development machine.
-
-The API address is configured through the frontend environment configuration.
-
-## Important Notes and Limitations
-
-- New bills are tax-free and do not calculate or collect Sri Lankan VAT, GST, or other taxes.
-- Historical tax fields, migrations, tax-class metadata and invoice snapshots remain available for compatibility; they do not affect new bills.
-- Tax-free billing is not a statement of tax compliance. Businesses must confirm their legal invoicing obligations before live use.
-- Card payment recording does not establish a live card gateway integration.
-- Menu Scan / photo OCR is a separate workflow. End-to-end device testing is required.
-- The application should undergo backend testing, frontend checks and Android device testing before live business deployment.
-
-## Project Purpose
-
-BIZSUIT is developed as a business management application that brings POS operations and related business workflows together in a single mobile-based system.
+For the current Android review workflow, see [Android APK build](./docs/ANDROID_APK_BUILD.md). For migration and production gating, see [Cloudflare migration and cutover](./docs/CLOUDFLARE_MIGRATION_AND_CUTOVER.md) and [production cutover](./cloudflare-api/PRODUCTION_CUTOVER.md).
