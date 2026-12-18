@@ -1,3 +1,7 @@
+> **Architecture status — 18 Dec 2026:** This document's original Docker/FastAPI/PostgreSQL/Redis diagrams describe the legacy/local backend track. The currently deployed remote **staging** architecture is Cloudflare Workers + Hono, D1 and KV; the Android review build targets that staging API. The legacy stack remains in the repository as the production data source and must not be deleted before migration/reconciliation/rollback are complete. See [Cloudflare migration and cutover](./CLOUDFLARE_MIGRATION_AND_CUTOVER.md). This staging status does not mean production has been cut over.
+
+---
+
 > **Current build status**
 >
 > This note overrides older feature descriptions below where they conflict with the current build:
