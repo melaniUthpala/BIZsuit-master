@@ -331,8 +331,14 @@ router.post("/register", async (c) => {
     return jsonError(c,422,"Please check the registration details and try again.");
   }
   const ip=(c.req.header("CF-Connecting-IP")||"unknown").slice(0,64);
-  if(!(await rateLimit(c.env.DB,c.env.JWT_SECRET,"register-ip",ip,5))) return jsonError(c,429,"Too many registration attempts. Please try again later.");
-  const existing=await c.env.DB.prepare("SELECT id FROM global_users WHERE lower(email)=? OR phone=? LIMIT 1").bind(email,phone).first();
+  let existing: { id: string } | null;
+  try {
+    if(!(await rateLimit(c.env.DB,c.env.JWT_SECRET,"register-ip",ip,5))) return jsonError(c,429,"Too many registration attempts. Please try again later.");
+    existing=await c.env.DB.prepare("SELECT id FROM global_users WHERE lower(email)=? OR phone=? LIMIT 1").bind(email,phone).first<{id:string}>();
+  } catch(error) {
+    console.error("BIZsuit registration preflight failed",{message:error instanceof Error?error.message:"unknown"});
+    return jsonError(c,503,"Registration service is temporarily unavailable. Please try again later.");
+  }
   if(existing) return jsonError(c,409,"An account with this email or phone number already exists.");
   const user={id:crypto.randomUUID(),email,phone,full_name:ownerName,profile_photo:photo,password_hash:await hashPassword(body.password)};
   const businessName=vendorName;
