@@ -1,3 +1,7 @@
+> **Onboarding update — 18 Dec 2026:** For the current remote review environment, use the Cloudflare staging Worker/D1/KV and GitHub Actions Android workflow; the developer PC, Docker services and Tailscale tunnel do not need to stay online. The Docker/FastAPI steps below remain for legacy/local backend development only. Do not point a production build at staging.
+
+---
+
 # 15. Developer Onboarding & Local Setup
 
 Everything runs in Docker — you only need **Docker Desktop** (Windows/macOS) or Docker Engine (Linux) and Git.
