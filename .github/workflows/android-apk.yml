@@ -2,23 +2,13 @@ name: Build Android APK
 
 on:
   push:
-    branches: [main]
+    branches:
+      - main
     paths:
       - "cloudflare-api/**"
       - "frontend/**"
       - ".github/workflows/android-apk.yml"
   workflow_dispatch:
-    inputs:
-      api_url:
-        description: "Cloudflare staging API URL ending in /api/v1"
-        required: false
-        default: "https://bizsuit-api-staging.melaniuthpala97.workers.dev/api/v1"
-        type: string
-      version_code:
-        description: "Android versionCode (increase for every update)"
-        required: true
-        default: "2"
-        type: string
 
 permissions:
   contents: read
@@ -52,18 +42,14 @@ jobs:
         run: |
           npm run typecheck
           npm test
+          node --check scripts/staging-smoke.mjs
 
-      - name: Validate staging credentials and target
+      - name: Validate staging credentials
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           BIZSUIT_JWT_SECRET: ${{ secrets.BIZSUIT_JWT_SECRET }}
-          API_URL: ${{ github.event.inputs.api_url || 'https://bizsuit-api-staging.melaniuthpala97.workers.dev/api/v1' }}
         run: |
-          test "$API_URL" = "https://bizsuit-api-staging.melaniuthpala97.workers.dev/api/v1" || {
-            echo "Only the isolated staging API may be used by this review build."
-            exit 1
-          }
           test -n "$CLOUDFLARE_API_TOKEN" || { echo "Missing CLOUDFLARE_API_TOKEN"; exit 1; }
           test -n "$CLOUDFLARE_ACCOUNT_ID" || { echo "Missing CLOUDFLARE_ACCOUNT_ID"; exit 1; }
           test -n "$BIZSUIT_JWT_SECRET" || { echo "Missing BIZSUIT_JWT_SECRET"; exit 1; }
@@ -137,16 +123,10 @@ jobs:
 
       - name: Validate Android build inputs
         env:
-          API_URL: ${{ github.event.inputs.api_url || 'https://bizsuit-api-staging.melaniuthpala97.workers.dev/api/v1' }}
-          VERSION_CODE: ${{ github.event.inputs.version_code || format('{0}', github.run_number + 1) }}
+          VERSION_CODE: ${{ github.run_number + 1 }}
         run: |
           python3 - <<'PY'
           import os, re
-          from urllib.parse import urlparse
-          value=os.environ["API_URL"].strip().rstrip("/")
-          parsed=urlparse(value)
-          if parsed.scheme!="https" or parsed.hostname!="bizsuit-api-staging.melaniuthpala97.workers.dev" or parsed.path!="/api/v1":
-              raise SystemExit("APK must target the isolated BIZsuit staging Worker.")
           if not re.fullmatch(r"[1-9][0-9]*",os.environ["VERSION_CODE"]):
               raise SystemExit("version_code must be a positive integer.")
           PY
@@ -156,8 +136,8 @@ jobs:
 
       - name: Build signed APK and AAB
         env:
-          EXPO_PUBLIC_API_URL: ${{ github.event.inputs.api_url || 'https://bizsuit-api-staging.melaniuthpala97.workers.dev/api/v1' }}
-          APP_VERSION_CODE: ${{ github.event.inputs.version_code || format('{0}', github.run_number + 1) }}
+          EXPO_PUBLIC_API_URL: "https://bizsuit-api-staging.melaniuthpala97.workers.dev/api/v1"
+          APP_VERSION_CODE: ${{ github.run_number + 1 }}
         run: |
           mkdir -p dist
           docker volume create bizsuit-apk-keystore
@@ -172,7 +152,7 @@ jobs:
       - name: Upload APK and AAB
         uses: actions/upload-artifact@v4
         with:
-          name: bizsuit-android-${{ github.event.inputs.version_code || format('{0}', github.run_number + 1) }}
+          name: bizsuit-android-${{ github.run_number + 1 }}
           path: |
             dist/*.apk
             dist/*.aab
