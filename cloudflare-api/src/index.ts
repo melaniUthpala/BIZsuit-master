@@ -108,8 +108,8 @@ app.route("/api/v1", mediaRoutes);
 app.route("/api/v1", ownerWatchRoutes);
 app.route("/api/v1", integrationsRoutes);
 app.route("/api/v1", subscriptionRoutes);
-app.route("/api/v1/auth", authLifecycleRoutes);
 app.route("/api/v1/auth", passwordResetRoutes);
+app.route("/api/v1/auth", authLifecycleRoutes);
 
 app.get("/", (c) =>
   c.json({
