@@ -138,7 +138,7 @@ jobs:
       - name: Validate Android build inputs
         env:
           API_URL: ${{ inputs.api_url || 'https://bizsuit-api-staging.melaniuthpala97.workers.dev/api/v1' }}
-          VERSION_CODE: ${{ inputs.version_code || github.run_number }}
+          VERSION_CODE: ${{ inputs.version_code || format('{0}', github.run_number + 1) }}
         run: |
           python3 - <<'PY'
           import os, re
@@ -157,7 +157,7 @@ jobs:
       - name: Build signed APK and AAB
         env:
           EXPO_PUBLIC_API_URL: ${{ inputs.api_url || 'https://bizsuit-api-staging.melaniuthpala97.workers.dev/api/v1' }}
-          APP_VERSION_CODE: ${{ inputs.version_code || github.run_number }}
+          APP_VERSION_CODE: ${{ inputs.version_code || format('{0}', github.run_number + 1) }}
         run: |
           mkdir -p dist
           docker volume create bizsuit-apk-keystore
@@ -172,7 +172,7 @@ jobs:
       - name: Upload APK and AAB
         uses: actions/upload-artifact@v4
         with:
-          name: bizsuit-android-${{ inputs.version_code || github.run_number }}
+          name: bizsuit-android-${{ inputs.version_code || format('{0}', github.run_number + 1) }}
           path: |
             dist/*.apk
             dist/*.aab
