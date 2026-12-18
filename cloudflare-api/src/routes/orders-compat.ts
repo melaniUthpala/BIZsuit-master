@@ -1,6 +1,7 @@
 import { Hono } from "hono";
 import { requireBusinessAuth, requireBusinessPermission, type BusinessAuthEnv } from "../lib/business-auth";
 import orderRoutes from "./orders";
+import offersCompatRoutes from "./offers-compat";
 
 const router = new Hono<BusinessAuthEnv>();
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -136,7 +137,7 @@ router.post("/orders", requireBusinessPermission("orders.create"), async (c) => 
   const payments = Array.isArray(input.payments) ? input.payments : [];
   if (payments.length) {
     const paid = await router.request(`/orders/${id}/pay`,{method:"POST",headers:authHeaders(c),body:JSON.stringify({
-      payments, discount:input.discount ?? null, redeem_points:input.redeem_points ?? undefined,
+      payments, discount:input.discount ?? null, redeem_points:input.redeem_points ?? undefined, offer_id:input.offer_id ?? undefined, offer_code:input.offer_code ?? undefined,
     })},c.env);
     if (!paid.ok) return new Response(paid.body,{status:paid.status,headers:paid.headers});
   } else if (input.discount) {
@@ -244,10 +245,20 @@ router.post("/orders/:id/pay", requireBusinessPermission("orders.pay"), async (c
   if (!body || !Array.isArray(body.payments) || body.payments.length < 1 || body.payments.length > 10) {
     return c.json({success:false,error:{code:"VALIDATION_ERROR",message:"At least one payment is required"}},400);
   }
-  const order = await c.env.DB.prepare("SELECT id,total_amount,subtotal,tax_amount,status,discount_amount,offer_discount,customer_id,loyalty_points_redeemed FROM orders WHERE id=? AND tenant_id=?")
+  let order = await c.env.DB.prepare("SELECT id,total_amount,subtotal,tax_amount,status,discount_amount,offer_discount,customer_id,loyalty_points_redeemed FROM orders WHERE id=? AND tenant_id=?")
     .bind(orderId,tenantId).first<any>();
   if (!order) return c.json({success:false,error:{code:"NOT_FOUND",message:"Order not found"}},404);
   if (["completed","cancelled","merged"].includes(order.status)) return c.json({success:false,error:{code:"ORDER_CLOSED",message:"This bill is already closed"}},409);
+  if (body.offer_id || body.offer_code || body.remove_offer === true) {
+    const offerResponse = await offersCompatRoutes.request(`/orders/${orderId}/offer`, {
+      method:"POST", headers:authHeaders(c),
+      body:JSON.stringify({offer_id:body.offer_id ?? null,offer_code:body.offer_code ?? null,remove:body.remove_offer === true}),
+    }, c.env);
+    if (!offerResponse.ok) return new Response(offerResponse.body,{status:offerResponse.status,headers:offerResponse.headers});
+    order = await c.env.DB.prepare("SELECT id,total_amount,subtotal,tax_amount,status,discount_amount,offer_discount,customer_id,loyalty_points_redeemed FROM orders WHERE id=? AND tenant_id=?")
+      .bind(orderId,tenantId).first<any>();
+    if (!order) return c.json({success:false,error:{code:"NOT_FOUND",message:"Order not found"}},404);
+  }
   const existing = await c.env.DB.prepare("SELECT COALESCE(SUM(amount),0) AS paid FROM payments WHERE order_id=?").bind(orderId).first<{paid:number}>();
   const paidAlready = Number(existing?.paid || 0);
   if (body.discount || body.redeem_points !== undefined) {
