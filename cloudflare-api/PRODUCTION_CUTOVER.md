@@ -163,3 +163,5 @@ The staging pipeline requires GitHub Actions secrets `CLOUDFLARE_API_TOKEN`, `CL
 The GitHub-hosted APK job uses a temporary signing key and deliberately does not publish that private key as a public artifact. Configure a protected persistent signing key before producing update APKs that must install over an earlier review build.
 
 This pipeline must never be repointed at `bizsuit-db` or the production Worker as a shortcut. Production remains gated by the backup, PostgreSQL-to-D1 data import, reconciliation, owner approval and rollback procedure above.
+
+The APK workflow sets Android `versionCode` and the artifact suffix from the monotonically increasing GitHub Actions run number; no manual version input is required.
