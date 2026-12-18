@@ -344,8 +344,7 @@ router.post("/register", async (c) => {
   const user={id:crypto.randomUUID(),email,phone,full_name:ownerName,profile_photo:photo,password_hash:""};
   const businessName=vendorName;
   try {
-    // Keep password derivation inside the guarded registration block so staging
-    // diagnostics can report crypto/runtime failures instead of a generic 500.
+    // Keep password derivation inside the guarded registration block so crypto/runtime failures are logged.
     user.password_hash=await hashPassword(body.password);
     await c.env.DB.prepare("INSERT INTO global_users (id,email,phone,full_name,profile_photo,password_hash,is_active) VALUES (?,?,?,?,?,?,1)")
       .bind(user.id,user.email,user.phone,user.full_name,user.profile_photo,user.password_hash).run();
@@ -355,9 +354,7 @@ router.post("/register", async (c) => {
     await c.env.DB.prepare("DELETE FROM global_users WHERE id=?").bind(user.id).run().catch(()=>undefined);
     const registrationError=error instanceof Error?error.message:"unknown";
     console.error("BIZsuit registration failed",{message:registrationError});
-    if(c.env.APP_ENV==="staging") {
-      return c.json({detail:"Registration failed in staging.",debug_error:registrationError},500);
-    }
+    void registrationError;
     return jsonError(c,500,"Registration could not be completed. Please try again.");
   }
 });
