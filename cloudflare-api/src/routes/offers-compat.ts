@@ -6,7 +6,6 @@ import orderRoutes from "./orders";
 const router = new Hono<BusinessAuthEnv>();
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const money = (n:number) => Math.round((n+Number.EPSILON)*100)/100;
-router.use("*",requireBusinessAuth);
 const headers = (c:any) => new Headers(c.req.raw.headers);
 
 async function evaluate(c:any, input:unknown) {
