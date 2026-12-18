@@ -1,6 +1,6 @@
 # Cloudflare frontend API compatibility audit
 
-This audit is based on comparing the frontend API modules with the mounted Worker route modules. Route existence alone is not proof of full request/response, permission or tenant-isolation parity.
+This audit is based on comparing the frontend API modules with the mounted Worker route modules. Route existence alone is not proof of full request/response, permission or tenant-isolation parity. Protected route middleware is now scoped to its own route family, and public login/register/password-reset routers are mounted before protected API modules so they are not intercepted by business-session guards.
 
 ## Route parity work in this batch
 
