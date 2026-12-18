@@ -34,8 +34,8 @@ async function recalculate(c: any, orderId: string, tenantId: string) {
     FROM order_items WHERE order_id=? AND COALESCE(kitchen_status,'') NOT IN ('void','removed')
   `).bind(orderId).first<{subtotal:number;tax:number}>();
   if (!totals) throw new Error("Could not recalculate order totals");
-  const current = await c.env.DB.prepare("SELECT discount_amount,offer_discount FROM orders WHERE id=? AND tenant_id=?")
-    .bind(orderId, tenantId).first<{discount_amount:number;offer_discount:number}>();
+  const current = await c.env.DB.prepare("SELECT discount_amount FROM orders WHERE id=? AND tenant_id=?")
+    .bind(orderId, tenantId).first<{discount_amount:number}>();
   if (!current) throw new Error("Order not found");
   const discount = Math.min(Number(totals.subtotal), Number(current.discount_amount || 0));
   const total = money(Number(totals.subtotal) - discount + Number(totals.tax));
@@ -43,9 +43,121 @@ async function recalculate(c: any, orderId: string, tenantId: string) {
     .bind(money(Number(totals.subtotal)), discount, money(Number(totals.tax)), total, new Date().toISOString(), orderId, tenantId).run();
 }
 
+router.get("/orders", requireBusinessPermission("orders.view"), async (c) => {
+  const tenantId = c.get("businessPrincipal").tenantId;
+  const q = (c.req.query("q") || "").trim().slice(0, 80);
+  const status = c.req.query("status") || "";
+  const channel = c.req.query("channel") || "";
+  const tableId = c.req.query("table_id") || "";
+  const from = c.req.query("date_from") || "";
+  const to = c.req.query("date_to") || "";
+  const limit = Math.min(200, Math.max(1, Number(c.req.query("limit") || 50)));
+  const offset = Math.max(0, Number(c.req.query("offset") || 0));
+  if (!Number.isInteger(limit) || !Number.isInteger(offset) || offset < 0 ||
+      (tableId && !UUID.test(tableId)) || (from && !Number.isFinite(Date.parse(from))) || (to && !Number.isFinite(Date.parse(to)))) {
+    return c.json({success:false,error:{code:"VALIDATION_ERROR",message:"Invalid order filters"}},400);
+  }
+  const where = ["o.tenant_id=?"];
+  const values: unknown[] = [tenantId];
+  if (status) { where.push("o.status=?"); values.push(status); }
+  if (channel) { where.push("o.channel=?"); values.push(channel.toUpperCase()); }
+  if (tableId) { where.push("o.table_id=?"); values.push(tableId); }
+  if (from) { where.push("o.created_at>=?"); values.push(new Date(from).toISOString()); }
+  if (to) { where.push("o.created_at<=?"); values.push(new Date(to).toISOString()); }
+  if (q) { where.push("(o.code LIKE ? OR o.invoice_no LIKE ? OR o.customer_name LIKE ?)"); values.push(`%${q}%`,`%${q}%`,`%${q}%`); }
+  const clause = where.join(" AND ");
+  const count = await c.env.DB.prepare(`SELECT COUNT(*) AS total FROM orders o WHERE ${clause}`).bind(...values).first<{total:number}>();
+  const rows = await c.env.DB.prepare(`
+    SELECT o.*, COALESCE((SELECT SUM(p.amount) FROM payments p WHERE p.order_id=o.id),0) AS paid_amount,
+      MAX(0,o.total_amount-COALESCE((SELECT SUM(p.amount) FROM payments p WHERE p.order_id=o.id),0)) AS balance_due,
+      (SELECT COUNT(*) FROM order_items oi WHERE oi.order_id=o.id AND COALESCE(oi.kitchen_status,'') NOT IN ('void','removed')) AS item_count
+    FROM orders o WHERE ${clause} ORDER BY o.created_at DESC LIMIT ? OFFSET ?
+  `).bind(...values,limit,offset).all<any>();
+  if (!count || !rows.success) return c.json({success:false,error:{code:"DATABASE_ERROR",message:"Could not load orders"}},503);
+  return c.json({items:rows.results,total:Number(count.total)});
+});
+
+router.get("/orders/:id", requireBusinessPermission("orders.view"), async (c) => {
+  const id = c.req.param("id");
+  if (!UUID.test(id)) return c.json({success:false,error:{code:"VALIDATION_ERROR",message:"Invalid order id"}},400);
+  const result = await orderPayload(c,id);
+  if (!result.response.ok) return new Response(JSON.stringify({success:false,error:{code:"NOT_FOUND",message:"Order not found"}}),{status:404,headers:{"Content-Type":"application/json"}});
+  const paid = (result.body.payments || []).reduce((sum:number,p:any)=>sum+Number(p.amount||0),0);
+  return c.json({...result.body,paid_amount:money(paid),balance_due:money(Math.max(0,Number(result.body.total_amount||0)-paid))});
+});
+
+router.post("/orders", requireBusinessPermission("orders.create"), async (c) => {
+  const tenantId = c.get("businessPrincipal").tenantId;
+  const input = await c.req.json<any>().catch(() => null);
+  if (!input || !Array.isArray(input.items) || input.items.length < 1 || input.items.length > 100) {
+    return c.json({success:false,error:{code:"VALIDATION_ERROR",message:"At least one order item is required"}},400);
+  }
+  const typeMap: Record<string,string> = {DINE_IN:"dine_in",TAKEAWAY:"takeaway",DELIVERY:"delivery",RETAIL_WALKIN:"pickup"};
+  const type = typeMap[String(input.order_type || "TAKEAWAY").toUpperCase()];
+  if (!type) return c.json({success:false,error:{code:"VALIDATION_ERROR",message:"Invalid order type"}},400);
+  const location = await c.env.DB.prepare("SELECT id FROM locations WHERE tenant_id=? ORDER BY created_at,id LIMIT 1")
+    .bind(tenantId).first<{id:string}>();
+  if (!location) return c.json({success:false,error:{code:"LOCATION_NOT_FOUND",message:"Business location is not configured"}},503);
+
+  let customerId = input.customer_id ?? null;
+  if (!customerId && typeof input.customer_phone === "string" && input.customer_phone.trim()) {
+    const phone = input.customer_phone.replace(/\s/g,"").slice(0,20);
+    const existing = await c.env.DB.prepare("SELECT id FROM customers WHERE tenant_id=? AND phone=? LIMIT 1").bind(tenantId,phone).first<{id:string}>();
+    if (existing) customerId = existing.id;
+    else {
+      customerId = crypto.randomUUID();
+      await c.env.DB.prepare("INSERT INTO customers (id,tenant_id,name,phone,points) VALUES (?,?,?,?,0)")
+        .bind(customerId,tenantId,(typeof input.customer_name==="string"&&input.customer_name.trim()?input.customer_name.trim():"Guest").slice(0,100),phone).run();
+    }
+  }
+  const created = await forward(c,"/orders","POST",{
+    location_id:location.id,
+    type,
+    table_id:input.table_id ?? null,
+    customer_id:customerId,
+    notes:input.notes ?? null,
+    items:input.items,
+    discount_amount:0,
+  });
+  const createdBody = await created.json().catch(()=>null) as any;
+  if (!created.ok || !createdBody?.order?.id) return new Response(JSON.stringify(createdBody || {success:false,error:{code:"ORDER_CREATE_FAILED",message:"Could not create order"}}),{status:created.status,headers:{"Content-Type":"application/json"}});
+  const id = createdBody.order.id;
+  const extra: string[] = [];
+  const extraValues: unknown[] = [];
+  if (typeof input.channel === "string" && /^[A-Z_]{2,20}$/i.test(input.channel)) { extra.push("channel=?"); extraValues.push(input.channel.toUpperCase()); }
+  if (input.brand_id === null || typeof input.brand_id === "string") { extra.push("brand_id=?"); extraValues.push(input.brand_id ?? null); }
+  if (input.external_order_id === null || typeof input.external_order_id === "string") { extra.push("external_order_id=?"); extraValues.push(input.external_order_id ?? null); }
+  if (typeof input.delivery_address === "string") { extra.push("delivery_address=?"); extraValues.push(input.delivery_address.slice(0,500)); }
+  if (typeof input.customer_name === "string") { extra.push("customer_name=?"); extraValues.push(input.customer_name.slice(0,100)); }
+  if (typeof input.customer_phone === "string") { extra.push("customer_phone=?"); extraValues.push(input.customer_phone.slice(0,20)); }
+  if (extra.length) await c.env.DB.prepare(`UPDATE orders SET ${extra.join(",")},updated_at=? WHERE id=? AND tenant_id=?`)
+    .bind(...extraValues,new Date().toISOString(),id,tenantId).run();
+
+  const payments = Array.isArray(input.payments) ? input.payments : [];
+  if (payments.length) {
+    const paid = await router.request(`/orders/${id}/pay`,{method:"POST",headers:authHeaders(c),body:JSON.stringify({
+      payments, discount:input.discount ?? null, redeem_points:input.redeem_points ?? undefined,
+    })},c.env);
+    if (!paid.ok) return new Response(paid.body,{status:paid.status,headers:paid.headers});
+  } else if (input.discount) {
+    if (!["flat","percent"].includes(input.discount.type) || typeof input.discount.value!=="number" || !Number.isFinite(input.discount.value) ||
+        input.discount.value<0 || (input.discount.type==="percent" && input.discount.value>100)) {
+      return c.json({success:false,error:{code:"VALIDATION_ERROR",message:"Invalid discount"}},400);
+    }
+    const totals = await c.env.DB.prepare("SELECT subtotal,tax_amount,offer_discount FROM orders WHERE id=? AND tenant_id=?").bind(id,tenantId).first<any>();
+    const discount = input.discount.type==="percent" ? Number(totals.subtotal)*input.discount.value/100 : input.discount.value;
+    const totalDiscount = Number(totals.offer_discount||0)+discount;
+    if (totalDiscount>Number(totals.subtotal)) return c.json({success:false,error:{code:"INVALID_DISCOUNT",message:"Discount cannot exceed subtotal"}},400);
+    await c.env.DB.prepare("UPDATE orders SET discount_amount=?,total_amount=? WHERE id=? AND tenant_id=?")
+      .bind(totalDiscount,money(Number(totals.subtotal)-totalDiscount+Number(totals.tax_amount||0)),id,tenantId).run();
+  }
+  const result = await orderPayload(c,id);
+  if (!result.response.ok) return new Response(result.response.body,{status:result.response.status,headers:result.response.headers});
+  return c.json({...result.body,paid_amount:0,balance_due:money(Number(result.body.total_amount||0)),created:true},201);
+});
+
 router.post("/orders/:id/items", requireBusinessPermission("orders.create"), async (c) => {
   const tenantId = c.get("businessPrincipal").tenantId;
-  const staffId = c.get("businessPrincipal").staffId;
   const orderId = c.req.param("id");
   if (!UUID.test(orderId)) return c.json({ success:false,error:{code:"VALIDATION_ERROR",message:"Invalid order id"} },400);
   const body = await c.req.json<any>().catch(() => null);
@@ -53,11 +165,10 @@ router.post("/orders/:id/items", requireBusinessPermission("orders.create"), asy
       (body.send_to_kitchen !== undefined && typeof body.send_to_kitchen !== "boolean")) {
     return c.json({ success:false,error:{code:"VALIDATION_ERROR",message:"A list of order items is required"} },400);
   }
-  const order = await c.env.DB.prepare("SELECT id,status,channel FROM orders WHERE id=? AND tenant_id=?")
-    .bind(orderId,tenantId).first<{id:string;status:string;channel:string}>();
+  const order = await c.env.DB.prepare("SELECT id,status FROM orders WHERE id=? AND tenant_id=?")
+    .bind(orderId,tenantId).first<{id:string;status:string}>();
   if (!order) return c.json({ success:false,error:{code:"NOT_FOUND",message:"Order not found"} },404);
   if (!["pending","open"].includes(order.status)) return c.json({ success:false,error:{code:"ORDER_CLOSED",message:"This order is already closed"} },409);
-
   const rows: Array<{productId:string;variantId:string|null;name:string;variantName:string|null;quantity:number;price:number;notes:string|null;kitchen:boolean}> = [];
   for (const item of body.items) {
     if (!item || typeof item.product_id !== "string" || !UUID.test(item.product_id) ||
@@ -73,26 +184,21 @@ router.post("/orders/:id/items", requireBusinessPermission("orders.create"), asy
     if (item.variant_id) {
       const variant = await c.env.DB.prepare("SELECT id,variant_name,price_modifier FROM product_variants WHERE id=? AND product_id=? AND is_active=1")
         .bind(item.variant_id,product.id).first<{id:string;variant_name:string;price_modifier:number}>();
-      if (!variant) return c.json({ success:false,error:{code:"NOT_FOUND",message:"Product option not found"} },404);
+      if (!variant) return c.json({success:false,error:{code:"NOT_FOUND",message:"Product option not found"}},404);
       variantId=variant.id; variantName=variant.variant_name; price += Number(variant.price_modifier);
     }
     rows.push({productId:product.id,variantId,name:product.name,variantName,quantity:item.quantity,price,notes:item.notes ?? null,kitchen:product.print_to_kitchen===1});
   }
-
-  const sendKitchen = body.send_to_kitchen !== false;
-  const kitchenRows = rows.filter(row => sendKitchen && row.kitchen);
+  const kitchenRows = rows.filter(row => body.send_to_kitchen !== false && row.kitchen);
   const kotId = kitchenRows.length ? crypto.randomUUID() : null;
   const now = new Date().toISOString();
   const statements: D1PreparedStatement[] = [];
-  if (kotId) statements.push(c.env.DB.prepare("INSERT INTO kots (id,tenant_id,order_id,status,created_at) VALUES (?,?,?,'pending',?)")
-    .bind(kotId,tenantId,orderId,now));
+  if (kotId) statements.push(c.env.DB.prepare("INSERT INTO kots (id,tenant_id,order_id,status,created_at) VALUES (?,?,?,'pending',?)").bind(kotId,tenantId,orderId,now));
   for (const row of rows) {
     const subtotal = money(row.price * row.quantity);
     statements.push(c.env.DB.prepare(`INSERT INTO order_items (id,order_id,product_id,variant_id,kot_id,name,variant_name,quantity,unit_price,tax_rate,tax_amount,subtotal,notes,kitchen_status)
-      VALUES (?,?,?,?,?,?,?,?,?,0,0,?,?,?)`).bind(
-      crypto.randomUUID(),orderId,row.productId,row.variantId,row.kitchen && sendKitchen ? kotId : null,
-      row.name,row.variantName,row.quantity,row.price,subtotal,row.notes,row.kitchen && sendKitchen ? "pending" : null,
-    ));
+      VALUES (?,?,?,?,?,?,?,?,?,0,0,?,?,?)`).bind(crypto.randomUUID(),orderId,row.productId,row.variantId,row.kitchen && body.send_to_kitchen !== false ? kotId : null,
+      row.name,row.variantName,row.quantity,row.price,subtotal,row.notes,row.kitchen && body.send_to_kitchen !== false ? "pending" : null));
   }
   const results = await c.env.DB.batch(statements);
   if (results.some(result => !result.success)) return c.json({success:false,error:{code:"DATABASE_ERROR",message:"Could not add order items"}},503);
@@ -132,7 +238,6 @@ router.delete("/orders/:id/items/:itemId", requireBusinessPermission("orders.cre
 
 router.post("/orders/:id/pay", requireBusinessPermission("orders.pay"), async (c) => {
   const tenantId = c.get("businessPrincipal").tenantId;
-  const principal = c.get("businessPrincipal");
   const orderId = c.req.param("id");
   if (!UUID.test(orderId)) return c.json({success:false,error:{code:"VALIDATION_ERROR",message:"Invalid order id"}},400);
   const body = await c.req.json<any>().catch(() => null);
@@ -143,7 +248,6 @@ router.post("/orders/:id/pay", requireBusinessPermission("orders.pay"), async (c
     .bind(orderId,tenantId).first<any>();
   if (!order) return c.json({success:false,error:{code:"NOT_FOUND",message:"Order not found"}},404);
   if (["completed","cancelled","merged"].includes(order.status)) return c.json({success:false,error:{code:"ORDER_CLOSED",message:"This bill is already closed"}},409);
-
   const existing = await c.env.DB.prepare("SELECT COALESCE(SUM(amount),0) AS paid FROM payments WHERE order_id=?").bind(orderId).first<{paid:number}>();
   const paidAlready = Number(existing?.paid || 0);
   if (body.discount || body.redeem_points !== undefined) {
@@ -152,14 +256,10 @@ router.post("/orders/:id/pay", requireBusinessPermission("orders.pay"), async (c
     let manualDiscount = 0;
     if (body.discount !== undefined && body.discount !== null) {
       if (!["flat","percent"].includes(body.discount.type) || typeof body.discount.value !== "number" || !Number.isFinite(body.discount.value) ||
-          body.discount.value < 0 || (body.discount.type === "percent" && body.discount.value > 100)) {
-        return c.json({success:false,error:{code:"VALIDATION_ERROR",message:"Invalid discount"}},400);
-      }
+          body.discount.value < 0 || (body.discount.type === "percent" && body.discount.value > 100)) return c.json({success:false,error:{code:"VALIDATION_ERROR",message:"Invalid discount"}},400);
       manualDiscount = body.discount.type === "percent" ? Number(order.subtotal) * body.discount.value / 100 : body.discount.value;
-    } else {
-      manualDiscount = Math.max(0,Number(order.discount_amount || 0)-Number(order.offer_discount || 0));
-    }
-    let points = body.redeem_points === undefined ? Number(order.loyalty_points_redeemed || 0) : body.redeem_points;
+    } else manualDiscount = Math.max(0,Number(order.discount_amount || 0)-Number(order.offer_discount || 0));
+    const points = body.redeem_points === undefined ? Number(order.loyalty_points_redeemed || 0) : body.redeem_points;
     if (!Number.isInteger(points) || points < 0 || points > 1_000_000) return c.json({success:false,error:{code:"VALIDATION_ERROR",message:"Invalid loyalty points"}},400);
     let pointsValue = 0;
     if (points) {
@@ -169,12 +269,10 @@ router.post("/orders/:id/pay", requireBusinessPermission("orders.pay"), async (c
       pointsValue = points * Number(settings.loyalty_point_value || 0);
     }
     const totalDiscount = Number(order.offer_discount || 0) + manualDiscount + pointsValue;
-    if (manualDiscount < 0 || totalDiscount > Number(order.subtotal)) return c.json({success:false,error:{code:"INVALID_DISCOUNT",message:"Discount cannot exceed the subtotal"}},400);
-    const total = money(Number(order.subtotal)-totalDiscount+Number(order.tax_amount || 0));
-    await c.env.DB.prepare("UPDATE orders SET discount_amount=?,total_amount=?,loyalty_points_redeemed=?,updated_at=? WHERE id=? AND tenant_id=? AND COALESCE((SELECT SUM(amount) FROM payments WHERE order_id=?) ,0)=0")
-      .bind(totalDiscount,total,points,new Date().toISOString(),orderId,tenantId,orderId).run();
+    if (manualDiscount < 0 || totalDiscount > Number(order.subtotal)) return c.json({success:false,error:{code:"INVALID_DISCOUNT",message:"Discount cannot exceed subtotal"}},400);
+    await c.env.DB.prepare("UPDATE orders SET discount_amount=?,total_amount=?,loyalty_points_redeemed=?,updated_at=? WHERE id=? AND tenant_id=? AND COALESCE((SELECT SUM(amount) FROM payments WHERE order_id=?),0)=0")
+      .bind(totalDiscount,money(Number(order.subtotal)-totalDiscount+Number(order.tax_amount || 0)),points,new Date().toISOString(),orderId,tenantId,orderId).run();
   }
-
   const fresh = await c.env.DB.prepare("SELECT total_amount,status FROM orders WHERE id=? AND tenant_id=?").bind(orderId,tenantId).first<{total_amount:number;status:string}>();
   if (!fresh) return c.json({success:false,error:{code:"NOT_FOUND",message:"Order not found"}},404);
   const incoming = body.payments.reduce((sum:number,p:any)=>sum+(typeof p.amount==="number"&&Number.isFinite(p.amount)&&p.amount>0?p.amount:NaN),0);
@@ -184,13 +282,9 @@ router.post("/orders/:id/pay", requireBusinessPermission("orders.pay"), async (c
   const cashTotal = body.payments.filter((p:any)=>cashMethods.has(p.method)).reduce((sum:number,p:any)=>sum+Number(p.amount),0);
   const change = Math.max(0,incoming-due);
   if (change > cashTotal) return c.json({success:false,error:{code:"PAYMENT_EXCEEDS_BALANCE",message:"Only cash payments can include change"}},400);
-  const mapped = body.payments.map((p:any)=> {
-    const methods: Record<string,string> = {CASH:"cash",cash:"cash",CARD:"card",card:"card",WALLET:"mobile",wallet:"mobile",AGGREGATOR:"bank_transfer",aggregator:"bank_transfer",CREDIT:"other",credit:"other",OTHER:"other",other:"other"};
-    return {method:methods[p.method],amount:Number(p.amount),reference:p.reference ?? null};
-  });
-  if (mapped.some(p=>!p.method || !Number.isFinite(p.amount) || p.amount<=0 || (p.reference!==null && (typeof p.reference!=="string" || p.reference.length>120)))) {
-    return c.json({success:false,error:{code:"VALIDATION_ERROR",message:"Invalid payment method, amount or reference"}},400);
-  }
+  const methods: Record<string,string> = {CASH:"cash",cash:"cash",CARD:"card",card:"card",WALLET:"mobile",wallet:"mobile",AGGREGATOR:"bank_transfer",aggregator:"bank_transfer",CREDIT:"other",credit:"other",OTHER:"other",other:"other"};
+  const mapped = body.payments.map((p:any)=>({method:methods[p.method],amount:Number(p.amount),reference:p.reference ?? null}));
+  if (mapped.some(p=>!p.method || !Number.isFinite(p.amount) || p.amount<=0 || (p.reference!==null && (typeof p.reference!=="string" || p.reference.length>120)))) return c.json({success:false,error:{code:"VALIDATION_ERROR",message:"Invalid payment method, amount or reference"}},400);
   let changeLeft = change;
   for (let index=mapped.length-1;index>=0 && changeLeft>0;index--) {
     if (mapped[index].method!=="cash") continue;
