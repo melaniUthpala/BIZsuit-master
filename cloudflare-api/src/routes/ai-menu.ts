@@ -136,7 +136,23 @@ const extractMenu = async (c: Context<Env>, legacy = false) => {
       return c.json({ success: false, error: { code: "INVALID_IMAGE", message } }, 400);
     }
     const failure = classifyMenuAiError(error);
-    console.error("Menu extraction failed", { traceId: c.get("traceId"), code: failure.code });
+    // Keep the underlying Cloudflare AI failure visible in Worker logs. Never log the
+    // uploaded image, base64 payload, request headers, or credentials.
+    const rawMessage = error instanceof Error
+      ? error.message
+      : error && typeof error === "object" && "message" in error
+        ? String((error as { message?: unknown }).message ?? "Unknown AI error")
+        : String(error ?? "Unknown AI error");
+    const safeMessage = rawMessage
+      .replace(/Bearer\\s+[^\\s,;]+/gi, "Bearer [REDACTED]")
+      .replace(/(api[_-]?key|token|secret|password)\\s*[:=]\\s*[^\\s,;]+/gi, "$1=[REDACTED]")
+      .slice(0, 500);
+    console.error("Menu extraction failed", {
+      traceId: c.get("traceId"),
+      code: failure.code,
+      errorName: error instanceof Error ? error.name : "NonError",
+      errorMessage: safeMessage,
+    });
     return c.json({ success: false, error: { code: failure.code, message: failure.message } }, failure.status);
   }
 };
