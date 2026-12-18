@@ -3,6 +3,7 @@ import { requireBusinessAuth, type BusinessAuthEnv } from "../lib/business-auth"
 import { evaluateOfflineOffer } from "../lib/offline-offers";
 
 const sync = new Hono<BusinessAuthEnv>();
+sync.use("/sync", requireBusinessAuth);
 sync.use("/sync/*", requireBusinessAuth);
 
 type Row = Record<string, unknown>;
