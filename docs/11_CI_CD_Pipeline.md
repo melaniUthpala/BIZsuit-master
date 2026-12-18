@@ -1,3 +1,7 @@
+> **CI/CD status — 18 Dec 2026:** The earlier statement that there is no staging/Android automation is superseded. GitHub Actions run #30 (ID `50217961548`) passed the Cloudflare staging end-to-end workflow and produced Android APK and AAB artifacts (Android API 37). This is a staging review pipeline, not production cutover. Keep the remaining pipeline details below as legacy/local backend context where applicable.
+
+---
+
 # CI/CD Pipeline
 
 ## 1. Philosophy
