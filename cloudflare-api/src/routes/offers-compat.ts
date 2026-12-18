@@ -45,10 +45,10 @@ router.post("/orders/:id/offer",requireBusinessPermission("offers.apply"),async 
   if(input.offer_code!=null&&(typeof input.offer_code!=="string"||input.offer_code.length>32))return c.json({success:false,error:{code:"VALIDATION_ERROR",message:"Invalid offer code"}},400);
   const order=await c.env.DB.prepare("SELECT id,status,customer_id,channel,type,subtotal,tax_amount,discount_amount,offer_discount,offer_id,loyalty_points_redeemed FROM orders WHERE id=? AND tenant_id=?").bind(id,tenant).first();
   if(!order)return c.json({success:false,error:{code:"NOT_FOUND",message:"Order not found"}},404);
-  if(!["pending","open"].includes(order.status))return c.json({success:false,error:{code:"ORDER_CLOSED",message:"Offers can only be changed on open bills"}},409);
+  if(!["pending","open"].includes(String(order.status)))return c.json({success:false,error:{code:"ORDER_CLOSED",message:"Offers can only be changed on open bills"}},409);
   const paid=await c.env.DB.prepare("SELECT COALESCE(SUM(amount),0) AS total FROM payments WHERE order_id=?").bind(id).first();
   if(Number(paid?.total||0)>0)return c.json({success:false,error:{code:"OFFER_AFTER_PAYMENT",message:"Offers must be applied before the first payment"}},409);
-  const cart=await cartForOrder(c,id);if(cart.error)return cart.error;
+  const cart=await cartForOrder(c,id);if(!cart.ok)return cart.error;
   const settings=await c.env.DB.prepare("SELECT loyalty_point_value FROM business_settings WHERE tenant_id=?").bind(tenant).first();
   const pointsValue=Number(order.loyalty_points_redeemed||0)*Number(settings?.loyalty_point_value||0);
   const manualDiscount=Math.max(0,Number(order.discount_amount||0)-Number(order.offer_discount||0)-pointsValue);
