@@ -18,7 +18,7 @@ async function call(path, options = {}) {
 async function registerAccount(label) {
   const suffix = `${process.env.GITHUB_RUN_ID || Date.now()}-${crypto.randomUUID().slice(0, 8)}-${label}`;
   const email = `staging-${suffix}@example.com`;
-  const phone = `+9477${String(Date.now()).slice(-7)}`;
+  const phone = `+9477${String(crypto.getRandomValues(new Uint32Array(1))[0] % 10000000).padStart(7, "0")}`;
   const password = `Stage-${crypto.randomUUID().slice(0, 16)}-9!`;
   const registration = await call("/auth/register", {
     method: "POST",
