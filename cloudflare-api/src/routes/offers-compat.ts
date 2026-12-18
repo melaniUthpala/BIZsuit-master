@@ -20,9 +20,9 @@ async function orderResponse(c:any,id:string) {
 }
 async function cartForOrder(c:any,id:string) {
   const tenant=c.get("businessPrincipal").tenantId;
-  const order=await c.env.DB.prepare("SELECT id,customer_id,channel,type,offer_id FROM orders WHERE id=? AND tenant_id=?").bind(id,tenant).first<any>();
+  const order=await c.env.DB.prepare("SELECT id,customer_id,channel,type,offer_id FROM orders WHERE id=? AND tenant_id=?").bind(id,tenant).first();
   if(!order)return {error:c.json({success:false,error:{code:"NOT_FOUND",message:"Order not found"}},404)};
-  const rows=await c.env.DB.prepare("SELECT product_id,variant_id,quantity FROM order_items WHERE order_id=? AND COALESCE(kitchen_status,'') NOT IN ('void','removed') AND COALESCE(notes,'') NOT LIKE 'Free — %'").bind(id).all<any>();
+  const rows=await c.env.DB.prepare("SELECT product_id,variant_id,quantity FROM order_items WHERE order_id=? AND COALESCE(kitchen_status,'') NOT IN ('void','removed') AND COALESCE(notes,'') NOT LIKE 'Free — %'").bind(id).all();
   if(!rows.success)return {error:c.json({success:false,error:{code:"DATABASE_ERROR",message:"Could not load order items"}},503)};
   const orderTypes:Record<string,string>={dine_in:"DINE_IN",takeaway:"TAKEAWAY",delivery:"DELIVERY",pickup:"RETAIL_WALKIN"};
   return {order,body:{items:rows.results.map((x:any)=>({product_id:x.product_id,variant_id:x.variant_id,quantity:Number(x.quantity)})),channel:order.channel||"POS",order_type:orderTypes[order.type]||"TAKEAWAY",customer_id:order.customer_id||null}};
@@ -43,13 +43,13 @@ router.post("/orders/:id/offer",requireBusinessPermission("offers.apply"),async 
   if(!input||typeof input!=="object"||Array.isArray(input))return c.json({success:false,error:{code:"VALIDATION_ERROR",message:"Invalid offer request"}},400);
   if(input.offer_id!=null&&!UUID.test(input.offer_id))return c.json({success:false,error:{code:"VALIDATION_ERROR",message:"Invalid offer id"}},400);
   if(input.offer_code!=null&&(typeof input.offer_code!=="string"||input.offer_code.length>32))return c.json({success:false,error:{code:"VALIDATION_ERROR",message:"Invalid offer code"}},400);
-  const order=await c.env.DB.prepare("SELECT id,status,customer_id,channel,type,subtotal,tax_amount,discount_amount,offer_discount,offer_id,loyalty_points_redeemed FROM orders WHERE id=? AND tenant_id=?").bind(id,tenant).first<any>();
+  const order=await c.env.DB.prepare("SELECT id,status,customer_id,channel,type,subtotal,tax_amount,discount_amount,offer_discount,offer_id,loyalty_points_redeemed FROM orders WHERE id=? AND tenant_id=?").bind(id,tenant).first();
   if(!order)return c.json({success:false,error:{code:"NOT_FOUND",message:"Order not found"}},404);
   if(!["pending","open"].includes(order.status))return c.json({success:false,error:{code:"ORDER_CLOSED",message:"Offers can only be changed on open bills"}},409);
-  const paid=await c.env.DB.prepare("SELECT COALESCE(SUM(amount),0) AS total FROM payments WHERE order_id=?").bind(id).first<any>();
+  const paid=await c.env.DB.prepare("SELECT COALESCE(SUM(amount),0) AS total FROM payments WHERE order_id=?").bind(id).first();
   if(Number(paid?.total||0)>0)return c.json({success:false,error:{code:"OFFER_AFTER_PAYMENT",message:"Offers must be applied before the first payment"}},409);
   const cart=await cartForOrder(c,id);if(cart.error)return cart.error;
-  const settings=await c.env.DB.prepare("SELECT loyalty_point_value FROM business_settings WHERE tenant_id=?").bind(tenant).first<any>();
+  const settings=await c.env.DB.prepare("SELECT loyalty_point_value FROM business_settings WHERE tenant_id=?").bind(tenant).first();
   const pointsValue=Number(order.loyalty_points_redeemed||0)*Number(settings?.loyalty_point_value||0);
   const manualDiscount=Math.max(0,Number(order.discount_amount||0)-Number(order.offer_discount||0)-pointsValue);
   let offerId:string|null=null,offerName:string|null=null,offerDiscount=0,freeProductId:string|null=null,freeQuantity=0;
@@ -60,17 +60,17 @@ router.post("/orders/:id/offer",requireBusinessPermission("offers.apply"),async 
     const selected=(result?.offers||[]).find((x:any)=>input.offer_id?x.offer_id===input.offer_id:x.eligible);
     if(!selected||!selected.eligible)return c.json({success:false,error:{code:"OFFER_NOT_ELIGIBLE",message:selected?.reason||"No eligible offer was found"}},400);
     offerId=selected.offer_id;offerName=selected.name;offerDiscount=Number(selected.discount||0);freeProductId=selected.free_product_id||null;
-    const offer=await c.env.DB.prepare("SELECT free_quantity FROM offers WHERE id=? AND tenant_id=?").bind(offerId,tenant).first<any>();
+    const offer=await c.env.DB.prepare("SELECT free_quantity FROM offers WHERE id=? AND tenant_id=?").bind(offerId,tenant).first();
     freeQuantity=freeProductId?Math.max(1,Number(offer?.free_quantity||1)):0;
   }
   await c.env.DB.prepare("UPDATE order_items SET kitchen_status='removed',void_reason=COALESCE(void_reason,'Offer changed'),subtotal=0,tax_amount=0 WHERE order_id=? AND COALESCE(notes,'') LIKE 'Free — %' AND COALESCE(kitchen_status,'') NOT IN ('void','removed')").bind(id).run();
   if(freeProductId){
-    const product=await c.env.DB.prepare("SELECT id,name FROM products WHERE id=? AND tenant_id=? AND is_active=1").bind(freeProductId,tenant).first<any>();
+    const product=await c.env.DB.prepare("SELECT id,name FROM products WHERE id=? AND tenant_id=? AND is_active=1").bind(freeProductId,tenant).first();
     if(!product)return c.json({success:false,error:{code:"INVALID_FREE_ITEM",message:"The offer's free item is no longer available"}},400);
     await c.env.DB.prepare("INSERT INTO order_items (id,order_id,product_id,variant_id,kot_id,name,variant_name,quantity,unit_price,tax_rate,tax_amount,subtotal,notes,kitchen_status) VALUES (?,?,?,NULL,NULL,?,NULL,?,0,0,0,0,?,NULL)")
       .bind(crypto.randomUUID(),id,freeProductId,product.name,freeQuantity,`Free — ${offerName||"Offer"}`).run();
   }
-  const totals=await c.env.DB.prepare("SELECT COALESCE(SUM(subtotal),0) AS subtotal,COALESCE(SUM(tax_amount),0) AS tax FROM order_items WHERE order_id=? AND COALESCE(kitchen_status,'') NOT IN ('void','removed')").bind(id).first<any>();
+  const totals=await c.env.DB.prepare("SELECT COALESCE(SUM(subtotal),0) AS subtotal,COALESCE(SUM(tax_amount),0) AS tax FROM order_items WHERE order_id=? AND COALESCE(kitchen_status,'') NOT IN ('void','removed')").bind(id).first();
   const totalDiscount=manualDiscount+pointsValue+offerDiscount;
   if(totalDiscount>Number(totals?.subtotal||0))return c.json({success:false,error:{code:"INVALID_DISCOUNT",message:"Offer and discounts exceed the bill subtotal"}},400);
   const total=money(Number(totals?.subtotal||0)-totalDiscount+Number(totals?.tax||0));
@@ -87,10 +87,10 @@ router.post("/offers/:id/announce",requireBusinessPermission("offers.manage"),re
   if(!UUID.test(id))return c.json({success:false,error:{code:"VALIDATION_ERROR",message:"Invalid offer id"}},400);
   if(!c.env.RESEND_API_KEY||!c.env.EMAIL_FROM)return c.json({success:false,error:{code:"EMAIL_NOT_CONFIGURED",message:"Set RESEND_API_KEY and EMAIL_FROM before sending"}},503);
   const [offer,settings,template,customers]=await Promise.all([
-    c.env.DB.prepare("SELECT id,name,description,code,ends_at,notify_email,is_active FROM offers WHERE id=? AND tenant_id=?").bind(id,tenant).first<any>(),
-    c.env.DB.prepare("SELECT business_name,phone,address FROM business_settings WHERE tenant_id=?").bind(tenant).first<any>(),
-    c.env.DB.prepare("SELECT * FROM email_templates WHERE tenant_id=? AND key='offer_announcement'").bind(tenant).first<any>(),
-    c.env.DB.prepare("SELECT id,email,name FROM customers WHERE tenant_id=? AND marketing_opt_in=1 AND email IS NOT NULL AND email<>'' ORDER BY id LIMIT 500").bind(tenant).all<any>(),
+    c.env.DB.prepare("SELECT id,name,description,code,ends_at,notify_email,is_active FROM offers WHERE id=? AND tenant_id=?").bind(id,tenant).first(),
+    c.env.DB.prepare("SELECT business_name,phone,address FROM business_settings WHERE tenant_id=?").bind(tenant).first(),
+    c.env.DB.prepare("SELECT * FROM email_templates WHERE tenant_id=? AND key='offer_announcement'").bind(tenant).first(),
+    c.env.DB.prepare("SELECT id,email,name FROM customers WHERE tenant_id=? AND marketing_opt_in=1 AND email IS NOT NULL AND email<>'' ORDER BY id LIMIT 500").bind(tenant).all(),
   ]);
   if(!offer)return c.json({success:false,error:{code:"NOT_FOUND",message:"Offer not found"}},404);
   if(!offer.is_active)return c.json({success:false,error:{code:"OFFER_INACTIVE",message:"Only active offers can be announced"}},409);
