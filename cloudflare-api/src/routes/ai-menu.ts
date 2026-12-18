@@ -36,7 +36,7 @@ export function classifyMenuAiError(error: unknown): { status: 403 | 503 | 502; 
   if (/license|acceptable use policy|must agree|accept.{0,20}terms/i.test(message)) {
     return { status: 403, code: "AI_LICENSE_REQUIRED", message: "The BIZsuit owner must accept the Meta Llama Vision model license in the Cloudflare account before menu scanning can be used." };
   }
-  if (/\\b410\\b|model.{0,30}(unavailable|not found|deprecated)/i.test(message)) {
+  if (/\b410\b|model.{0,30}(unavailable|not found|deprecated)/i.test(message)) {
     return { status: 503, code: "AI_MODEL_UNAVAILABLE", message: "The menu-reading AI model is unavailable in this Cloudflare account. Contact the BIZsuit administrator." };
   }
   return { status: 502, code: "MENU_EXTRACTION_FAILED", message: "Could not read this menu image. Try a clearer JPEG, PNG or WEBP photo." };
