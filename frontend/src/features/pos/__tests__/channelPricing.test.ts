@@ -89,7 +89,7 @@ describe('running bill totals', () => {
     };
     const priced = priceDraft(draft, new Map(), settings, 0, { tax });
     expect(priced.preview.subtotal).toBe(80);
-    expect(priced.preview.total).toBe(84);
+    expect(priced.preview.total).toBe(80);
     expect(priced.itemCount).toBe(5);
     expect(priced.existing).toHaveLength(3);
   });

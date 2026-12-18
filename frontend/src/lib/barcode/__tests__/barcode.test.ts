@@ -21,15 +21,17 @@ describe('Code 128', () => {
 
   it('encodes "BIZSUIT-123" in set B with check digit 91', () => {
     const enc = encodeCode128('BIZSUIT-123');
-    // T A L L Y K O - 1 2 3 → char code - 32
-    expect(enc.values).toEqual([104, 52, 33, 44, 44, 57, 43, 47, 13, 17, 18, 19, 91]);
-    expect(enc.checkDigit).toBe(91);
+    // B I Z S U I T - 1 2 3 → character code - 32
+    expect(enc.values).toEqual([104, 34, 41, 58, 51, 53, 41, 52, 13, 17, 18, 19, 59]);
+    expect(enc.checkDigit).toBe(59);
     expect(enc.segments).toEqual([{ set: 'B', data: 'BIZSUIT-123' }]);
     expect(enc.totalModules).toBe(13 * 11 + 13);
     expect(enc.bits.startsWith(START_B_BITS)).toBe(true);
     expect(enc.bits.endsWith(STOP_BITS)).toBe(true);
-    // Third symbol is "A" (value 33) = 10100011000
-    expect(enc.bits.slice(22, 33)).toBe('10100011000');
+    // Second data character is "I" (Code 128 B value 41).
+    const iPattern = CODE128_PATTERNS[41]!.split("").map(Number);
+    const iBits = iPattern.map((width, index) => (index % 2 === 0 ? "1" : "0").repeat(width)).join("");
+    expect(enc.bits.slice(22, 33)).toBe(iBits);
     // Widths sum to the module count and start with a bar
     expect(enc.widths.reduce((a, b) => a + b, 0)).toBe(enc.totalModules);
     expect(enc.bits[0]).toBe('1');
@@ -71,7 +73,8 @@ describe('Code 128', () => {
   it('rejects unsupported characters', () => {
     expect(isCode128Encodable('ORD-1')).toBe(true);
     expect(isCode128Encodable('')).toBe(false);
-    expect(isCode128Encodable('Rs.10')).toBe(false);
+    expect(isCode128Encodable('Rs.10')).toBe(true);
+    expect(isCode128Encodable('\u0D9A')).toBe(false);
     expect(() => encodeCode128('a\tb')).toThrow(RangeError);
   });
 });
@@ -154,6 +157,6 @@ describe('QR', () => {
     const svg = qrSvg('पनीर Rs.', 120);
     expect(svg).toContain('width="120"');
     expect(svg).toContain('<path d="M');
-    expect(toUtf8ByteString('Rs.')).toBe('\xe2\x82\xb9');
+    expect(toUtf8ByteString('Rs.')).toBe('Rs.');
   });
 });

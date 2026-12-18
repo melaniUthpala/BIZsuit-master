@@ -120,7 +120,7 @@ const dotsPerLine = (width: PaperWidth): number => (width === 58 ? 384 : 576);
 
 const num = (n: unknown): number => (typeof n === 'number' && Number.isFinite(n) ? n : 0);
 
-/** 1234567.5 → "12,34,567.50" (Indian digit grouping). */
+/** 1234567.5 → "1,234,567.50" (western digit grouping). */
 export function formatMoney(value: number, grouping = true): string {
   const n = num(value);
   const neg = n < 0 && Math.abs(n) >= 0.005;
@@ -129,7 +129,7 @@ export function formatMoney(value: number, grouping = true): string {
   let grouped = int;
   if (grouping && int.length > 3) {
     const last3 = int.slice(-3);
-    const rest = int.slice(0, -3).replace(/\B(?=(\d{2})+(?!\d))/g, ',');
+    const rest = int.slice(0, -3).replace(/\B(?=(\d{3})+(?!\d))/g, ',');
     grouped = `${rest},${last3}`;
   }
   return `${neg ? '-' : ''}${grouped}.${dec}`;

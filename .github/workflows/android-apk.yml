@@ -127,15 +127,26 @@ jobs:
         env:
           EXPO_PUBLIC_API_URL: "https://bizsuit-api-staging.melaniuthpala97.workers.dev/api/v1"
           APP_VERSION_CODE: ${{ github.run_number }}
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
+          test -n "$ANDROID_KEYSTORE_BASE64" || { echo "::error::Missing persistent Android signing keystore secret."; exit 1; }
+          test -n "$ANDROID_KEYSTORE_PASSWORD" || { echo "::error::Missing Android keystore password secret."; exit 1; }
+          test -n "$ANDROID_KEY_ALIAS" || { echo "::error::Missing Android key alias secret."; exit 1; }
+          test -n "$ANDROID_KEY_PASSWORD" || { echo "::error::Missing Android key password secret."; exit 1; }
           mkdir -p dist
-          docker volume create bizsuit-apk-keystore
           docker run --rm \
             -e EXPO_PUBLIC_API_URL="$EXPO_PUBLIC_API_URL" \
             -e APP_VERSION_CODE="$APP_VERSION_CODE" \
+            -e CI=true \
+            -e ANDROID_KEYSTORE_BASE64="$ANDROID_KEYSTORE_BASE64" \
+            -e ANDROID_KEYSTORE_PASSWORD="$ANDROID_KEYSTORE_PASSWORD" \
+            -e ANDROID_KEY_ALIAS="$ANDROID_KEY_ALIAS" \
+            -e ANDROID_KEY_PASSWORD="$ANDROID_KEY_PASSWORD" \
             -v "$GITHUB_WORKSPACE/frontend:/workspace/src:ro" \
             -v "$GITHUB_WORKSPACE/dist:/out" \
-            -v bizsuit-apk-keystore:/keystore \
             bizsuit-android-build
 
       - name: Upload APK and AAB

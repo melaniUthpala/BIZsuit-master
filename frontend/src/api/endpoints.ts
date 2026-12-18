@@ -1,4 +1,5 @@
 import { api, headerJson, headerNumber, request } from './client';
+import { responseItem, responseItems } from './response';
 import type {
   AuthResponse, BusinessSettings, Brand, Category, Customer, KitchenTicket, MenuScanResult, Order, OrderCreateInput,
   OrderItemInput, PaymentInput, DiscountInput, Product, PublicMenu, SalesChannel, SalesSummary, StaffMember, StockRow,
@@ -75,9 +76,9 @@ export const ordersApi = {
 };
 
 export const tablesApi = {
-  list: () => api.get<TableInfo[]>('/tables'),
-  create: (body: { table_number: string; section?: string | null; capacity?: number }) => api.post<TableInfo>('/tables', body),
-  update: (id: string, body: Partial<TableInfo>) => api.put<TableInfo>(`/tables/${id}`, body),
+  list: () => api.get<unknown>('/tables').then((payload) => responseItems<TableInfo>(payload, 'GET /tables')),
+  create: (body: { table_number: string; section?: string | null; capacity?: number }) => api.post<unknown>('/tables', body).then((payload) => ({ ...responseItem<TableInfo>(payload, 'POST /tables'), is_active: true })),
+  update: (id: string, body: Partial<TableInfo>) => api.patch<{ success: boolean; table_id: string }>(`/tables/${id}`, body),
   remove: (id: string) => api.delete(`/tables/${id}`),
 };
 

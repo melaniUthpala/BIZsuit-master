@@ -7,6 +7,27 @@ const router = new Hono<BusinessAuthEnv>();
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const money = (value: number) => Math.round((value + Number.EPSILON) * 100) / 100;
 
+/** The Worker stores extended item amounts in order_items.subtotal; mobile OrderItem expects line_total. */
+export function serializeOrderItem<T extends Record<string, unknown>>(item: T) {
+  const storedTotal = item.subtotal ?? item.line_total ?? 0;
+  const lineTotal = Number(storedTotal);
+  return { ...item, line_total: Number.isFinite(lineTotal) ? money(lineTotal) : 0 };
+}
+
+/** Server-side guard for counter-entered delivery orders; aggregator imports carry their own customer contract. */
+export function validateDeliveryInput(input: Record<string, unknown>): string | null {
+  if (String(input.order_type || "TAKEAWAY").toUpperCase() !== "DELIVERY") return null;
+  const channel = typeof input.channel === "string" ? input.channel.toUpperCase() : "POS";
+  if (["SWIGGY", "ZOMATO", "ONDC", "MAGICPIN", "OTHER"].includes(channel)) return null;
+  const name = typeof input.customer_name === "string" ? input.customer_name.trim() : "";
+  const phone = typeof input.customer_phone === "string" ? input.customer_phone.replace(/\s/g, "") : "";
+  const address = typeof input.delivery_address === "string" ? input.delivery_address.trim() : "";
+  if (!name || !phone) return "Add the customer name and phone for delivery";
+  if (!/^\+?[0-9]{6,16}$/.test(phone)) return "Enter a valid delivery customer phone number";
+  if (!address) return "Add the delivery address";
+  return null;
+}
+
 function authHeaders(c: any) {
   const headers = new Headers(c.req.raw.headers);
   headers.set("Content-Type", "application/json");
@@ -25,7 +46,7 @@ async function orderPayload(c: any, id: string) {
   const response = await forward(c, `/orders/${id}`, "GET");
   const body = await response.json().catch(() => null) as any;
   if (!response.ok || !body?.order) return { response, body: null };
-  return { response, body: { ...body.order, items: body.items || [], payments: body.payments || [], kots: body.kots || [], tax_breakup: body.order.tax_breakup || [] } };
+  return { response, body: { ...body.order, items: Array.isArray(body.items) ? body.items.map((item: Record<string, unknown>) => serializeOrderItem(item)) : [], payments: body.payments || [], kots: body.kots || [], tax_breakup: body.order.tax_breakup || [] } };
 }
 
 async function recalculate(c: any, orderId: string, tenantId: string) {
@@ -123,6 +144,8 @@ router.post("/orders", requireBusinessAuth, requireBusinessPermission("orders.cr
     projectedSubtotal+=price*Number(line.quantity);
   }
   if (input.discount?.type==="flat" && input.discount.value>projectedSubtotal) return c.json({success:false,error:{code:"INVALID_DISCOUNT",message:"Discount cannot exceed subtotal"}},400);
+  const deliveryError = validateDeliveryInput(input);
+  if (deliveryError) return c.json({success:false,error:{code:"VALIDATION_ERROR",message:deliveryError}},400);
   const typeMap: Record<string,string> = {DINE_IN:"dine_in",TAKEAWAY:"takeaway",DELIVERY:"delivery",RETAIL_WALKIN:"pickup"};
   const type = typeMap[String(input.order_type || "TAKEAWAY").toUpperCase()];
   if (!type) return c.json({success:false,error:{code:"VALIDATION_ERROR",message:"Invalid order type"}},400);

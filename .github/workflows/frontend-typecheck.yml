@@ -21,12 +21,14 @@ jobs:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v5
         with:
-          node-version: 22
+          node-version: 24
           cache: npm
           cache-dependency-path: frontend/package-lock.json
       - run: bash -n android-build.sh
       - run: node -e "const a=require('./app.json').expo; const e=require('./eas.json'); const p=a.plugins.find(x=>Array.isArray(x)&&x[0]==='expo-build-properties')?.[1]; if(a.android.package!=='com.bizsuit.pos'||p?.android?.compileSdkVersion!==37||e.build.preview.android.buildType!=='apk') process.exit(1)"
       - run: npm ci
       - run: npm run typecheck
+      - name: Run frontend unit tests
+        run: npm test -- --runInBand
       - name: Build Android SDK image
         run: docker build -f android.Dockerfile -t bizsuit-android-build .

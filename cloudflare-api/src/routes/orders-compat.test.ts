@@ -1,6 +1,6 @@
 import { Hono } from "hono";
 import { describe, expect, it } from "vitest";
-import compat from "./orders-compat";
+import compat, { serializeOrderItem, validateDeliveryInput } from "./orders-compat";
 import { signBizSuitToken, type BizSuitTokenClaims } from "../lib/jwt";
 
 const SECRET = "orders-compat-test-secret-at-least-32-characters";
@@ -44,6 +44,19 @@ async function authHeaders() {
 }
 
 describe("frontend-compatible order routes", () => {
+  it("requires valid customer details for counter-entered delivery orders", () => {
+    expect(validateDeliveryInput({ order_type: "DELIVERY" })).toBe("Add the customer name and phone for delivery");
+    expect(validateDeliveryInput({ order_type: "DELIVERY", customer_name: "Sam", customer_phone: "123", delivery_address: "Horana" })).toBe("Enter a valid delivery customer phone number");
+    expect(validateDeliveryInput({ order_type: "DELIVERY", customer_name: "Sam", customer_phone: "+94771234567" })).toBe("Add the delivery address");
+    expect(validateDeliveryInput({ order_type: "DELIVERY", customer_name: "Sam", customer_phone: "+94771234567", delivery_address: "Horana" })).toBeNull();
+    expect(validateDeliveryInput({ order_type: "DELIVERY", channel: "SWIGGY" })).toBeNull();
+  });
+
+  it("serializes the stored item subtotal as the mobile line total", () => {
+    expect(serializeOrderItem({ id: "line-1", quantity: 1, unit_price: 1519, subtotal: 1519 })).toMatchObject({ line_total: 1519 });
+    expect(serializeOrderItem({ id: "line-2", quantity: 2, unit_price: 100, subtotal: 200 })).toMatchObject({ line_total: 200 });
+    expect(serializeOrderItem({ id: "line-3", subtotal: 0 })).toMatchObject({ line_total: 0 });
+  });
   it("rejects unauthenticated item additions", async () => {
     const { app, env } = makeApp();
     const response = await app.request("/api/v1/orders/33333333-3333-4333-8333-333333333333/items", {

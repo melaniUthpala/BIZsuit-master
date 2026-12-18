@@ -31,6 +31,17 @@ function jsonFromModel(value: unknown): unknown {
   throw new Error("AI response was not valid JSON");
 }
 
+export function classifyMenuAiError(error: unknown): { status: 403 | 503 | 502; code: string; message: string } {
+  const message = error instanceof Error ? error.message : String(error ?? "");
+  if (/license|acceptable use policy|must agree|accept.{0,20}terms/i.test(message)) {
+    return { status: 403, code: "AI_LICENSE_REQUIRED", message: "The BIZsuit owner must accept the Meta Llama Vision model license in the Cloudflare account before menu scanning can be used." };
+  }
+  if (/\b410\b|model.{0,30}(unavailable|not found|deprecated)/i.test(message)) {
+    return { status: 503, code: "AI_MODEL_UNAVAILABLE", message: "The menu-reading AI model is unavailable in this Cloudflare account. Contact the BIZsuit administrator." };
+  }
+  return { status: 502, code: "MENU_EXTRACTION_FAILED", message: "Could not read this menu image. Try a clearer JPEG, PNG or WEBP photo." };
+}
+
 export function normalizeMenuResult(value: unknown): MenuResult {
   const data = jsonFromModel(value) as Record<string, unknown>;
   if (!data || typeof data !== "object" || !Array.isArray(data.items)) throw new Error("AI response did not contain menu items");
@@ -124,8 +135,9 @@ const extractMenu = async (c: Context<Env>, legacy = false) => {
     if (/between 1 byte|Unsupported or invalid image/i.test(message)) {
       return c.json({ success: false, error: { code: "INVALID_IMAGE", message } }, 400);
     }
-    console.error("Menu extraction failed", { traceId: c.get("traceId") });
-    return c.json({ success: false, error: { code: "MENU_EXTRACTION_FAILED", message: "Could not read this menu image. Try a clearer JPEG, PNG or WEBP photo." } }, 502);
+    const failure = classifyMenuAiError(error);
+    console.error("Menu extraction failed", { traceId: c.get("traceId"), code: failure.code });
+    return c.json({ success: false, error: { code: failure.code, message: failure.message } }, failure.status);
   }
 };
 
