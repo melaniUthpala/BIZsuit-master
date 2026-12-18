@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import app from "../index";
+import { detectImageContentType, mediaObjectKey } from "./media";
 
 const env = {
   DB: {} as D1Database,
@@ -15,5 +16,19 @@ describe("private R2 media routes", () => {
   ])("%s %s requires a verified business session", async (method, path) => {
     const response = await app.request(path, { method }, env);
     expect(response.status).toBe(401);
+  });
+
+  it("detects supported image types from file signatures, not MIME headers alone", () => {
+    expect(detectImageContentType(new Uint8Array([0xff, 0xd8, 0xff, 0x00]), "image/jpeg")).toBe("image/jpeg");
+    expect(detectImageContentType(new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0, 0, 0, 0, 0]), "image/png")).toBe("image/png");
+    expect(detectImageContentType(new Uint8Array([..."RIFFxxxxWEBP"].map((x) => x.charCodeAt(0))), "image/webp")).toBe("image/webp");
+    expect(detectImageContentType(new Uint8Array([0xff, 0xd8, 0xff, 0x00]), "image/png")).toBeNull();
+    expect(detectImageContentType(new Uint8Array([1, 2, 3, 4]), "image/jpeg")).toBeNull();
+    expect(detectImageContentType(new Uint8Array([0xff, 0xd8, 0xff, 0x00]), "image/svg+xml")).toBeNull();
+  });
+
+  it("always namespaces media objects by tenant", () => {
+    expect(mediaObjectKey("tenant-a", "object-1")).toBe("tenant-a/object-1");
+    expect(mediaObjectKey("tenant-b", "object-1")).not.toBe(mediaObjectKey("tenant-a", "object-1"));
   });
 });
