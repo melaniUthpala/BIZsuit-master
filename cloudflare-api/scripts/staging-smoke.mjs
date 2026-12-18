@@ -165,6 +165,24 @@ try {
   }
   console.log("PASS: offline bill synchronization, idempotent retry and offline KOT delivery");
 
+  const invalidOfflineDelivery = await call("/sync/push", {
+    method: "POST",
+    body: JSON.stringify({ orders: [{
+      id: crypto.randomUUID(),
+      order_type: "DELIVERY",
+      channel: "POS",
+      items: [{ product_id: product.body.id, quantity: 1 }],
+      payments: [],
+      send_to_kitchen: true,
+    }] }),
+  });
+  const invalidOfflineResult = invalidOfflineDelivery.body?.results?.[0];
+  if (invalidOfflineResult?.status !== "error" || invalidOfflineResult?.code !== 400 ||
+      !String(invalidOfflineResult?.error || "").includes("customer name and phone")) {
+    throw new Error("Offline sync accepted a delivery order without required customer details");
+  }
+  console.log("PASS: offline delivery validation");
+
   const invalidDelivery = await fetch(`${base}/orders`, {
     method: "POST",
     headers: { Authorization: `Bearer ${accessToken}`, "Content-Type": "application/json" },
