@@ -3,6 +3,7 @@
  * per-item kitchen status, cancel (void), on the house (comp), split / merge bills, bill name and guests.
  */
 import { api } from './client';
+import { responseItems } from './response';
 import type { KitchenStatus, KitchenTicket, Order, OrderCreateInput } from './types';
 
 /** Kitchen statuses a person can set on a line (void comes from cancelling). */
@@ -69,7 +70,7 @@ export const floorApi = {
   /** Money didn't arrive: the customer is asked to pay again or at the counter. */
   rejectClaim: (orderId: string, reason?: string | null) => api.post<WithClaim<Order>>(`/orders/${orderId}/payment-claim/reject`, { reason: reason || null }),
   /** `recent`: bumped or served in the last 2 hours, newest first (for Recall), with `bumped_at`. */
-  tickets: (status: 'active' | 'ready' | 'all' | 'recent' = 'active') => api.get<FloorTicket[]>('/kitchen/tickets', { query: { status } }),
+  tickets: (status: 'active' | 'ready' | 'all' | 'recent' = 'active') => api.get<unknown>('/kitchen/tickets', { query: { status } }).then((payload) => responseItems<FloorTicket>(payload, 'GET /kitchen/tickets')),
   setTicketStatus: (ticketId: string, status: KitchenTicket['status']) =>
     api.put<{ id: string; status: KitchenTicket['status'] }>(`/kitchen/tickets/${ticketId}/status`, { status }),
 };
@@ -154,5 +155,5 @@ export const opsApi = {
     }),
   /** Staff for the "Assign waiter" picker (needs staff.view; managers). Names on tiles come with GET /tables. */
   staff: () => api.get<{ id: string; full_name: string | null; email: string; role: string; is_active: boolean }[]>('/staff'),
-  assignWaiter: (tableId: string, staffId: string | null) => api.put<unknown>(`/tables/${tableId}`, { assigned_staff_id: staffId }),
+  assignWaiter: (tableId: string, staffId: string | null) => api.patch<unknown>(`/tables/${tableId}`, { assigned_staff_id: staffId }),
 };
