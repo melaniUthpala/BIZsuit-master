@@ -5,7 +5,7 @@ const inventory = new Hono<BusinessAuthEnv>();
 type InventoryContext = Context<BusinessAuthEnv>;
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
-inventory.use("*", requireBusinessAuth);
+inventory.use("/inventory/*", requireBusinessAuth);
 
 inventory.get("/inventory/stock", requireBusinessPermission("inventory.view"), async (c) => {
   const tenantId = c.get("businessPrincipal").tenantId;
