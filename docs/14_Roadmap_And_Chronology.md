@@ -1,3 +1,7 @@
+> **Chronology update — 18 Dec 2026:** Cloudflare staging is deployed and GitHub Actions run #30 (`50217961548`) passed staging E2E and generated APK/AAB review artifacts. This advances the project beyond the earlier Docker-only milestones. Production PostgreSQL-to-D1 data migration, reconciliation, backup/restore, rollback rehearsal and owner-approved API cutover remain outstanding. See [work summary](./work-summaries/2026-12-18.md).
+
+---
+
 > **Current build status**
 >
 > This note overrides older feature descriptions below where they conflict with the current build:
