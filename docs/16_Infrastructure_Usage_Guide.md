@@ -1,3 +1,7 @@
+> **Infrastructure status — 18 Dec 2026:** The PostgreSQL/Redis/Docker guidance below describes the legacy/local backend. Current remote staging uses Cloudflare Workers/Hono + D1 + KV, with APK/AAB artifacts built by GitHub Actions. Staging and production resources must remain isolated; production migration and cutover are not complete.
+
+---
+
 # Infrastructure Usage Guide: PostgreSQL and Redis
 
 BIZsuit's server keeps its data in two places: **PostgreSQL** (everything permanent) and **Redis** (short-lived, fast-changing data). This guide explains both in plain words, how to look inside them in development, and how they work together in everyday situations.
