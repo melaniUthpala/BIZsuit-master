@@ -14,6 +14,20 @@ export function serializeOrderItem<T extends Record<string, unknown>>(item: T) {
   return { ...item, line_total: Number.isFinite(lineTotal) ? money(lineTotal) : 0 };
 }
 
+/** Server-side guard for counter-entered delivery orders; aggregator imports carry their own customer contract. */
+export function validateDeliveryInput(input: Record<string, unknown>): string | null {
+  if (String(input.order_type || "TAKEAWAY").toUpperCase() !== "DELIVERY") return null;
+  const channel = typeof input.channel === "string" ? input.channel.toUpperCase() : "POS";
+  if (["SWIGGY", "ZOMATO", "ONDC", "MAGICPIN", "OTHER"].includes(channel)) return null;
+  const name = typeof input.customer_name === "string" ? input.customer_name.trim() : "";
+  const phone = typeof input.customer_phone === "string" ? input.customer_phone.replace(/\\s/g, "") : "";
+  const address = typeof input.delivery_address === "string" ? input.delivery_address.trim() : "";
+  if (!name || !phone) return "Add the customer name and phone for delivery";
+  if (!/^\\+?[0-9]{6,16}$/.test(phone)) return "Enter a valid delivery customer phone number";
+  if (!address) return "Add the delivery address";
+  return null;
+}
+
 function authHeaders(c: any) {
   const headers = new Headers(c.req.raw.headers);
   headers.set("Content-Type", "application/json");
@@ -130,6 +144,8 @@ router.post("/orders", requireBusinessAuth, requireBusinessPermission("orders.cr
     projectedSubtotal+=price*Number(line.quantity);
   }
   if (input.discount?.type==="flat" && input.discount.value>projectedSubtotal) return c.json({success:false,error:{code:"INVALID_DISCOUNT",message:"Discount cannot exceed subtotal"}},400);
+  const deliveryError = validateDeliveryInput(input);
+  if (deliveryError) return c.json({success:false,error:{code:"VALIDATION_ERROR",message:deliveryError}},400);
   const typeMap: Record<string,string> = {DINE_IN:"dine_in",TAKEAWAY:"takeaway",DELIVERY:"delivery",RETAIL_WALKIN:"pickup"};
   const type = typeMap[String(input.order_type || "TAKEAWAY").toUpperCase()];
   if (!type) return c.json({success:false,error:{code:"VALIDATION_ERROR",message:"Invalid order type"}},400);
