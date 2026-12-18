@@ -124,10 +124,10 @@ sync.post("/sync/push", async (c) => {
   } else {
     permissions = principal.role === "owner" ? ["*"]
       : principal.role === "manager" || principal.role === "cashier"
-        ? ["orders.manage","payments.manage"] : principal.role === "waiter" ? ["orders.manage"] : [];
+        ? ["orders.create","payments.manage"] : principal.role === "waiter" ? ["orders.create"] : [];
   }
   const can = (permission:string) => permissions.includes("*") || permissions.includes(permission);
-  if (!can("orders.manage")) return c.json({success:false,error:{code:"FORBIDDEN",message:"You cannot create orders"}},403);
+  if (!can("orders.create")) return c.json({success:false,error:{code:"FORBIDDEN",message:"You cannot create orders"}},403);
 
   const body = await c.req.json<unknown>().catch(() => null);
   const ordersInput = body && typeof body === "object" && !Array.isArray(body)
