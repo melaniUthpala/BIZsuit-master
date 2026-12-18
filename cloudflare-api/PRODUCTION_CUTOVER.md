@@ -41,7 +41,7 @@ npx wrangler secret put RESEND_API_KEY
 
 Configure `EMAIL_FROM`, `ALLOWED_ORIGINS`, `APP_ENV=production`, and any required timezone using the Cloudflare Worker Variables settings or the Wrangler environment configuration. `ALLOWED_ORIGINS` must be an explicit comma-separated list of trusted web origins; do not use a wildcard. Keep development origins out of production.
 
-The `CACHE` KV binding is used for best-effort public order throttling. Verify the configured namespace is the production namespace, not a development namespace.
+The `CACHE` KV binding is used for best-effort public order throttling and tenant-scoped private image storage. Verify the configured namespace is the production namespace, not a development namespace.
 
 ## 3. Database backup and migration gate
 
@@ -149,11 +149,11 @@ The current Cloudflare implementation is an incremental migration, not yet a ver
 The repository's `Build Android APK` workflow is intentionally separate from production cutover. Relevant pushes to `main` run the staging pipeline before an APK is produced:
 
 1. Run Worker typecheck, unit tests and staging-smoke script syntax validation.
-2. Ensure the isolated `bizsuit-media-staging` R2 bucket exists.
+2. Use the already-provisioned isolated staging KV namespace for private media storage; no R2 bucket or card details are required.
 3. Apply pending schema migrations only to `bizsuit-staging-db` using `wrangler.staging.toml`.
 4. Deploy only `bizsuit-api-staging` and configure its JWT secret.
 5. Check the staging Worker/D1 health response.
-6. Run registration, catalog, order, payment, R2 upload/download/delete and cross-tenant media smoke tests.
+6. Run registration, catalog, order, payment, KV-backed image upload/download/delete and cross-tenant media smoke tests.
 7. Build and upload the Android APK/AAB only if all previous steps pass.
 
 The review APK uses `https://bizsuit-api-staging.melaniuthpala97.workers.dev/api/v1`; it does not depend on a developer PC, local Docker backend or Tailscale Funnel. It is a staging/demo build, not a production cutover.

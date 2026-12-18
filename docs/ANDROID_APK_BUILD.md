@@ -5,11 +5,11 @@ The **Build Android APK** GitHub Actions workflow runs automatically when releva
 ## What the workflow does
 
 1. Checks Cloudflare Worker TypeScript, unit tests and the staging smoke script.
-2. Provisions the isolated staging R2 bucket.
+2. Uses the existing isolated staging KV namespace for private media; no R2 bucket provisioning is needed.
 3. Applies only pending migrations to staging D1.
 4. Deploys the staging Worker and configures its JWT secret.
 5. Verifies Worker and D1 health.
-6. Tests registration, catalog/product creation, order creation, item add/remove, cash payment, order list/detail, R2 upload/download/delete, cross-tenant R2 isolation and staging test-account cleanup.
+6. Tests registration, catalog/product creation, order creation, item add/remove, cash payment, order list/detail, KV-backed image upload/download/delete, cross-tenant media isolation and staging test-account cleanup.
 7. Builds the signed Android APK and AAB only after those tests pass.
 
 After the workflow finishes successfully, open the run and download the `bizsuit-android-N` artifact (where N is the automatically incremented Android version code). Extract the `.apk` and share it privately with Sir.
@@ -17,7 +17,7 @@ After the workflow finishes successfully, open the run and download the `bizsuit
 ## Required GitHub Actions secrets
 
 The staging deployment job requires:
-- `CLOUDFLARE_API_TOKEN` with Workers Scripts, D1, KV and R2 permissions;
+- `CLOUDFLARE_API_TOKEN` with Workers Scripts, D1 and KV permissions;
 - `CLOUDFLARE_ACCOUNT_ID`;
 - `BIZSUIT_JWT_SECRET` (at least 32 characters).
 

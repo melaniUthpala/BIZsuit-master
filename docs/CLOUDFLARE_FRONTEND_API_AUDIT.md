@@ -15,7 +15,7 @@ This audit is based on comparing the frontend API modules with the mounted Worke
 | `GET /orders/:id/offers`, `POST /orders/:id/offer` | `offers-compat.ts` | Evaluates and applies/removes offers on open bills |
 | `POST /offers/:id/announce` | `offers-compat.ts` | Sends announcements only to customers with `marketing_opt_in=1`; requires email secrets |
 | `GET /reports/me` | `reports-compat.ts` | Adds the staff self-performance response expected by the frontend |
-| Private R2 media | `media.ts`, `frontend/src/api/media.ts` | Authenticated tenant-scoped upload/download/delete and frontend upload helper |
+| Private KV media | `media.ts`, `frontend/src/api/media.ts` | Authenticated tenant-scoped upload/download/delete and frontend upload helper |
 
 ## Other Worker route families
 
@@ -35,12 +35,12 @@ This audit is based on comparing the frontend API modules with the mounted Worke
 | Email | `email-parity.ts` | Template management, preview, test send, offer announcement and logs exist; automatic event-triggered email parity remains outstanding |
 | Integrations and subscriptions | `integrations.ts`, `subscription.ts` | Route modules exist; complete lifecycle and provider contract tests remain outstanding |
 
-## R2 image storage
+## KV-backed private image storage
 
-- Staging uses the isolated bucket `bizsuit-media-staging`; the staging workflow creates it before deploying the staging Worker.
-- Production config declares `bizsuit-media`, but that bucket must be provisioned and verified before any production Worker deploy.
+- Uses the existing `CACHE` KV namespace; no R2 bucket or payment-card setup is required.
 - Uploads accept JPEG, PNG and WEBP only, enforce a 10 MB limit, verify file signatures, and namespace objects by tenant.
-- The generic frontend upload helper is available. Existing profile-photo fields still use their legacy data-URL contract; migrating those records and UI consumers to R2 remains outstanding.
+- Binary data is base64-encoded for KV values and decoded on authenticated reads. KV is suitable for modest image workloads, not large media libraries; observe Cloudflare KV value-size and operation quotas.
+- The generic frontend upload helper is available. Existing profile-photo fields still use their legacy data-URL contract; migrating those records and UI consumers remains outstanding.
 
 ## Password reset
 
@@ -53,10 +53,10 @@ This audit is based on comparing the frontend API modules with the mounted Worke
 
 1. Finish the full frontend API method/path inventory, including any calls hidden behind helper functions, and compare request/response schemas, pagination, permissions and error shapes.
 2. Add end-to-end contract tests across registration, login, refresh, logout, profile/business switching, catalog, orders, payments, inventory, customers, kitchen, reports, taxes, subscriptions, platform console, owner requests, integrations and public ordering.
-3. Verify cross-tenant isolation for every read/write route, including R2 object access, and test role/permission denials.
+3. Verify cross-tenant isolation for every read/write route, including KV media object access, and test role/permission denials.
 4. Run the isolated staging smoke workflow and extend it to catalog, order, payment, inventory, customer, kitchen, offline sync and password-reset email/reset flows.
 5. Reconcile PostgreSQL and D1 schema plus business data (tenant, product, customer, order, payment, inventory and staff totals). Schema migrations do not copy PostgreSQL records.
-6. Migrate legacy profile-photo/data-URL references to R2 where appropriate.
+6. Migrate legacy profile-photo/data-URL references to the private KV media API where appropriate.
 7. Take restorable PostgreSQL and D1 backups and rehearse rollback before any production cutover.
 
 Do not switch production clients to Cloudflare until every gate above is evidenced and the business owner approves the cutover.

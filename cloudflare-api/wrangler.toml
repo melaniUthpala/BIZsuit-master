@@ -53,10 +53,6 @@ migrations_dir = "migrations"
 binding = "CACHE"
 id = "6232387d3db84662a0feaca0113fc4a1"
 
-[[env.staging.r2_buckets]]
-binding = "MEDIA"
-bucket_name = "bizsuit-media-staging"
-
 [env.staging.ai]
 binding = "AI"
 
