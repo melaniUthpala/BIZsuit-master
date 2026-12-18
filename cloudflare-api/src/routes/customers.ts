@@ -6,7 +6,8 @@ const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-
 const PHONE_RE = /^\+?[0-9][0-9\s().-]{5,30}$/;
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const FIELDS = "id,name,phone,email,notes,marketing_opt_in,points,total_spent,visits,last_visit_at,created_at,updated_at";
-customers.use("*", requireBusinessAuth);
+customers.use("/customers/*", requireBusinessAuth);
+customers.use("/crm/customers/*", requireBusinessAuth);
 
 function serialize(row: Record<string, unknown>) {
   const points = Number(row.points || 0);
