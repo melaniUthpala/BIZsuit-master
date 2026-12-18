@@ -116,3 +116,8 @@ jobs:
           done
           echo "Staging Worker health check failed: $HEALTH_URL"
           exit 1
+
+      - name: Run staging registration and R2 end-to-end smoke test
+        env:
+          STAGING_API_URL: "https://bizsuit-api-staging.${{ inputs.workers_subdomain }}.workers.dev/api/v1"
+        run: node scripts/staging-smoke.mjs
