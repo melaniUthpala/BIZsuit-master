@@ -1,26 +1,43 @@
 # Build and share the BIZsuit Android APK
 
-The GitHub Actions Android build now targets the isolated Cloudflare staging Worker by default. The APK does not depend on a developer PC, Docker backend, or Tailscale Funnel remaining online.
+The **Build Android APK** GitHub Actions workflow now performs the staging backend deployment and end-to-end smoke tests first. It builds the APK only if those checks pass. The APK uses the Cloudflare staging Worker; it does not depend on your PC, local Docker backend, or Tailscale Funnel staying online.
 
-## GitHub Actions build
+## One-click GitHub Actions build
 
 1. Open the repository's **Actions** tab.
 2. Select **Build Android APK**.
-3. Choose **Run workflow**. The default API URL is `https://bizsuit-api-staging.melaniuthpala97.workers.dev/api/v1`.
+3. Choose **Run workflow**. Keep the default API URL:
+   `https://bizsuit-api-staging.melaniuthpala97.workers.dev/api/v1`.
 4. Keep `version_code=2` for this next build.
-5. Wait for the workflow to finish successfully.
-6. Open the completed run and download the `bizsuit-android-2` artifact. It contains the signed `.apk` and `.aab`.
-7. Extract the APK and share that APK privately with Sir.
+5. Run the workflow and wait. It first:
+   - checks Worker TypeScript and unit tests;
+   - provisions the isolated staging R2 bucket;
+   - applies only pending migrations to staging D1;
+   - deploys the staging Worker and configures its JWT secret;
+   - verifies Worker and D1 health;
+   - tests registration, catalog/product creation, order creation, item add/remove, cash payment, order list/detail, R2 upload/download/delete, cross-tenant R2 isolation, and staging test-account cleanup.
+6. Only after all staging checks pass, the Android job builds the signed APK and AAB.
+7. Open the completed run and download the `bizsuit-android-2` artifact. Extract the `.apk` and share it privately with Sir.
 
-The workflow checks the staging Worker health endpoint before building. The build script accepts the Cloudflare Worker health response only when both `status=ok` and `database=ok`.
+## Required GitHub Actions secrets
 
-## Important staging boundary
+The staging deployment job requires:
+- `CLOUDFLARE_API_TOKEN` with Workers Scripts, D1, KV and R2 permissions;
+- `CLOUDFLARE_ACCOUNT_ID`;
+- `BIZSUIT_JWT_SECRET` (at least 32 characters).
 
-- This build points to the staging Worker and staging D1 database, not the production database.
-- Use a dedicated staging/demo account and demo records.
-- The APK can be installed and used while your PC is off because the API runs on Cloudflare.
-- Do not give Sir production credentials or real customer data in the staging environment.
-- Do not switch the APK to a production Worker until PostgreSQL-to-D1 business-data migration, full route contract tests, cross-tenant security tests, R2 and password-reset staging tests, backups and rollback rehearsal are signed off.
+For live password-reset email delivery in staging, also configure:
+- `RESEND_API_KEY`;
+- `EMAIL_FROM` (a sender address verified with Resend).
+
+If the two email secrets are absent, the workflow warns and the rest of the staging smoke tests and APK build may continue, but password-reset email delivery will remain disabled in staging. Unit tests cover the reset route validation and fail-closed behavior; they do not prove live email delivery.
+
+## Staging boundary
+
+- This review APK points to the isolated staging Worker and staging D1 database, not production.
+- Use dedicated staging/demo accounts and data only.
+- Do not give Sir production credentials or real customer data in staging.
+- Do not switch production clients to Cloudflare until PostgreSQL-to-D1 business-data migration, complete API contract tests, cross-tenant security checks, R2 and password-reset tests, backups and rollback rehearsal are signed off.
 
 ## Android signing
 
@@ -28,4 +45,4 @@ The GitHub-hosted workflow creates a temporary release signing key for this one-
 
 ## Local Docker build
 
-The repository also retains `frontend/android-build.sh` for local Docker builds. A local Docker volume can preserve the signing key between builds on that same machine. The local build script checks the selected API's `/health` endpoint before it builds.
+The repository retains `frontend/android-build.sh` for local Docker builds. A local Docker volume can preserve a signing key between builds on that same machine. The local build script accepts a healthy FastAPI or Cloudflare Worker API and checks its `/health` endpoint before building.
