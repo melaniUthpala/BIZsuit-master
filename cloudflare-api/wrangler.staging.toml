@@ -19,12 +19,8 @@ migrations_dir = "migrations"
 binding = "CACHE"
 id = "6232387d3db84662a0feaca0113fc4a1"
 
-[[r2_buckets]]
-binding = "MEDIA"
-bucket_name = "bizsuit-media-staging"
-
 [ai]
 binding = "AI"
 
-# Staging has isolated D1, KV and R2 resources; no production cron triggers.
+# Staging uses isolated D1 and KV resources; no production cron triggers.
 # Configure JWT_SECRET as a Worker secret through the staging deployment workflow.
