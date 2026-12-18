@@ -1,3 +1,7 @@
+> **Deployment status — 18 Dec 2026:** Docker/FastAPI/PostgreSQL/Redis instructions below apply to the legacy/local backend track. Current remote staging runs on Cloudflare Workers/Hono + D1 + KV and the Android review APK is built in GitHub Actions; local Docker and Tailscale are not required for that deployed staging API. Production remains on the existing backend until migration, reconciliation, backup/restore and rollback are verified. Android compile target in the current workflow is API 37.
+
+---
+
 # Docker & Deployment
 
 ## 1. Rules
