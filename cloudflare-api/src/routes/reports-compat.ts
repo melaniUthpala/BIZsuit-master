@@ -2,9 +2,8 @@ import { Hono } from "hono";
 import { requireBusinessAuth, requireBusinessPermission, type BusinessAuthEnv } from "../lib/business-auth";
 
 const router = new Hono<BusinessAuthEnv>();
-router.use("*", requireBusinessAuth);
 
-router.get("/reports/me", requireBusinessPermission("staff.self"), async (c) => {
+router.get("/reports/me", requireBusinessAuth, requireBusinessPermission("staff.self"), async (c) => {
   const principal = c.get("businessPrincipal");
   const tenantId = principal.tenantId;
   const staffId = principal.staffId;
