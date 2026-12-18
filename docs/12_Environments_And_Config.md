@@ -1,3 +1,7 @@
+> **Environment status — 18 Dec 2026:** A deployed Cloudflare staging environment now exists (`bizsuit-api-staging`, D1 `bizsuit-staging-db`, KV media/cache). The Android review build points to staging. Production remains on the existing backend and must use separate resources/secrets; no production data cutover is confirmed. Earlier text saying no staging deployment exists is obsolete.
+
+---
+
 > **Current build status**
 >
 > This note overrides older feature descriptions below where they conflict with the current build:
