@@ -165,3 +165,5 @@ The GitHub-hosted APK job uses a temporary signing key and deliberately does not
 This pipeline must never be repointed at `bizsuit-db` or the production Worker as a shortcut. Production remains gated by the backup, PostgreSQL-to-D1 data import, reconciliation, owner approval and rollback procedure above.
 
 The APK workflow sets Android `versionCode` and the artifact suffix from the monotonically increasing GitHub Actions run number; no manual version input is required.
+
+The Worker workflows install dependencies with `npm install` because this repository intentionally does not commit a `cloudflare-api/package-lock.json`; do not configure npm cache or `npm ci` against a missing lockfile.
