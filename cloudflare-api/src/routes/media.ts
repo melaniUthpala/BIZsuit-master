@@ -98,7 +98,8 @@ router.get("/media/:id", requireBusinessAuth, async (c) => {
     "X-Content-Type-Options": "nosniff",
     ETag: `"${id}"`,
   });
-  const imageBytes = decodeMediaBase64(stored.base64);\n  return new Response(imageBytes.buffer as ArrayBuffer, { headers });
+  const imageBytes = decodeMediaBase64(stored.base64);
+  return new Response(imageBytes.buffer as ArrayBuffer, { headers });
 });
 
 router.delete("/media/:id", requireBusinessAuth, requireBusinessRoles("owner", "manager"), async (c) => {
