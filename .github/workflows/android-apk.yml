@@ -4,13 +4,14 @@ on:
   workflow_dispatch:
     inputs:
       api_url:
-        description: "Reachable FastAPI URL ending in /api/v1 (not localhost or the Cloudflare Worker)"
-        required: true
+        description: "Cloudflare staging API URL ending in /api/v1"
+        required: false
+        default: "https://bizsuit-api-staging.melaniuthpala97.workers.dev/api/v1"
         type: string
       version_code:
         description: "Android versionCode (increase for every update)"
         required: true
-        default: "1"
+        default: "2"
         type: string
 
 permissions:
@@ -18,30 +19,30 @@ permissions:
 
 jobs:
   android-apk:
-    name: Build signed BIZsuit APK
+    name: Build signed BIZsuit APK for Cloudflare staging
     runs-on: ubuntu-latest
     timeout-minutes: 90
     steps:
       - name: Checkout
         uses: actions/checkout@v5
 
-      - name: Validate build inputs
+      - name: Validate staging API and build inputs
         env:
           API_URL: ${{ inputs.api_url }}
           VERSION_CODE: ${{ inputs.version_code }}
         run: |
           python3 - <<'PY'
-          import os, re, sys
+          import os, re
           from urllib.parse import urlparse
           value = os.environ["API_URL"].strip().rstrip("/")
           parsed = urlparse(value)
-          if parsed.scheme not in ("http", "https") or not parsed.netloc or not parsed.path.endswith("/api/v1"):
-              raise SystemExit("api_url must be an absolute http(s) URL ending in /api/v1")
-          if parsed.hostname in ("localhost", "127.0.0.1", "0.0.0.0", "10.0.2.2"):
-              raise SystemExit("api_url cannot point to localhost or an Android emulator address")
+          expected_host = "bizsuit-api-staging.melaniuthpala97.workers.dev"
+          if parsed.scheme != "https" or parsed.hostname != expected_host or parsed.path != "/api/v1":
+              raise SystemExit("api_url must be the isolated BIZsuit staging Worker URL ending in /api/v1")
           if not re.fullmatch(r"[1-9][0-9]*", os.environ["VERSION_CODE"]):
               raise SystemExit("version_code must be a positive integer")
           PY
+          curl --fail --silent --show-error "https://bizsuit-api-staging.melaniuthpala97.workers.dev/health"
 
       - name: Build Android image
         run: docker build -f frontend/android.Dockerfile -t bizsuit-android-build frontend
@@ -61,13 +62,6 @@ jobs:
             -v bizsuit-apk-keystore:/keystore \
             bizsuit-android-build
 
-      - name: Back up signing key
-        run: |
-          docker run --rm \
-            -v "$GITHUB_WORKSPACE/dist:/out" \
-            -v bizsuit-apk-keystore:/keystore \
-            bizsuit-android-build backup-keystore
-
       - name: Upload APK and AAB
         uses: actions/upload-artifact@v4
         with:
@@ -77,13 +71,3 @@ jobs:
             dist/*.aab
           if-no-files-found: error
           retention-days: 7
-
-      - name: Upload private signing-key backup
-        uses: actions/upload-artifact@v4
-        with:
-          name: bizsuit-signing-key-private
-          path: |
-            dist/release.jks
-            dist/keystore.properties
-          if-no-files-found: error
-          retention-days: 1
