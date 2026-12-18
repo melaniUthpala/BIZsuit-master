@@ -28,7 +28,7 @@ describe("private KV media routes", () => {
   });
 
   it("round-trips image bytes through base64 storage encoding", () => {\n    const source = new Uint8Array([0, 1, 2, 127, 128, 255]);\n    expect(decodeMediaBase64(encodeMediaBase64(source))).toEqual(source);\n  });\n\n  it("always namespaces media objects by tenant", () => {
-    expect(mediaObjectKey("tenant-a", "object-1")).toBe("tenant-a/object-1");
+    expect(mediaObjectKey("tenant-a", "object-1")).toBe("bizsuit:private-media:v1:tenant-a:object-1");
     expect(mediaObjectKey("tenant-b", "object-1")).not.toBe(mediaObjectKey("tenant-a", "object-1"));
   });
 });
