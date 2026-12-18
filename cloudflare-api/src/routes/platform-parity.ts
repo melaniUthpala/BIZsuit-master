@@ -32,7 +32,7 @@ const ensurePlatformPlans=async(db:D1Database)=>{
  await db.batch(defaults.map(plan=>db.prepare("INSERT OR IGNORE INTO plans(key,name,description,price_monthly,features,limits,is_active,sort_order) VALUES(?,?,?,?,?,?,1,?)").bind(plan.key,plan.name,plan.description,plan.price,JSON.stringify(plan.features),JSON.stringify(plan.limits),plan.sort)));
 };
 
-r.use("*",async(c,next)=>{
+r.use("/platform/*",async(c,next)=>{
  const token=/^Bearer ([A-Za-z0-9._-]+)$/.exec(c.req.header("Authorization")||"")?.[1];
  if(!token)return fail(c,401,"UNAUTHENTICATED","Authentication required");
  try{
