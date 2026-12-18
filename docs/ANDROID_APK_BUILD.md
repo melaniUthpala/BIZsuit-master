@@ -1,57 +1,31 @@
 # Build and share the BIZsuit Android APK
 
-This repository already contains a signed Android release build pipeline. It uses the existing FastAPI + PostgreSQL backend contract; the Cloudflare Worker is **not** the mobile app's production API yet.
+The GitHub Actions Android build now targets the isolated Cloudflare staging Worker by default. The APK does not depend on a developer PC, Docker backend, or Tailscale Funnel remaining online.
 
-## 1. Configure a reachable API first
+## GitHub Actions build
 
-The APK cannot use `localhost`, `10.0.2.2`, or a developer's private emulator address. Set the real API URL in the repository-root `.env` file:
+1. Open the repository's **Actions** tab.
+2. Select **Build Android APK**.
+3. Choose **Run workflow**. The default API URL is `https://bizsuit-api-staging.melaniuthpala97.workers.dev/api/v1`.
+4. Keep `version_code=2` for this next build.
+5. Wait for the workflow to finish successfully.
+6. Open the completed run and download the `bizsuit-android-2` artifact. It contains the signed `.apk` and `.aab`.
+7. Extract the APK and share that APK privately with Sir.
 
-```dotenv
-APK_API_URL=https://YOUR-REAL-BIZSUIT-API-DOMAIN/api/v1
-APP_VERSION_CODE=1
-```
+The workflow checks the staging Worker health endpoint before building. The build script accepts the Cloudflare Worker health response only when both `status=ok` and `database=ok`.
 
-Replace the example with the actual deployed BIZsuit API URL. Before building, open `https://YOUR-REAL-BIZSUIT-API-DOMAIN/health` and confirm the response reports `status: "ok"`, `checks.database: "ok"`, and a version. The Android build script performs this check itself and stops if the API is unreachable, the database is unhealthy, or the URL points to the incomplete Cloudflare Worker.
+## Important staging boundary
 
-For a same-Wi-Fi demonstration only, the URL may use the host PC's LAN address, for example `http://192.168.1.20:8000/api/v1`. The Android phone and API host must remain on the same network. Do not use this LAN option if Sir will install the APK somewhere else. On Windows, run `ipconfig` and use the **IPv4 Address** under the active Wi-Fi/Ethernet adapter (not the Docker virtual adapter); make sure Windows Firewall allows inbound TCP port 8000. Example: `APK_API_URL=http://192.168.1.20:8000/api/v1`.
+- This build points to the staging Worker and staging D1 database, not the production database.
+- Use a dedicated staging/demo account and demo records.
+- The APK can be installed and used while your PC is off because the API runs on Cloudflare.
+- Do not give Sir production credentials or real customer data in the staging environment.
+- Do not switch the APK to a production Worker until PostgreSQL-to-D1 business-data migration, full route contract tests, cross-tenant security tests, R2 and password-reset staging tests, backups and rollback rehearsal are signed off.
 
-## 2. Build the APK on Windows / macOS / Linux
+## Android signing
 
-Install Docker Desktop (Windows users should enable the WSL 2 engine), open PowerShell/Terminal in the repository root, and run:
+The GitHub-hosted workflow creates a temporary release signing key for this one-off review build. The private keystore is deliberately **not uploaded as a public-repository artifact**. If a later APK must install over this review build, configure a persistent signing keystore through protected GitHub Actions secrets before building that update. Otherwise Android may require uninstalling the old review APK before installing a newly signed one.
 
-```powershell
-docker compose --profile android build android-build
-docker compose --profile android run --rm android-build
-```
+## Local Docker build
 
-The build creates:
-
-- `dist/bizsuit-2.0.0.apk` — install this on Android and share it with Sir.
-- `dist/bizsuit-2.0.0.aab` — Google Play upload artifact.
-
-The first build downloads Android SDK packages and Gradle dependencies, so it takes longer. Later builds reuse the Docker Gradle cache and signing-key volumes.
-
-## 3. Install and smoke-test before sending
-
-1. Copy the APK to an Android phone and install it (allow installation from that file source when Android asks).
-2. Open BIZsuit. On the login screen, expand **Server** and verify the server address is the intended API.
-3. Tap **Test & save**. It must show a successful BIZsuit connection.
-4. Sign in using an actual demo/business account that exists on that API, or register a dedicated demo business.
-5. Test at least: sign-in, dashboard load, product list, create a test bill, record a test payment, reports, and sign-out. Use clearly marked demo data only.
-6. If the app is for Sir's review, send the APK plus the demo login details through a private channel. Never send production credentials.
-
-## 4. Protect the Android signing key
-
-The first Docker build creates a release keystore in the persistent `android_keystore` volume. Back it up after the first successful build:
-
-```powershell
-docker compose --profile android run --rm android-build backup-keystore
-```
-
-This copies `release.jks` and `keystore.properties` into `dist/`. Store those two files securely and **do not send them with the APK or commit them to Git**. Future APK updates must use the same keystore or Android will refuse to install them over the previous version.
-
-Increase `APP_VERSION_CODE` in the root `.env` for each later release.
-
-## Release boundary
-
-A successful APK build does not mean the Cloudflare migration is production-ready. Keep the mobile app on the verified FastAPI API until full Worker contract parity, schema/data migration, and staging sign-off are complete. The APK's API URL must point to a reachable, healthy FastAPI deployment with a working database.
+The repository also retains `frontend/android-build.sh` for local Docker builds. A local Docker volume can preserve the signing key between builds on that same machine. The local build script checks the selected API's `/health` endpoint before it builds.
