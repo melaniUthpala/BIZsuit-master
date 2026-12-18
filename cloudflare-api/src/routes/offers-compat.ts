@@ -21,16 +21,16 @@ async function orderResponse(c:any,id:string) {
 async function cartForOrder(c:any,id:string) {
   const tenant=c.get("businessPrincipal").tenantId;
   const order=await c.env.DB.prepare("SELECT id,customer_id,channel,type,offer_id FROM orders WHERE id=? AND tenant_id=?").bind(id,tenant).first();
-  if(!order)return {error:c.json({success:false,error:{code:"NOT_FOUND",message:"Order not found"}},404)};
+  if(!order)return {ok:false as const,error:c.json({success:false,error:{code:"NOT_FOUND",message:"Order not found"}},404)};
   const rows=await c.env.DB.prepare("SELECT product_id,variant_id,quantity FROM order_items WHERE order_id=? AND COALESCE(kitchen_status,'') NOT IN ('void','removed') AND COALESCE(notes,'') NOT LIKE 'Free — %'").bind(id).all();
-  if(!rows.success)return {error:c.json({success:false,error:{code:"DATABASE_ERROR",message:"Could not load order items"}},503)};
+  if(!rows.success)return {ok:false as const,error:c.json({success:false,error:{code:"DATABASE_ERROR",message:"Could not load order items"}},503)};
   const orderTypes:Record<string,string>={dine_in:"DINE_IN",takeaway:"TAKEAWAY",delivery:"DELIVERY",pickup:"RETAIL_WALKIN"};
-  return {order,body:{items:rows.results.map((x:any)=>({product_id:x.product_id,variant_id:x.variant_id,quantity:Number(x.quantity)})),channel:order.channel||"POS",order_type:orderTypes[order.type]||"TAKEAWAY",customer_id:order.customer_id||null}};
+  return {ok:true as const,order,body:{items:rows.results.map((x:any)=>({product_id:x.product_id,variant_id:x.variant_id,quantity:Number(x.quantity)})),channel:order.channel||"POS",order_type:orderTypes[order.type]||"TAKEAWAY",customer_id:order.customer_id||null}};
 }
 
 router.get("/orders/:id/offers",requireBusinessPermission("offers.apply"),async c=>{
   const id=c.req.param("id");if(!UUID.test(id))return c.json({success:false,error:{code:"VALIDATION_ERROR",message:"Invalid order id"}},400);
-  const cart=await cartForOrder(c,id);if(cart.error)return cart.error;
+  const cart=await cartForOrder(c,id);if(!cart.ok)return cart.error;
   const response=await evaluate(c,cart.body);const body=await response.json().catch(()=>null) as any;
   if(!response.ok)return new Response(JSON.stringify(body),{status:response.status,headers:{"Content-Type":"application/json"}});
   return c.json((body?.offers||[]).map((item:any)=>({...item,applied:item.offer_id===cart.order.offer_id})));
