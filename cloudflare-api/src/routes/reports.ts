@@ -18,7 +18,7 @@ function period(c: { req: { query(name: string): string | undefined } }) {
   if (!start || !end || end <= start || end.getTime() - start.getTime() > 367 * 86400000) return null;
   return { start: start.toISOString(), end: end.toISOString(), from: start.toISOString(), to: end.toISOString() };
 }
-reports.use("*", requireBusinessAuth);
+reports.use("/reports/*", requireBusinessAuth);
 
 reports.get("/reports/summary", requireBusinessPermission("reports.view"), async (c) => {
   const tenantId = c.get("businessPrincipal").tenantId;
