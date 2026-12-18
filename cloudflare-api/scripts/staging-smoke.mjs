@@ -133,9 +133,28 @@ try {
   if (crossTenantDelete.status !== 404) throw new Error(`Another tenant should not delete this KV media object; got ${crossTenantDelete.status}`);
   accessToken = ownerA.accessToken;
   await call(`/media/${encodeURIComponent(mediaId)}`, { method: "DELETE" });
-  const missing = await fetch(`${base}/media/${encodeURIComponent(mediaId)}`, { headers: { Authorization: `Bearer ${ownerA.accessToken}` } });
-  if (missing.status !== 404) throw new Error(`Deleted KV media object should return 404, got ${missing.status}`);
-  console.log("PASS: KV media tenant isolation and delete lifecycle");
+
+  // Cloudflare KV is eventually consistent across edge locations. A successful
+  // delete can briefly be followed by a stale read, so poll for propagation
+  // rather than treating the first post-delete read as a strongly consistent check.
+  let missingStatus = 0;
+  const propagationDeadline = Date.now() + 60_000;
+  while (Date.now() < propagationDeadline) {
+    const missing = await fetch(`${base}/media/${encodeURIComponent(mediaId)}`, {
+      headers: { Authorization: `Bearer ${ownerA.accessToken}` },
+    });
+    missingStatus = missing.status;
+    if (missingStatus === 404) break;
+    if (missingStatus !== 200) {
+      const detail = await missing.text().catch(() => "");
+      throw new Error(`Deleted KV media lookup returned unexpected status ${missingStatus}: ${detail.slice(0, 300)}`);
+    }
+    await new Promise((resolve) => setTimeout(resolve, 2_000));
+  }
+  if (missingStatus !== 404) {
+    throw new Error(`Deleted KV media object was still visible after the 60-second propagation window (last status ${missingStatus})`);
+  }
+  console.log("PASS: KV media tenant isolation and delete lifecycle (after KV propagation)");
 } finally {
   for (const account of accounts) {
     const cleanup = await fetch(`${base}/auth/delete-account`, {
@@ -143,7 +162,11 @@ try {
       headers: { Authorization: `Bearer ${account.accessToken}`, "Content-Type": "application/json" },
       body: JSON.stringify({ password: account.password, confirm: "DELETE" }),
     });
-    if (!cleanup.ok) console.error(`WARNING: staging smoke tenant cleanup returned ${cleanup.status} for ${account.email}; remove the staging smoke tenant manually if needed.`);
-    else console.log(`PASS: staging smoke tenant cleanup (${account.email})`);
+    if (!cleanup.ok) {
+      const detail = await cleanup.text().catch(() => "");
+      console.error(`WARNING: staging smoke tenant cleanup returned ${cleanup.status} for ${account.email}: ${detail.slice(0, 500)}`);
+    } else {
+      console.log(`PASS: staging smoke tenant cleanup (${account.email})`);
+    }
   }
 }
