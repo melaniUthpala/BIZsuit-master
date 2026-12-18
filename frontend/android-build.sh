@@ -74,7 +74,7 @@ if [[ -n "${ANDROID_KEYSTORE_BASE64:-}" ]]; then
   : "${ANDROID_KEY_ALIAS:?ANDROID_KEY_ALIAS is required with ANDROID_KEYSTORE_BASE64}"
   : "${ANDROID_KEY_PASSWORD:?ANDROID_KEY_PASSWORD is required with ANDROID_KEYSTORE_BASE64}"
   printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 -d > "$KEYDIR/release.jks"
-  printf 'storePassword=%s\\nkeyPassword=%s\\nkeyAlias=%s\\n' "$ANDROID_KEYSTORE_PASSWORD" "$ANDROID_KEY_PASSWORD" "$ANDROID_KEY_ALIAS" > "$KEYDIR/keystore.properties"
+  printf 'storePassword=%s\nkeyPassword=%s\nkeyAlias=%s\n' "$ANDROID_KEYSTORE_PASSWORD" "$ANDROID_KEY_PASSWORD" "$ANDROID_KEY_ALIAS" > "$KEYDIR/keystore.properties"
   chmod 600 "$KEYDIR/release.jks" "$KEYDIR/keystore.properties"
 elif [[ "${CI:-}" == "true" ]]; then
   echo "ERROR: CI release builds require a persistent signing keystore. Configure ANDROID_KEYSTORE_BASE64, ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS and ANDROID_KEY_PASSWORD GitHub Actions secrets."
