@@ -1,5 +1,6 @@
 const encoder = new TextEncoder();
-const ITERATIONS = 600_000;
+// Cloudflare Workers WebCrypto caps PBKDF2 iterations at 100,000.
+const ITERATIONS = 100_000;
 const KEY_LENGTH = 256;
 
 function toBase64Url(bytes: Uint8Array): string {
@@ -35,7 +36,7 @@ export async function verifyPassword(password: string, stored: string): Promise<
   const parts = stored.split("$");
   if (parts.length !== 4 || parts[0] !== "pbkdf2_sha256") return false;
   const iterations = Number(parts[1]);
-  if (!Number.isSafeInteger(iterations) || iterations < 600_000 || iterations > 2_000_000) return false;
+  if (!Number.isSafeInteger(iterations) || iterations < 100_000 || iterations > 2_000_000) return false;
   try {
     const salt = fromBase64Url(parts[2]);
     const expected = fromBase64Url(parts[3]);
