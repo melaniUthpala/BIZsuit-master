@@ -129,7 +129,7 @@ export function formatMoney(value: number, grouping = true): string {
   let grouped = int;
   if (grouping && int.length > 3) {
     const last3 = int.slice(-3);
-    const rest = int.slice(0, -3).replace(/\B(?=(\d{2})+(?!\d))/g, ',');
+    const rest = int.slice(0, -3).replace(/\B(?=(\d{3})+(?!\d))/g, ',');
     grouped = `${rest},${last3}`;
   }
   return `${neg ? '-' : ''}${grouped}.${dec}`;
