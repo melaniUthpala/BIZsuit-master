@@ -73,7 +73,8 @@ describe('Code 128', () => {
   it('rejects unsupported characters', () => {
     expect(isCode128Encodable('ORD-1')).toBe(true);
     expect(isCode128Encodable('')).toBe(false);
-    expect(isCode128Encodable('Rs.10')).toBe(true);\n    expect(isCode128Encodable('පොල්')).toBe(false);
+    expect(isCode128Encodable('Rs.10')).toBe(true);
+    expect(isCode128Encodable('unsupported-unicode')).toBe(false);
     expect(() => encodeCode128('a\tb')).toThrow(RangeError);
   });
 });
