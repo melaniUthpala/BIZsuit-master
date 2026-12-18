@@ -1,63 +1,50 @@
-# Cloudflare Migration — Demo Readiness (15 December 2026)
+# BIZsuit staging demo readiness
 
-## Current verified state
+**Status checked: 18 December 2026**
 
-The `cloudflare-migration` branch contains an isolated Cloudflare Workers API foundation. The latest branch commit at the time this document was written is:
+## Current result
 
-- Commit: `f41e8e484988ce98982455a258fa9b9b6a5d0ff5`
-- Pull request: [#19 — Cloudflare migration](https://github.com/melaniUthpala/BIZsuit-master/pull/19)
-- Latest GitHub Actions run for that commit: `49643309269`
-- Result: **success**
+<badge>Staging review build available</badge>
 
-The workflow checks the Worker package's production dependency audit, TypeScript typecheck, and automated tests. A green CI run proves those checks pass; it does not prove that the full application has been migrated or deployed.
+The Cloudflare staging Worker and Android build workflow completed successfully in GitHub Actions run #30 (`50217961548`). The run produced:
 
-## Implemented and tested foundation
+- `bizsuit-2.0.0.apk`
+- `bizsuit-2.0.0.aab`
 
-- Hono-based Cloudflare Worker entry point with health endpoint, CORS allowlist, trace IDs, security headers, and structured error handling.
-- D1 health/degraded-state handling.
-- Tenant-scoped D1 query helpers for direct tenant tables and child rows scoped through their parent.
-- Exact decimal arithmetic helpers that avoid JavaScript floating-point money calculations.
-- Web Crypto HS256 JWT sign/verify primitives with strict algorithm handling, claim validation, access/refresh token separation, and token-pair tests.
-- D1-backed business-session validation against session, global-user, tenant, and membership state.
-- Owner-scoped session revocation helper.
-- Automated tests for health behavior, tenant isolation predicates, decimal arithmetic, JWT validation, session validation, and revocation.
+The build targets the isolated staging API, not production.
 
-These are foundational modules. They are not yet a complete, route-integrated authentication or POS API.
+## Verified in staging
 
-## Not yet migrated — do not present as complete
+- Registration and login.
+- Product and category operations.
+- Order creation and updates.
+- Cash payment and invoice flow.
+- KV media upload, download and delete.
+- Tenant isolation for media access.
+- Cleanup of staging test data.
+- Android APK/AAB build after the staging checks.
 
-- Login, registration, refresh, password reset, business switching, platform-admin authentication, and Hono auth middleware integration.
-- Full parity for the existing FastAPI API routers and mobile API contract.
-- Complete ORM-to-D1 schema reconciliation and production D1 migrations. The initial SQL migration is intentionally a placeholder; do not apply it to production.
-- POS order lifecycle, payments, stock movements, discounts/loyalty, KOT, attendance, leave, payroll, reporting, and offline sync endpoints.
-- OCR processing. The existing Python OCR stack and Sinhala language assets cannot be assumed to run unchanged inside Workers.
-- Production data migration, live Cloudflare resource creation, secrets, custom domains, deployment, and mobile API URL switch.
+## Demo precautions
 
-## Safe demonstration plan
+- Label this build as a **staging review build**.
+- Use staging/demo data only. Do not enter real customer, employee, payroll or financial production data.
+- The developer's PC, local Docker stack and Tailscale tunnel are not required for the deployed staging API.
+- Password-reset email delivery is not confirmed unless the email provider secrets are configured and a real email delivery test succeeds.
+- Card method recording is not evidence of a live card gateway.
+- Do not describe this build as production-ready.
 
-1. Open the [Cloudflare migration pull request](https://github.com/melaniUthpala/BIZsuit-master/pull/19) and show the isolated branch and change summary.
-2. Open the [latest successful CI run](https://github.com/melaniUthpala/BIZsuit-master/actions/runs/49643309269) and show the green checks.
-3. In the repository, open `cloudflare-api/src/index.ts` for the Worker entry point.
-4. Show the focused implementation and tests:
-   - `cloudflare-api/src/lib/tenant-db.ts` and `tenant-db.test.ts`
-   - `cloudflare-api/src/lib/jwt.ts` and `jwt.test.ts`
-   - `cloudflare-api/src/lib/auth-session.ts` and `auth-session.test.ts`
-   - `cloudflare-api/src/lib/decimal.ts` and `decimal.test.ts`
-5. Explain that this is the tested migration foundation and that API parity, schema conversion, and deployment are the next milestones.
+## Not yet proven for production
 
-## Important safety boundary
+- Complete PostgreSQL-to-D1 data migration and financial/inventory/payroll reconciliation.
+- Production backup/restore and rollback rehearsal.
+- Full frontend-to-Worker API contract parity for every screen and feature.
+- Production secrets, monitoring, email delivery and operational procedures.
+- Owner-approved production API cutover.
 
-Keep this work on `cloudflare-migration` until the schema, routes, security checks, and migration tests are complete. Do not merge to `main`, deploy a placeholder schema, change the mobile production API URL, or point production traffic at the Worker yet. PostgreSQL-to-D1 conversion is not a direct database copy, and D1 must enforce tenant isolation explicitly because PostgreSQL row-level security does not carry over automatically.
+## Release evidence
 
-## Local verification commands
+- Workflow run: https://github.com/melaniUthpala/BIZsuit-master/actions/runs/50217961548
+- Staging API base: `https://bizsuit-api-staging.melaniuthpala97.workers.dev/api/v1`
+- Android build instructions: [`docs/ANDROID_APK_BUILD.md`](../docs/ANDROID_APK_BUILD.md)
 
-From `cloudflare-api/`:
-
-```bash
-npm ci
-npm run typecheck
-npm test
-npm audit --omit=dev --audit-level=high
-```
-
-A local Worker preview can be started with `npm run dev` only after the required local D1/KV/R2 bindings are configured. A successful local preview is not a production deployment.
+Historical demo-readiness notes below, if any, are superseded by this dated status.
