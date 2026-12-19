@@ -25,13 +25,24 @@ describe("Cloudflare AI menu result normalization", () => {
     }) });
     expect(result.items).toEqual([
       { name: "Rice & Curry", price: 950, category: "Meals", variants: [], confidence: 1 },
-      { name: "Tea", price: null, category: null, variants: [{ name: "Large", price: 150 }], confidence: 0.5 },
+      { name: "Tea", price: 100, category: null, variants: [{ name: "Large", price: 150 }], confidence: 0.5 },
     ]);
     expect(result.categories).toEqual(["Meals"]);
   });
 
-  it("rejects malformed model JSON instead of returning invented menu data", () => {
-    expect(() => normalizeMenuResult({ response: "not json" })).toThrow();
+  it("recovers item names and rupee prices when the vision model returns OCR lines instead of JSON", () => {
+    const result = normalizeMenuResult({ response: "Shanghai Fried Rice Rs. 1450\nSweet & Sour Chicken 850\nHot & Sour Soup Rs. 850" });
+    expect(result.items.map((item) => [item.name, item.price])).toEqual([
+      ["Shanghai Fried Rice", 1450],
+      ["Sweet & Sour Chicken", 850],
+      ["Hot & Sour Soup", 850],
+    ]);
+    expect(result.warnings).toHaveLength(1);
+  });
+
+  it("returns no fabricated items when OCR text has no trailing prices", () => {
+    const result = normalizeMenuResult({ response: "Shanghai menu\nThank you" });
+    expect(result.items).toEqual([]);
   });
 
   it("rejects a response without an items array", () => {

@@ -25,10 +25,12 @@ function jsonFromModel(value: unknown): unknown {
     const start = cleaned.indexOf("{");
     const end = cleaned.lastIndexOf("}");
     if (start >= 0 && end > start) {
-      try { return JSON.parse(cleaned.slice(start, end + 1)); } catch { /* handled below */ }
+      try { return JSON.parse(cleaned.slice(start, end + 1)); } catch { /* try line-based OCR below */ }
     }
   }
-  throw new Error("AI response was not valid JSON");
+  // Some vision responses contain readable OCR lines even when the model ignores
+  // the JSON-only instruction. Keep those lines so they can be recovered safely.
+  return cleaned;
 }
 
 export function classifyMenuAiError(error: unknown): { status: 403 | 503 | 502; code: string; message: string } {
@@ -42,15 +44,42 @@ export function classifyMenuAiError(error: unknown): { status: 403 | 503 | 502; 
   return { status: 502, code: "MENU_EXTRACTION_FAILED", message: "Could not read this menu image. Try a clearer JPEG, PNG or WEBP photo." };
 }
 
+function numericPrice(value: unknown): number | null {
+  if (typeof value === "number" && Number.isFinite(value) && value >= 0 && value <= 999999) return value;
+  if (typeof value !== "string") return null;
+  const cleaned = value.replace(/(?:LKR|Rs\.?)/gi, "").replace(/,/g, "").trim();
+  if (!/^\d+(?:\.\d{1,2})?$/.test(cleaned)) return null;
+  const price = Number(cleaned);
+  return Number.isFinite(price) && price >= 0 && price <= 999999 ? price : null;
+}
+
+function itemsFromOcrLines(value: string): MenuItem[] {
+  return value.split(/\r?\n/)
+    .map((line) => line.replace(/^\s*(?:[-*•]|\d+[.)])\s*/, "").trim())
+    .flatMap((line): MenuItem[] => {
+      const match = line.match(/^(.+?)\s+(?:(?:LKR|Rs\.?)\s*)?([0-9][0-9,]*(?:\.\d{1,2})?)\s*$/i);
+      if (!match) return [];
+      const name = match[1]!.trim().replace(/[.:–—-]+$/, "").slice(0, 160);
+      const price = numericPrice(match[2]);
+      if (name.length < 2 || price === null) return [];
+      return [{ name, price, category: null, variants: [], confidence: 0.45 }];
+    }).slice(0, 500);
+}
+
 export function normalizeMenuResult(value: unknown): MenuResult {
-  const data = jsonFromModel(value) as Record<string, unknown>;
+  const parsed = jsonFromModel(value);
+  if (typeof parsed === "string") {
+    const items = itemsFromOcrLines(parsed);
+    return { items, categories: [], lines: parsed.split(/\\r?\\n/).filter(Boolean).slice(0, 1000), warnings: items.length ? ["The AI returned OCR text instead of structured JSON; review the extracted prices before importing."] : ["The AI response did not contain readable item names and prices."] };
+  }
+  const data = parsed as Record<string, unknown>;
   if (!data || typeof data !== "object" || !Array.isArray(data.items)) throw new Error("AI response did not contain menu items");
   const items: MenuItem[] = data.items.slice(0, 500).flatMap((entry): MenuItem[] => {
     if (!entry || typeof entry !== "object") return [];
     const row = entry as Record<string, unknown>;
     const name = typeof row.name === "string" ? row.name.trim().slice(0, 160) : "";
     if (!name) return [];
-    const price = typeof row.price === "number" && Number.isFinite(row.price) && row.price >= 0 && row.price <= 999999 ? row.price : null;
+    const price = numericPrice(row.price);
     const variants = Array.isArray(row.variants) ? row.variants.slice(0, 20).flatMap((v) => {
       if (!v || typeof v !== "object") return [];
       const variant = v as Record<string, unknown>;
@@ -82,14 +111,16 @@ async function imageData(file: File): Promise<{ dataUrl: string; mime: string }>
 
 async function extractOne(ai: AiBinding, file: File): Promise<MenuResult> {
   const { dataUrl } = await imageData(file);
-  // Cloudflare's Llama 3.2 Vision binding accepts the image as a top-level
-  // data URL alongside text-only chat messages. Keep image bytes out of logs.
+  // Cloudflare's current Llama 3.2 Vision schema accepts data URLs as image_url
+  // content parts inside the user message. Never log image bytes.
   const response = await ai.run(MODEL, {
     messages: [
       { role: "system", content: "You extract printed menus into structured data. Never invent a price or item. Return only valid JSON with keys items, categories, lines, warnings. Each item: name, price (number or null), category (string or null), variants (array of {name,price}), confidence (0..1). Preserve original item names, including Sinhala when visible. For multiple prices such as Half/Full, put each in variants and set price to the highest variant price. If uncertain, set price null and explain in warnings." },
-      { role: "user", content: "Read every menu item and visible price from the attached image. Ignore phone numbers, addresses, tax IDs and decorative text. Use numeric rupee values without currency symbols. Do not guess missing values. Return only the requested JSON object." },
+      { role: "user", content: [
+        { type: "text", text: "Read every menu item and visible price from the attached image. Ignore phone numbers, addresses, tax IDs and decorative text. Use numeric rupee values without currency symbols. Do not guess missing values. Return only the requested JSON object." },
+        { type: "image_url", image_url: { url: dataUrl } },
+      ] },
     ],
-    image: dataUrl,
     max_tokens: 4096,
     temperature: 0,
   });

@@ -551,7 +551,11 @@ function Pos() {
     if (lock.current) return;
     const d = getDraft();
     const err = validateDraft(d, priced, { requireLines: true });
-    if (err) { toast.warning(err); return; }
+    if (err) {
+      if (err === 'Pick a table for this dine-in order') { setSheet('table'); return; }
+      toast.warning(err);
+      return;
+    }
     lock.current = true;
     setSubmitting('kot');
     try {
@@ -559,6 +563,7 @@ function Pos() {
         if (!online) { toast.error('Adding items to a running bill needs an internet connection'); return; }
         const before = new Set(d.resume.items.map((i) => i.id));
         const order = await ordersApi.addItems(d.resume.id, itemsInput(), true);
+        void useBadges.getState().refresh();
         const added = order.items.filter((i) => !before.has(i.id));
         void printKotSafe({ ...order, table_label: order.table_label ?? d.resume.table_label }, added); // printing never holds the till
         toast.success(`${added.reduce((s, i) => s + i.quantity, 0)} item(s) added${d.resume.table_label ? ` to Table ${d.resume.table_label}` : ''}`);
@@ -570,6 +575,7 @@ function Pos() {
       const createdAt = new Date().toISOString();
       try {
         const order = await ordersApi.create(buildCreatePayload(d, { id, createdAt, sendToKitchen: true, offerId: offerForNewBill() }));
+        void useBadges.getState().refresh();
         void printKotSafe({ ...order, table_label: order.table_label ?? d.tableLabel });
         const where = d.tableLabel && d.orderType === 'DINE_IN' ? `Table ${d.tableLabel}` : order.token_no ? `Token #${order.token_no}` : order.code;
         toast.success(isRetail ? `Bill held · ${where}` : `KOT sent · ${where}`);
@@ -625,7 +631,11 @@ function Pos() {
     if (lock.current) return;
     const d = getDraft();
     const err = validateDraft(d, priced, { requireLines: !d.resume });
-    if (err) { toast.warning(err); return; }
+    if (err) {
+      if (err === 'Pick a table for this dine-in order') { setSheet('table'); return; }
+      toast.warning(err);
+      return;
+    }
     if (d.resume && !online) { toast.error('Paying a running bill needs an internet connection'); return; }
     if (offers.pending) {
       // Let the offer check for the latest cart finish (briefly) so the amount due is final
@@ -690,6 +700,7 @@ function Pos() {
           }
         }
         const paid = await offersApi.payWithOffer(order.id, body);
+        void useBadges.getState().refresh();
         const result = { ...paid, table_label: paid.table_label ?? order.table_label };
         if (paid.payment_status !== 'paid') {
           patch({ resume: result, discount: null, redeemPoints: 0 });
@@ -705,6 +716,7 @@ function Pos() {
       const createdAt = new Date().toISOString();
       try {
         const order = await ordersApi.create(buildCreatePayload(d, { id, createdAt, payments, sendToKitchen: true, offerId: offerForNewBill() }));
+        void useBadges.getState().refresh();
         void printKotSafe({ ...order, table_label: order.table_label ?? d.tableLabel });
         const result = { ...order, table_label: order.table_label ?? (d.orderType === 'DINE_IN' ? d.tableLabel : null) };
         if (order.payment_status !== 'paid') {
