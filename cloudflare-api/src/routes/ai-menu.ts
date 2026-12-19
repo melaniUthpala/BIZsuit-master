@@ -47,17 +47,17 @@ export function classifyMenuAiError(error: unknown): { status: 403 | 503 | 502; 
 function numericPrice(value: unknown): number | null {
   if (typeof value === "number" && Number.isFinite(value) && value >= 0 && value <= 999999) return value;
   if (typeof value !== "string") return null;
-  const cleaned = value.replace(/(?:LKR|Rs\\.?)/gi, "").replace(/,/g, "").trim();
-  if (!/^\\d+(?:\\.\\d{1,2})?$/.test(cleaned)) return null;
+  const cleaned = value.replace(/(?:LKR|Rs\.?)/gi, "").replace(/,/g, "").trim();
+  if (!/^\d+(?:\.\d{1,2})?$/.test(cleaned)) return null;
   const price = Number(cleaned);
   return Number.isFinite(price) && price >= 0 && price <= 999999 ? price : null;
 }
 
 function itemsFromOcrLines(value: string): MenuItem[] {
-  return value.split(/\\r?\\n/)
-    .map((line) => line.replace(/^\\s*(?:[-*•]|\\d+[.)])\\s*/, "").trim())
+  return value.split(/\r?\n/)
+    .map((line) => line.replace(/^\s*(?:[-*•]|\d+[.)])\s*/, "").trim())
     .flatMap((line): MenuItem[] => {
-      const match = line.match(/^(.+?)\\s+(?:(?:LKR|Rs\\.?)\\s*)?([0-9][0-9,]*(?:\\.\\d{1,2})?)\\s*$/i);
+      const match = line.match(/^(.+?)\s+(?:(?:LKR|Rs\.?)\s*)?([0-9][0-9,]*(?:\.\d{1,2})?)\s*$/i);
       if (!match) return [];
       const name = match[1]!.trim().replace(/[.:–—-]+$/, "").slice(0, 160);
       const price = numericPrice(match[2]);
@@ -111,8 +111,8 @@ async function imageData(file: File): Promise<{ dataUrl: string; mime: string }>
 
 async function extractOne(ai: AiBinding, file: File): Promise<MenuResult> {
   const { dataUrl } = await imageData(file);
-  // Cloudflare's Llama 3.2 Vision binding accepts the image as a top-level
-  // data URL alongside text-only chat messages. Keep image bytes out of logs.
+  // Cloudflare's current Llama 3.2 Vision schema accepts data URLs as image_url
+  // content parts inside the user message. Never log image bytes.
   const response = await ai.run(MODEL, {
     messages: [
       { role: "system", content: "You extract printed menus into structured data. Never invent a price or item. Return only valid JSON with keys items, categories, lines, warnings. Each item: name, price (number or null), category (string or null), variants (array of {name,price}), confidence (0..1). Preserve original item names, including Sinhala when visible. For multiple prices such as Half/Full, put each in variants and set price to the highest variant price. If uncertain, set price null and explain in warnings." },
