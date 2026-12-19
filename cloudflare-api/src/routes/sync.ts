@@ -55,16 +55,23 @@ sync.post("/sync/pull", async (c) => {
 
   // Select variants through the same tenant-scoped product query instead of building
   // an IN (?, ?, ...) list. Large catalogues can exceed SQLite/D1 bind-variable limits.
-  const variantResult = await c.env.DB.prepare(`SELECT v.id,v.product_id,v.variant_name,v.price_modifier,v.sort_order,v.is_active
+  const variantResult = await c.env.DB.prepare(`SELECT v.id,v.product_id,v.variant_name,v.price_modifier,v.sort_order
     FROM product_variants v INNER JOIN products p ON p.id=v.product_id
-    WHERE p.tenant_id=?${since ? " AND p.updated_at > ?" : ""} ORDER BY v.sort_order,v.variant_name`)
+    WHERE p.tenant_id=? AND v.is_active=1${since ? " AND p.updated_at > ?" : ""} ORDER BY v.sort_order,v.variant_name`)
     .bind(...(since ? [tenantId, since] : [tenantId])).all<Row>();
   if (!variantResult.success) return c.json({ success: false, error: { code: "DATABASE_ERROR", message: "Could not load product variants" } }, 503);
-  const variants = variantResult.results;
-  const variantsByProduct = new Map<string, Row[]>();
-  for (const variant of variants) {
+  const variantsByProduct = new Map<string, Array<{id:string;name:string;price:number}>>();
+  const productPrices = new Map(products.results.map((product) => [String(product.id), Number(product.base_price)]));
+  for (const variant of variantResult.results) {
     const key = String(variant.product_id);
-    variantsByProduct.set(key, [...(variantsByProduct.get(key) || []), variant]);
+    const basePrice = productPrices.get(key) ?? 0;
+    const list = variantsByProduct.get(key) || [];
+    list.push({
+      id: String(variant.id),
+      name: String(variant.variant_name ?? ""),
+      price: money(basePrice + Number(variant.price_modifier || 0)),
+    });
+    variantsByProduct.set(key, list);
   }
 
   // Tax classes are tenant-scoped; join rates to their parent classes so this query
@@ -85,19 +92,61 @@ sync.post("/sync/pull", async (c) => {
     server_time: serverTime,
     full: since === null,
     settings,
-    channels: channels.results,
-    categories: categories.results,
-    products: products.results.map((product) => ({
-      ...product, variants: variantsByProduct.get(String(product.id)) || [],
+    // Keep the sync payload byte-for-byte compatible with the regular catalog APIs.
+    // D1 stores booleans as 0/1 and JSON columns as strings; neither may leak into
+    // the app's typed cache as raw database values.
+    channels: channels.results.map((row) => ({
+      ...row,
+      enabled: row.enabled === 1,
+      auto_accept: row.auto_accept === 1,
+      commission_pct: Number(row.commission_pct || 0),
+      price_adjust_pct: Number(row.price_adjust_pct || 0),
     })),
-    tables: tables.results,
-    brands: brands.results,
-    customers: customers.results,
+    categories: categories.results.map((row) => ({
+      ...row, sort_order: Number(row.sort_order || 0), is_active: row.is_active === 1,
+    })),
+    products: products.results.map((product) => {
+      let channelPrices: Record<string, unknown> = {};
+      try {
+        const raw = product.channel_prices;
+        channelPrices = raw && typeof raw === "string" ? JSON.parse(raw) as Record<string, unknown>
+          : raw && typeof raw === "object" ? raw as Record<string, unknown> : {};
+      } catch { channelPrices = {}; }
+      return {
+        ...product,
+        base_price: Number(product.base_price || 0),
+        cost_price: product.cost_price == null ? null : Number(product.cost_price),
+        tax_rate: product.tax_rate == null ? null : Number(product.tax_rate),
+        channel_prices: channelPrices,
+        is_veg: product.is_veg == null ? null : product.is_veg === 1,
+        is_active: product.is_active === 1,
+        print_to_kitchen: product.print_to_kitchen === 1,
+        track_stock: product.track_stock === 1,
+        variants: variantsByProduct.get(String(product.id)) || [],
+      };
+    }),
+    tables: tables.results.map((row) => ({
+      ...row,
+      capacity: Number(row.capacity || 0),
+      is_active: row.is_active === 1,
+    })),
+    brands: brands.results.map((row) => ({ ...row, is_active: row.is_active === 1 })),
+    customers: customers.results.map((row) => ({
+      ...row,
+      marketing_opt_in: row.marketing_opt_in === 1,
+      points: Number(row.points || 0),
+      total_spent: Number(row.total_spent || 0),
+      visits: Number(row.visits || 0),
+    })),
     tax: {
       registration: settings.gst_registration,
       default_tax_class_id: settings.default_tax_class_id,
       classes: taxClasses.results.map((taxClass) => ({
-        ...taxClass, rates: ratesByClass.get(String(taxClass.id)) || [],
+        ...taxClass,
+        is_active: taxClass.is_active === 1,
+        rates: (ratesByClass.get(String(taxClass.id)) || []).map((rate) => ({
+          ...rate, total_rate: Number(rate.total_rate || 0),
+        })),
       })),
     },
   });
