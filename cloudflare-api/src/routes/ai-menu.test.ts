@@ -31,7 +31,7 @@ describe("Cloudflare AI menu result normalization", () => {
   });
 
   it("recovers item names and rupee prices when the vision model returns OCR lines instead of JSON", () => {
-    const result = normalizeMenuResult({ response: "Shanghai Fried Rice Rs. 1450\\nSweet & Sour Chicken 850\\nHot & Sour Soup Rs. 850" });
+    const result = normalizeMenuResult({ response: "Shanghai Fried Rice Rs. 1450\nSweet & Sour Chicken 850\nHot & Sour Soup Rs. 850" });
     expect(result.items.map((item) => [item.name, item.price])).toEqual([
       ["Shanghai Fried Rice", 1450],
       ["Sweet & Sour Chicken", 850],
@@ -41,7 +41,7 @@ describe("Cloudflare AI menu result normalization", () => {
   });
 
   it("returns no fabricated items when OCR text has no trailing prices", () => {
-    const result = normalizeMenuResult({ response: "Shanghai menu\\nThank you" });
+    const result = normalizeMenuResult({ response: "Shanghai menu\nThank you" });
     expect(result.items).toEqual([]);
   });
 
