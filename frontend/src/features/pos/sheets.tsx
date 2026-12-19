@@ -1,5 +1,6 @@
 /** Small pickers used by the POS: variant, table, channel, discount, customer, running orders. */
 import React, { useEffect, useMemo, useState } from 'react';
+import { router } from 'expo-router';
 import { ActivityIndicator, Platform, Pressable, StyleSheet, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import type { ChannelCode, Customer, DiscountInput, Order, Product, SalesChannel, TableInfo } from '@/api/types';
@@ -99,7 +100,9 @@ export function TableSheet({ visible, onClose, selectedId, online, currency, onP
     <Sheet visible={visible} onClose={onClose} title="Pick a table" width={640}
       subtitle={online ? (loading ? 'Checking which tables are free…' : 'Busy tables: add to their bill, or start a separate one') : 'Offline — table status may be out of date'}>
       {tables.length === 0 ? (
-        <EmptyState icon="grid-outline" title="No tables yet" message="Add tables in the Tables section to take dine-in orders." />
+        <EmptyState icon="grid-outline" title="No tables yet"
+          message="Dine-in bills need a table. Add your restaurant tables, then return here to select one."
+          action={{ label: 'Add tables', icon: 'add', onPress: () => { onClose(); router.push('/tables'); } }} />
       ) : sections.map(([section, list]) => (
         <View key={section} style={{ gap: 8 }}>
           {sections.length > 1 ? <Text variant="caption" tone="subtle" style={{ textTransform: 'uppercase' }}>{section}</Text> : null}
