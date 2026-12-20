@@ -37,9 +37,10 @@ export default function AppLayout() {
     void useAccess.getState().refresh();
     void useBadges.getState().refresh();
 
+    // Keep the kitchen's pending-ticket badge in step with the 5-second KDS refresh.
     const badgeTimer = setInterval(
       () => void useBadges.getState().refresh(),
-      20_000,
+      5_000,
     );
 
     const accessTimer = setInterval(
