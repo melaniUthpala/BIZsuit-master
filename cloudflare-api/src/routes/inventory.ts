@@ -139,6 +139,12 @@ async function legacyLowStockRows(c: InventoryContext, tenantId: string) {
   });
 }
 
+inventory.get("/inventory", requireBusinessPermission("inventory.view"), async (c) => {
+  const rows = await legacyLowStockRows(c, c.get("businessPrincipal").tenantId);
+  if (!rows) return c.json({ success: false, error: { code: "DATABASE_ERROR", message: "Could not load inventory" } }, 503);
+  return c.json(rows);
+});
+
 inventory.get("/inventory/low-stock", requireBusinessPermission("inventory.view"), async (c) => {
   const rows=await legacyLowStockRows(c,c.get("businessPrincipal").tenantId);
   if(!rows) return c.json({success:false,error:{code:"DATABASE_ERROR",message:"Could not load low stock"}},503);

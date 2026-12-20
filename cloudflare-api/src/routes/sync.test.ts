@@ -88,6 +88,22 @@ describe("offline sync push validation and permissions", () => {
     expect(await response.json()).toMatchObject({results:[],synced:0,total:0});
   });
 
+  it("does not let a legacy owner role row remove payment permission for offline bills", async () => {
+    const {app,env} = makeApp("owner", ["orders.create"]);
+    const response = await app.request("/api/v1/sync/push", {
+      method:"POST", headers:await headers("owner"),
+      body:JSON.stringify({orders:[{
+        id:"22222222-2222-4222-8222-222222222229",order_type:"TAKEAWAY",channel:"POS",
+        items:[{product_id:"33333333-3333-4333-8333-333333333333",quantity:1}],
+        payments:[{method:"CASH",amount:100}],
+      }]}),
+    }, env);
+    expect(response.status).toBe(200);
+    // With owner wildcard access, processing reaches the unavailable test channel row;
+    // it must not be rejected at the payment-permission check (403).
+    expect(await response.json()).toMatchObject({results:[{status:"error",code:400,error:"Sales channel is unavailable"}]});
+  });
+
   it("requires orders.create permission", async () => {
     const {app,env} = makeApp("kitchen");
     const response = await app.request("/api/v1/sync/push", {

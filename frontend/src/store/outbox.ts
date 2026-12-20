@@ -39,7 +39,8 @@ interface OutboxState {
  */
 export function isPermanentRejection(code: number | null | undefined): boolean {
   const c = code ?? 500;
-  if (c === 401 || c === 402 || c === 408 || c === 429) return false;
+  // A 403 may be temporary when an owner updates a role's permissions; keep the bill queued for retry.
+  if (c === 401 || c === 402 || c === 403 || c === 408 || c === 429) return false;
   return c >= 400 && c < 500;
 }
 
@@ -115,7 +116,11 @@ export const useOutbox = create<OutboxState>()(
           // The user may switch businesses while queue hydration/mutations are awaiting storage.
           // Never send one tenant's queued bills using another tenant's current auth token.
           if (useAuth.getState().session?.tenantId !== tenantId) return { synced: [], failed: 0 };
-          const pending = get().queue.filter((q) => q.tenantId === tenantId && !q.failed).slice(0, 50);
+          // Permission failures from an older app build may have been marked permanent.
+          // Re-attempt those after the owner-permission fix, without reviving genuinely invalid bills.
+          const pending = get().queue.filter((q) =>
+            q.tenantId === tenantId && (!q.failed || /permission/i.test(q.lastError ?? '')),
+          ).slice(0, 50);
           if (get().pushing || pending.length === 0) return { synced: [], failed: 0 };
           set({ pushing: true });
           try {
