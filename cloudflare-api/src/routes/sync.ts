@@ -159,8 +159,10 @@ sync.post("/sync/push", async (c) => {
   const tenantId = principal.tenantId;
   const roleRow = await c.env.DB.prepare("SELECT permissions FROM roles WHERE tenant_id=? AND key=? LIMIT 1")
     .bind(tenantId, principal.role).first<{permissions:string}>();
+  // Owners always have full access. A persisted legacy/custom roles row must never
+  // narrow the owner's permissions or block a paid offline bill from syncing.
   let permissions: string[] = principal.role === "owner" ? ["*"] : [];
-  if (roleRow) {
+  if (principal.role !== "owner" && roleRow) {
     try {
       const parsed: unknown = JSON.parse(roleRow.permissions);
       if (!Array.isArray(parsed) || !parsed.every((item) => typeof item === "string")) {
