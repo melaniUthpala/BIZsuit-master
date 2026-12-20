@@ -42,7 +42,9 @@ export function OrderDetail({ orderId, initial, onChanged, onClose }: {
   const isNew = order.status === 'placed';
   const closed = order.status === 'cancelled' || order.status === 'merged';
   const canCancel = can(role, 'manage') && !closed;
-  const canSettle = running && can(role, 'bill') && order.balance_due > 0;
+  // Online orders may be paid after acceptance while still pending, preparing or ready.
+  const canReceivePayment = ['pending', 'open', 'preparing', 'ready'].includes(order.status);
+  const canSettle = canReceivePayment && can(role, 'bill') && order.balance_due > 0;
   const voided = order.items.filter(isVoidItem);
   const comped = order.items.filter((i) => !isVoidItem(i) && isCompItem(i));
   const compValue = comped.reduce((s, i) => s + (i.comp_value ?? 0), 0);
