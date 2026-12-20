@@ -8,7 +8,7 @@ import type { MenuScanResult } from '@/api/types';
 import { useLayout, useTheme } from '@/theme/ThemeProvider';
 import { Button, Card, IconButton, Screen, Text, toast } from '@/components/ui';
 import { TopDialogHost, confirmTop } from '../dialogs';
-import { can, useRole } from '@/store/auth';
+import { can, useAuth, useRole } from '@/store/auth';
 import { useData } from '@/store/data';
 import { syncNow, useNet } from '@/lib/sync';
 import { NoAccess } from '../components';
