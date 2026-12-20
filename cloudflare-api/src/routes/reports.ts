@@ -26,7 +26,11 @@ reports.get("/reports/summary", requireBusinessPermission("reports.view"), async
   const range = period(c);
   if (!range) return c.json({ success: false, error: { code: "VALIDATION_ERROR", message: "Use valid date_from/date_to timestamps and a range under 367 days" } }, 400);
   const db = c.env.DB;
+  // Qualify the joined orders columns: payments also has created_at, so an
+  // unqualified completed clause makes the payment breakdown fail with an
+  // "ambiguous column name: created_at" SQL error.
   const completed = "tenant_id=? AND status='completed' AND archived_at IS NULL AND created_at>=? AND created_at<?";
+  const completedOrder = "o.tenant_id=? AND o.status='completed' AND o.archived_at IS NULL AND o.created_at>=? AND o.created_at<?";
   const base = "tenant_id=? AND created_at>=? AND created_at<?";
   const totals = await db.prepare(`SELECT COUNT(*) AS orders,COALESCE(SUM(total_amount),0) AS gross_sales,
     COALESCE(SUM(subtotal-discount_amount),0) AS net_sales,COALESCE(SUM(tax_amount),0) AS tax,
@@ -37,10 +41,10 @@ reports.get("/reports/summary", requireBusinessPermission("reports.view"), async
   const [cancelled,open,byPayment,byChannel,byType,topItems,byCategory,orders] = await Promise.all([
     db.prepare(`SELECT COUNT(*) AS count,COALESCE(SUM(total_amount),0) AS amount FROM orders WHERE ${base} AND status='cancelled'`).bind(tenantId,range.start,range.end).first<{count:number;amount:number}>(),
     db.prepare("SELECT COUNT(*) AS count,COALESCE(SUM(total_amount),0) AS amount FROM orders WHERE tenant_id=? AND status IN ('open','placed')").bind(tenantId).first<{count:number;amount:number}>(),
-    db.prepare(`SELECT p.method,SUM(p.amount) AS amount,COUNT(p.id) AS count FROM payments p INNER JOIN orders o ON o.id=p.order_id WHERE o.${completed} GROUP BY p.method`).bind(tenantId,range.start,range.end).all(),
+    db.prepare(`SELECT p.method,SUM(p.amount) AS amount,COUNT(p.id) AS count FROM payments p INNER JOIN orders o ON o.id=p.order_id WHERE ${completedOrder} GROUP BY p.method`).bind(tenantId,range.start,range.end).all(),
     db.prepare(`SELECT channel,COUNT(*) AS orders,SUM(total_amount) AS amount,SUM(commission_amount) AS commission FROM orders WHERE ${completed} GROUP BY channel`).bind(tenantId,range.start,range.end).all(),
     db.prepare(`SELECT type,COUNT(*) AS orders,SUM(total_amount) AS amount FROM orders WHERE ${completed} GROUP BY type`).bind(tenantId,range.start,range.end).all(),
-    db.prepare(`SELECT COALESCE(oi.name,p.name) AS name,SUM(oi.quantity) AS quantity,SUM(oi.subtotal) AS revenue FROM order_items oi INNER JOIN orders o ON o.id=oi.order_id INNER JOIN products p ON p.id=oi.product_id AND p.tenant_id=o.tenant_id WHERE o.${completed} AND COALESCE(oi.kitchen_status,'') NOT IN ('void','removed') GROUP BY COALESCE(oi.name,p.name) ORDER BY revenue DESC LIMIT 10`).bind(tenantId,range.start,range.end).all(),
+    db.prepare(`SELECT COALESCE(oi.name,p.name) AS name,SUM(oi.quantity) AS quantity,SUM(oi.subtotal) AS revenue FROM order_items oi INNER JOIN orders o ON o.id=oi.order_id INNER JOIN products p ON p.id=oi.product_id AND p.tenant_id=o.tenant_id WHERE ${completedOrder} AND COALESCE(oi.kitchen_status,'') NOT IN ('void','removed') GROUP BY COALESCE(oi.name,p.name) ORDER BY revenue DESC LIMIT 10`).bind(tenantId,range.start,range.end).all(),
     db.prepare(`SELECT COALESCE(pc.name,'Uncategorised') AS category,SUM(oi.quantity) AS quantity,SUM(oi.subtotal) AS revenue FROM order_items oi INNER JOIN orders o ON o.id=oi.order_id INNER JOIN products p ON p.id=oi.product_id AND p.tenant_id=o.tenant_id LEFT JOIN product_categories pc ON pc.id=p.category_id AND pc.tenant_id=o.tenant_id WHERE o.${completed} AND COALESCE(oi.kitchen_status,'') NOT IN ('void','removed') GROUP BY pc.name ORDER BY revenue DESC`).bind(tenantId,range.start,range.end).all(),
     db.prepare(`SELECT created_at,total_amount FROM orders WHERE ${completed}`).bind(tenantId,range.start,range.end).all<{created_at:string;total_amount:number}>(),
   ]);
