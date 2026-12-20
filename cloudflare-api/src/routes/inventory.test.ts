@@ -16,6 +16,12 @@ function makeApp(role="owner"){
 }
 async function headers(role="owner"){const token=await signBizSuitToken({...claims,role},SECRET);return{Authorization:`Bearer ${token}`,"Content-Type":"application/json"};}
 describe("legacy inventory compatibility routes",()=>{
+ it("returns the stock rows expected by the mobile inventory screen",async()=>{
+  const{app,env}=makeApp();
+  const response=await app.request("/api/v1/inventory",{headers:await headers()},env);
+  expect(response.status).toBe(200);
+  expect(await response.json()).toEqual([]);
+ });
  it("rejects invalid stock adjustment payloads before writing",async()=>{const{app,env,calls}=makeApp();const response=await app.request("/api/v1/inventory/adjust",{method:"POST",headers:await headers(),body:JSON.stringify({product_id:"not-a-uuid",quantity:0,reason:"restock"})},env);expect(response.status).toBe(400);expect(calls.some(x=>x.sql.includes("INSERT INTO inventory_logs"))).toBe(false);});
  it("requires inventory management permission for stock receiving",async()=>{const{app,env}=makeApp("cashier");const response=await app.request("/api/v1/inventory/receive",{method:"POST",headers:await headers("cashier"),body:JSON.stringify({product_id:"33333333-3333-4333-8333-333333333333",quantity:4})},env);expect(response.status).toBe(403);});
  it("rejects invalid inventory log filters",async()=>{const{app,env}=makeApp();const response=await app.request("/api/v1/inventory/logs?product_id=bad",{headers:await headers()},env);expect(response.status).toBe(400);});
