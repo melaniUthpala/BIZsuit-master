@@ -171,7 +171,7 @@ function MenuScanFlow() {
       // Bulk import returns counts, not Product objects. Refresh the shared offline
       // catalog cache immediately so Billing can use scanned items without a price edit.
       const tenantId = useAuth.getState().session?.tenantId;
-      const [products, categories] = await Promise.all([catalogApi.products(), catalogApi.categories()]);
+      const [products, categories] = await Promise.all([catalogApi.products({ include_inactive: true }), catalogApi.categories()]);
       if (tenantId && useAuth.getState().session?.tenantId === tenantId) {
         useData.setState({ tenantId, products, categories });
       }
