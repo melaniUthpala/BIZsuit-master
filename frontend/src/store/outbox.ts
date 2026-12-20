@@ -39,7 +39,8 @@ interface OutboxState {
  */
 export function isPermanentRejection(code: number | null | undefined): boolean {
   const c = code ?? 500;
-  if (c === 401 || c === 402 || c === 408 || c === 429) return false;
+  // A 403 may be temporary when an owner updates a role's permissions; keep the bill queued for retry.
+  if (c === 401 || c === 402 || c === 403 || c === 408 || c === 429) return false;
   return c >= 400 && c < 500;
 }
 
